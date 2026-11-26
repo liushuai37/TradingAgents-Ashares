@@ -48,7 +48,7 @@ export const isoDate = z
   .refine(isCalendarDate, "a day on the calendar");
 
 /**
- * An instrument: a US ticker, MIC:SYMBOL, or a typed key as find_instrument names it. Keys keep their
+ * An instrument: a listed ticker, MIC:SYMBOL, or a typed key as find_instrument names it. Keys keep their
  * spelling (series keys are lower case); a bare ticker is upper-cased.
  */
 export const instrument = z
@@ -60,7 +60,7 @@ export const instrument = z
     "a ticker such as AAPL, or a key as find_instrument gives it (fx:EURUSD, crypto:BTC-USDT)",
   )
   .describe(
-    "A US ticker such as AAPL, or an instrument key from find_instrument: future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
+    "A ticker covered by the configured source, such as AAPL or 600519.SH, or an instrument key from find_instrument: future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
   )
   .transform((value) => {
     // A bare ticker stays a ticker; a typed key is written as answers name it.

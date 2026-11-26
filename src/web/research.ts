@@ -1,0 +1,123 @@
+import { lastReport, type Report } from "../cli/report/report.js";
+import { emptyTranscript, reduceTranscript } from "../cli/transcript-state.js";
+import { loadSettings, resolvePaths } from "../config/index.js";
+import { type EventEnvelope, type ModelChunk, type ModelClient, VERSION } from "../contracts/index.js";
+import { aShareProviders } from "../data/ashares/provider.js";
+import { type Providers, route } from "../data/router.js";
+import { Engine } from "../engine/engine.js";
+import { EvidenceStore } from "../tools/evidence-store.js";
+import { BARS, priceHistoryTool } from "../tools/price-history.js";
+import { ToolRegistry } from "../tools/registry.js";
+
+export type ResearchInput = {
+  symbol: string;
+  date: string;
+  question: string;
+  mode: "offline" | "tushare";
+};
+
+/** The offline model asks the normal price_history tool, then summarizes the evidence it recorded. */
+function offlineEngine({ symbol, date }: ResearchInput, providers: Providers): Engine {
+  const evidence = new EvidenceStore();
+  const client: ModelClient = {
+    model: "offline-fixture",
+    async *stream(request): AsyncGenerator<ModelChunk> {
+      const last = request.messages.at(-1);
+      const usage = { inputTokens: 0, outputTokens: 0 };
+      if (last?.role !== "tool") {
+        yield {
+          type: "tool-call",
+          name: "price_history",
+          callId: "daily-bars",
+          args: { symbol, period: "5d", end: date },
+        };
+        yield { type: "finish", reason: "tool-calls", usage };
+        return;
+      }
+      const result = last.results[0];
+      const record = result?.evidence ? evidence.get(result.evidence) : undefined;
+      const bars = BARS.safeParse(record?.payload);
+      if (!record || !bars.success || !bars.data.dates.length) {
+        const message = result?.isError ? result.output : "指定区间没有可用的离线日线数据。";
+        yield { type: "error", error: { kind: "provider", message, retryable: false } };
+        return;
+      }
+      const { dates, closes, currency, price_basis } = bars.data;
+      const rows = dates.map((day, i) => `| ${day} | ${closes[i]?.toFixed(2) ?? "缺失"} |`);
+      const answer = [
+        `# ${symbol} 离线行情摘要`,
+        `本次离线演示使用合成样本，按固定模板汇总截至 ${date} 的可用日线。样本共有 ${dates.length} 条记录。[${record.id}]`,
+        `计价货币为 ${currency ?? "未提供"}，价格口径为 ${price_basis ?? "未提供"}。[${record.id}]`,
+        ["| 交易日期 | 收盘价 |", "| --- | ---: |", ...rows].join("\n"),
+      ].join("\n\n");
+      yield { type: "text", text: answer };
+      yield { type: "finish", reason: "stop", usage };
+    },
+  };
+  const history = priceHistoryTool(
+    route(providers).capabilities.priceHistory,
+    () => new Date(`${date}T12:00:00Z`),
+  );
+  return new Engine({
+    client,
+    evidence,
+    version: VERSION,
+    signUpNudge: false,
+    registry: new ToolRegistry([history]),
+    main: { name: "main", system: "离线日线样本摘要", tools: [history.name], caps: { steps: 2 } },
+  });
+}
+
+async function liveEngine(providers: Providers, date: string): Promise<Engine> {
+  const paths = resolvePaths();
+  const settings = await loadSettings(process.env, { paths });
+  const { model } = settings;
+  if (!model) throw new Error("请先按 TradingAgents 的模型配置说明设置研究模型，再运行 Tushare 研究。");
+  const { createEngine, resolveContextWindow } = await import("../engine/factory.js");
+  const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
+  return createEngine({
+    model,
+    providers,
+    dataAsOf: new Date(`${date}T12:00:00Z`),
+    version: VERSION,
+    limits: settings.limits,
+    secrets: settings.keys,
+    chatgptAuthPath: paths.chatgptAuth,
+    contextWindow: context.window,
+    modelLimits: {
+      ...(context.input ? { input: context.input } : {}),
+      ...(context.output ? { output: context.output } : {}),
+    },
+  });
+}
+
+/** One isolated session; the caller owns storage and forwards the engine's envelopes to subscribers. */
+export async function runResearch(
+  input: ResearchInput,
+  onEvent: (envelope: EventEnvelope) => void,
+  signal?: AbortSignal,
+): Promise<Report> {
+  const providers = aShareProviders(input.mode, input.date);
+  const engine =
+    input.mode === "offline" ? offlineEngine(input, providers) : await liveEngine(providers, input.date);
+  const question = [
+    input.question,
+    `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
+  ].join("\n\n");
+  const turn = engine.ask(question, signal ? { signal } : {});
+  let transcript = emptyTranscript;
+  for await (const envelope of turn.events) {
+    transcript = reduceTranscript(transcript, envelope);
+    onEvent(envelope);
+  }
+  const outcome = await turn.outcome;
+  if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");
+  if (outcome.status === "cancelled") throw new Error("研究已取消。");
+  const report = lastReport(transcript.done, {
+    session: engine.session,
+    model: engine.model,
+    version: VERSION,
+  });
+  if (!report) throw new Error("本次研究未生成报告。");
+  return report;
+}

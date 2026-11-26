@@ -46,6 +46,8 @@ type EngineSettings = {
   version: string;
   /** The clock turns are dated by (tests fix it). */
   today?: Date;
+  /** The date data tools use for historical windows; event timestamps still follow the session clock. */
+  dataAsOf?: Date;
   fetch?: typeof globalThis.fetch;
   /** The data providers to use instead of this setup's own (recorded answers, say). */
   providers?: Providers;
@@ -177,7 +179,7 @@ export function createEngine(settings: EngineSettings): Engine {
       ...(keyFix ? { keyFix } : {}),
     },
   );
-  const offered = dataTools(data, clock);
+  const offered = dataTools(data, () => settings.dataAsOf ?? clock());
   // Every tool is offered; one whose data no source here serves says so when called, and the
   // session shows the sign-up nudge then (once).
   const tools = offered.map(([, tool]) => tool);

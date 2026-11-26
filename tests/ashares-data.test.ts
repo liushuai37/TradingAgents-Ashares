@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { aShareProviders } from "../src/data/ashares/provider.js";
+import { route } from "../src/data/router.js";
+
+const symbol = "600519.SH";
+const asOf = "2026-11-18";
+const window = { from: "2026-11-16", to: "2026-11-20" };
+
+test("offline history and closing quotes share the research cutoff and have no network dependency", async () => {
+  const providers = aShareProviders("offline", asOf, {
+    fetch: async () => assert.fail("offline network call"),
+  });
+  assert.deepEqual(Object.keys(providers), ["ashares"]);
+  const { priceHistory, quotes } = route(providers).capabilities;
+  const answer = await priceHistory.daily("security:XSHG:600519", window);
+  assert.match(answer.source, /synthetic/i);
+  assert.deepEqual(
+    answer.data.bars.map((bar) => bar.date),
+    ["2026-11-16", "2026-11-17", asOf],
+  );
+  assert.equal((await quotes.quote(symbol)).data.price, 100);
+  await assert.rejects(priceHistory.daily("000001.SZ", window), { kind: "no_data" });
+  await assert.rejects(priceHistory.daily("AAPL", window), { kind: "unsupported" });
+  await assert.rejects(priceHistory.daily(symbol, { from: "2026-11-19", to: window.to }), {
+    kind: "no_data",
+  });
+});
+
+test("Tushare POST uses ts_code and bounded dates; rows are mapped by field, in shares and CNY", async () => {
+  const calls: string[] = [];
+  const { priceHistory } = route(
+    aShareProviders("tushare", asOf, {
+      token: "test-only",
+      fetch: async (url, init) => {
+        calls.push(String(url));
+        assert.equal(init?.method, "POST");
+        const request = JSON.parse(String(init?.body));
+        assert.deepEqual(request.params, { ts_code: symbol, start_date: "20261116", end_date: "20261118" });
+        assert.equal(request.api_name, "daily");
+        assert.equal(request.token, "test-only");
+        return Response.json({
+          code: 0,
+          data: {
+            fields: ["vol", "trade_date", "ts_code", "close", "low", "open", "high"],
+            items: [
+              [3, "20261119", symbol, 90, 85, 87, 91],
+              [12.34, "20261118", symbol, 40, 39, 39.5, 41],
+              [null, "20261116", symbol, 39, 36, 38, 41],
+            ],
+          },
+        });
+      },
+      baseUrl: "https://api.tushare.pro",
+    }),
+  ).capabilities;
+  const answer = await priceHistory.daily(symbol.toLowerCase(), window);
+  assert.deepEqual(calls, ["https://api.tushare.pro"]);
+  assert.equal(answer.source, "Tushare");
+  assert.deepEqual(answer.after, []);
+  assert.equal(answer.data.price_basis, "unadjusted");
+  assert.equal(answer.data.instrument?.currency, "CNY");
+  assert.deepEqual(
+    answer.data.bars.map(({ date, close, volume }) => [date, close, volume]),
+    [
+      ["2026-11-16", 39, null],
+      [asOf, 40, 1234],
+    ],
+  );
+});
+
+test("Tushare failures and empty results retain their meaning, without a fallback or echoed token", async () => {
+  for (const [reply, kind] of [
+    [{ code: 2002, msg: "denied: secret-test" }, "rejected"],
+    [
+      {
+        code: 0,
+        data: { fields: ["ts_code", "trade_date", "open", "high", "low", "close", "vol"], items: [] },
+      },
+      "no_data",
+    ],
+    [{ code: 0, data: { fields: ["trade_date"], items: [[]] } }, "unavailable"],
+  ] as const) {
+    let count = 0;
+    const { priceHistory } = route(
+      aShareProviders("tushare", asOf, {
+        token: "secret-test",
+        fetch: async () => {
+          count++;
+          return Response.json(reply);
+        },
+      }),
+    ).capabilities;
+    await assert.rejects(priceHistory.daily(symbol, window), (err: Error & { kind: string }) => {
+      assert.equal(err.kind, kind);
+      assert.doesNotMatch(err.message, /secret-test/);
+      return true;
+    });
+    assert.equal(count, 1);
+  }
+  assert.throws(() => aShareProviders("tushare", asOf, { token: "" }), { kind: "not_configured" });
+});

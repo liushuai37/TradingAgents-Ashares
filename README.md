@@ -39,6 +39,8 @@
 
 ## Quick start
 
+本 Fork 的 A 股 Web 控制台可用离线样本发起研究、查看事件和阅读报告。正式行情通过 Tushare Pro 提供。[控制台启动与验证](docs/ashares-console.md)
+
 **1. Get an API key**
 
 - Sign up at [Tauric Research](https://tauric.ai/signup).
