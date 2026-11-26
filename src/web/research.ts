@@ -8,6 +8,8 @@ import { Engine } from "../engine/engine.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
+import { type PriceSeries, priceSeries } from "./evidence.js";
+import { relativeCloses } from "./relative-closes.js";
 
 export type ResearchInput = {
   symbol: string;
@@ -17,8 +19,11 @@ export type ResearchInput = {
 };
 
 /** The offline model asks the normal price_history tool, then summarizes the evidence it recorded. */
-function offlineEngine({ symbol, date }: ResearchInput, providers: Providers): Engine {
-  const evidence = new EvidenceStore();
+function offlineEngine(
+  { symbol, date }: ResearchInput,
+  providers: Providers,
+  evidence: EvidenceStore,
+): Engine {
   const client: ModelClient = {
     model: "offline-fixture",
     async *stream(request): AsyncGenerator<ModelChunk> {
@@ -46,6 +51,7 @@ function offlineEngine({ symbol, date }: ResearchInput, providers: Providers): E
       const rows = dates.map((day, i) => `| ${day} | ${closes[i]?.toFixed(2) ?? "缺失"} |`);
       const answer = [
         `# ${symbol} 离线行情摘要`,
+        `${closeObservation(dates, closes)}[${record.id}]`,
         `本次离线演示使用合成样本，按固定模板汇总截至 ${date} 的可用日线。样本共有 ${dates.length} 条记录。[${record.id}]`,
         `计价货币为 ${currency ?? "未提供"}，价格口径为 ${price_basis ?? "未提供"}。[${record.id}]`,
         ["| 交易日期 | 收盘价 |", "| --- | ---: |", ...rows].join("\n"),
@@ -68,7 +74,20 @@ function offlineEngine({ symbol, date }: ResearchInput, providers: Providers): E
   });
 }
 
-async function liveEngine(providers: Providers, date: string): Promise<Engine> {
+export function closeObservation(dates: string[], closes: (number | null)[]): string {
+  const {
+    base: first,
+    last,
+    change,
+  } = relativeCloses(dates.map((date, i) => ({ date, close: closes[i] ?? null })));
+  if (!first || !last) return "合成样本中没有有效收盘价。";
+  if (first === last) return `合成样本中仅 ${first.date} 有有效收盘价 ${first.close.toFixed(2)} 元。`;
+  const range = `合成样本中，${first.date} 收盘 ${first.close.toFixed(2)} 元，${last.date} 收盘 ${last.close.toFixed(2)} 元`;
+  if (change === null) return `${range}。起始收盘价为零，区间涨跌幅无法计算。`;
+  return `${range}，区间涨跌幅为 ${change.toFixed(2)}%。`;
+}
+
+async function liveEngine(providers: Providers, date: string, evidence: EvidenceStore): Promise<Engine> {
   const paths = resolvePaths();
   const settings = await loadSettings(process.env, { paths });
   const { model } = settings;
@@ -77,6 +96,7 @@ async function liveEngine(providers: Providers, date: string): Promise<Engine> {
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
   return createEngine({
     model,
+    evidence,
     providers,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
@@ -94,12 +114,15 @@ async function liveEngine(providers: Providers, date: string): Promise<Engine> {
 /** One isolated session; the caller owns storage and forwards the engine's envelopes to subscribers. */
 export async function runResearch(
   input: ResearchInput,
-  onEvent: (envelope: EventEnvelope) => void,
+  onEvent: (envelope: EventEnvelope, snapshot?: PriceSeries) => void,
   signal?: AbortSignal,
 ): Promise<Report> {
   const providers = aShareProviders(input.mode, input.date);
+  const evidence = new EvidenceStore();
   const engine =
-    input.mode === "offline" ? offlineEngine(input, providers) : await liveEngine(providers, input.date);
+    input.mode === "offline"
+      ? offlineEngine(input, providers, evidence)
+      : await liveEngine(providers, input.date, evidence);
   const question = [
     input.question,
     `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
@@ -108,7 +131,7 @@ export async function runResearch(
   let transcript = emptyTranscript;
   for await (const envelope of turn.events) {
     transcript = reduceTranscript(transcript, envelope);
-    onEvent(envelope);
+    onEvent(envelope, priceSeries(envelope, evidence));
   }
   const outcome = await turn.outcome;
   if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");

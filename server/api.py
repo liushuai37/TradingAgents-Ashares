@@ -79,7 +79,7 @@ class Workers:
             raise HTTPException(429, "已有两项研究在执行，请稍后再试。")
         try:
             job = dict(id=str(uuid4()), status="running", input=data, error=None)
-            self.store.create(job)
+            job = self.store.create(job)
             self.pool.submit(self.run, job)
             return job
         except Exception:
@@ -102,7 +102,7 @@ class Workers:
                 for line in child.stdout:
                     frame = json.loads(line)
                     if "event" in frame:
-                        self.store.event(job["id"], frame["event"])
+                        self.store.event(job["id"], frame["event"], frame.get("series"))
                     elif "report" in frame:
                         report = frame["report"]
                     elif "error" in frame:
@@ -156,6 +156,17 @@ def get_task(task_id: str):
     if job is None:
         raise HTTPException(404, "研究任务不存在")
     return job
+
+
+@app.get(TASKS)
+def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    return {"tasks": app.state.store.history(limit, offset)}
+
+
+@app.get(TASKS + "/{task_id}/evidence")
+def get_evidence(task_id: str):
+    get_task(task_id)
+    return {"series": app.state.store.evidence(task_id)}
 
 
 @app.get(TASKS + "/{task_id}/report")

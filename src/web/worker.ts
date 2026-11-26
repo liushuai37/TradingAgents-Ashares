@@ -8,8 +8,8 @@ function emit(frame: object): void {
 
 try {
   const input = JSON.parse(readFileSync(0, "utf8"));
-  const report = await runResearch(input, (envelope) => {
-    if (envelope.event.type !== "model.reasoning.delta") emit({ event: envelope });
+  const report = await runResearch(input, (envelope, series) => {
+    if (envelope.event.type !== "model.reasoning.delta") emit({ event: envelope, series });
   });
   emit({ report });
 } catch (error) {

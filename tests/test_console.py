@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import tempfile
 from threading import Thread
 import time
@@ -11,7 +12,39 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import uvicorn
+from server.store import Store
 SAMPLE = dict(mode="offline", symbol="600519.SH", date="2026-11-20", question="汇总可用交易日的收盘价")
+
+
+class LegacyStoreTest(unittest.TestCase):
+    def test_existing_reports_keep_their_observed_time_and_have_no_reconstructed_bars(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "old.db"
+            old = sqlite3.connect(database)
+            try:
+                old.executescript("""
+                    CREATE TABLE research_tasks (
+                        id VARCHAR(36) PRIMARY KEY, status VARCHAR(12), input JSON, error TEXT, report JSON
+                    );
+                    CREATE TABLE research_events (
+                        task VARCHAR(36), seq INTEGER, envelope JSON, PRIMARY KEY(task, seq)
+                    );
+                """)
+                old.executemany("INSERT INTO research_tasks VALUES (?, 'failed', '{}', 'error', null)",
+                                [("before-first-event",), ("with-event",)])
+                old.execute("INSERT INTO research_events VALUES ('with-event', 0, ?)",
+                            (json.dumps({"ts": "2026-11-20T01:02:03.000Z"}),))
+                old.commit()
+            finally:
+                old.close()
+            store = Store(f"sqlite:///{database.as_posix()}")
+            try:
+                history = store.history(10, 0)
+                self.assertEqual([(job["id"], job["createdAt"]) for job in history],
+                                 [("with-event", "2026-11-20T01:02:03.000Z"), ("before-first-event", None)])
+                self.assertEqual(store.evidence("with-event"), [])
+            finally:
+                store.db.dispose()
 
 
 class ConsoleTest(unittest.TestCase):
@@ -77,22 +110,38 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(report["version"], "1.0.0")
         self.assertIn("Offline", report["sources"][0])
         self.assertTrue(any(part["kind"] == "table" for part in report["parts"]))
+        self.assertIn("3.96%", json.dumps(report["parts"][0], ensure_ascii=False))
+        cited = events[-1]["event"]["sources"][0]["id"]
+        series = self.request(path + "/evidence")["series"]
+        self.assertEqual([s["evidence"] for s in series], [cited])
+        self.assertEqual(series[0]["bars"][0], dict(date="2026-11-16", open=100, high=102,
+                                                  low=99, close=101, volume=100000))
+        self.assertEqual(series[0]["bars"][-1]["date"], series[0]["asOf"])
+        self.assertEqual(len(series[0]["bars"]), 5)
         self.stop()
         self.launch()
         self.assertEqual(self.request(path + "/report"), report)
+        self.assertEqual(self.request(path + "/evidence"), {"series": series})
         self.assertEqual(self.request(path + "/events", headers={"Last-Event-ID": str(events[2]["seq"])}),
                          frames[3:])
 
     def test_failed_tasks_and_invalid_input(self):
+        ids = []
         for data in [dict(SAMPLE, date="2020-01-02"), dict(SAMPLE, mode="tushare")]:
             with self.subTest(mode=data["mode"]):
                 path = "/" + self.request("", data)["id"]
+                ids.insert(0, path[1:])
                 frames = self.request(path + "/events")
                 self.assertEqual(frames[-1][1]["status"], "failed")
                 self.assertTrue(self.request(path)["error"])
+                self.assertEqual(self.request(path + "/evidence"), {"series": []})
                 with self.assertRaises(HTTPError) as caught:
                     self.request(path + "/report")
                 self.assertEqual(caught.exception.code, 409)
+        history = self.request("")["tasks"]
+        self.assertEqual([job["id"] for job in history], ids)
+        self.assertTrue(all(job["createdAt"] for job in history))
+        self.assertEqual(self.request("?limit=1&offset=1")["tasks"], history[1:])
         with self.assertRaises(HTTPError) as caught:
             self.request("", dict(SAMPLE, symbol="AAPL"))
         self.assertEqual(caught.exception.code, 422)

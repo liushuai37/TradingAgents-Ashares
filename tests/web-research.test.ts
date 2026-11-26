@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { type EventEnvelope, parseEnvelope } from "../src/contracts/index.js";
-import { runResearch } from "../src/web/research.js";
+import type { PriceSeries } from "../src/web/evidence.js";
+import { closeObservation, runResearch } from "../src/web/research.js";
+
+test("close observation uses available endpoints and explains why a return may be unknown", () => {
+  const dates = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
+  const change = closeObservation(dates, [null, 80, 78, null]);
+  assert.match(change, /2026-11-17.*2026-11-18.*-2.50%/);
+  assert.doesNotMatch(change, /2026-11-16|2026-11-19/);
+  assert.match(closeObservation(dates, [0, null, null, 2]), /为零/);
+  assert.match(closeObservation(dates, [null, 80, null, null]), /仅 2026-11-17/);
+  assert.match(closeObservation(dates, [null, null, null, null]), /没有有效收盘价/);
+});
 
 test("a historical Tushare turn uses its cutoff when the model omits end, and cites its daily response", async () => {
   const model = "test-research";
@@ -57,10 +68,26 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
       return new Response(`${stream}data: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } });
     };
     const events: EventEnvelope[] = [];
-    const report = await runResearch({ mode: "tushare", symbol, date, question: "Show the closes." }, (e) => {
-      assert.ok(parseEnvelope(e).ok);
-      events.push(e);
-    });
+    const series: PriceSeries[] = [];
+    const report = await runResearch(
+      { mode: "tushare", symbol, date, question: "Show the closes." },
+      (e, snapshot) => {
+        assert.ok(parseEnvelope(e).ok);
+        events.push(e);
+        if (snapshot) series.push(snapshot);
+      },
+    );
+    assert.deepEqual(series, [
+      {
+        evidence: "e1",
+        source: "Tushare",
+        symbol,
+        asOf: date,
+        currency: "CNY",
+        priceBasis: "unadjusted",
+        bars: [{ date, open: 20, high: 21, low: 19, close: 20.5, volume: 400 }],
+      },
+    ]);
     assert.deepEqual(urls, [
       `${modelURL}/models`,
       `${modelURL}/chat/completions`,
