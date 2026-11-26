@@ -21,6 +21,14 @@ function bucket(day: string, period: "week" | "month") {
   return date.toISOString().slice(0, 10);
 }
 
+function combineObserved(
+  left: number | null,
+  right: number | null,
+  combine: (a: number, b: number) => number,
+) {
+  return left === null || right === null ? null : combine(left, right);
+}
+
 /** Group only the dates present in this tool result, including a partially observed final period. */
 export function aggregateBars(bars: Bar[], period: Period): Bar[] {
   if (period === "day") return bars;
@@ -36,9 +44,9 @@ export function aggregateBars(bars: Bar[], period: Period): Bar[] {
     const row = grouped[grouped.length - 1];
     row.date = bar.date;
     row.close = bar.close;
-    row.high = row.high === null || bar.high === null ? null : Math.max(row.high, bar.high);
-    row.low = row.low === null || bar.low === null ? null : Math.min(row.low, bar.low);
-    row.volume = row.volume === null || bar.volume === null ? null : row.volume + bar.volume;
+    row.high = combineObserved(row.high, bar.high, Math.max);
+    row.low = combineObserved(row.low, bar.low, Math.min);
+    row.volume = combineObserved(row.volume, bar.volume, (a, b) => a + b);
   }
   return grouped;
 }
