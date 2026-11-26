@@ -1,0 +1,238 @@
+.ev-panel {
+  min-width: 0;
+  container-type: inline-size;
+  background: #fffefa;
+  border: 1px solid #d7dfd4;
+  border-radius: 14px;
+  padding: 22px;
+  color: #203d31;
+}
+.ev-heading,
+.ev-toolbar,
+.ev-quote,
+.ev-provenance,
+.ev-axis-note,
+.ev-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.ev-heading {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.ev-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: #253f31;
+}
+.ev-heading h2 .anticon {
+  color: #47755a;
+}
+.ev-heading select {
+  max-width: 100%;
+  font: inherit;
+  font-size: 12px;
+  background: #f6f7f1;
+  color: inherit;
+  border: 1px solid #d1dbcf;
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.ev-toolbar {
+  justify-content: space-between;
+  gap: 12px;
+}
+.ev-code {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  color: #526c58;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ev-periods {
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid #dce3d8;
+  background: #f3f6ee;
+}
+.ev-quote .ev-select-period {
+  margin-inline-start: auto;
+  align-self: center;
+  border-color: transparent;
+}
+.ev-periods button {
+  font: inherit;
+  padding: 4px 9px;
+  line-height: 1.35;
+  font-size: 12px;
+  color: #536252;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.ev-periods button[aria-pressed="true"] {
+  background: #fffefa;
+  color: #254b37;
+  box-shadow: 0 1px 3px #243e322e;
+  font-weight: 700;
+}
+.ev-periods button:hover {
+  color: #203d31;
+  background: #e4ebdf;
+}
+.ev-panel :focus-visible {
+  outline: 2px solid #326949;
+  outline-offset: 2px;
+}
+.ev-quote {
+  margin: 5px 0 3px;
+  gap: 10px;
+  align-items: baseline;
+}
+.ev-quote strong {
+  color: #183c2b;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -1px;
+}
+.ev-quote span,
+.ev-provenance,
+.ev-axis-note,
+.ev-note,
+.ev-details :where(summary) span {
+  font-size: 12px;
+  color: #627060;
+}
+.ev-legend {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ev-legend i {
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  margin: 0 4px;
+}
+.ev-up {
+  background: #ba5c4b;
+}
+.ev-down {
+  background: #32775e;
+}
+.ev-provenance {
+  margin: 6px 0 13px;
+  gap: 3px 0;
+}
+.ev-provenance span {
+  display: inline-flex;
+  align-items: center;
+}
+.ev-provenance span + span::before {
+  content: "·";
+  margin: 0 7px;
+}
+.ev-chart {
+  width: 100%;
+  height: 255px;
+  min-width: 0;
+}
+.ev-axis-note {
+  justify-content: space-between;
+  margin: 4px 0 11px;
+  font-size: 11px;
+}
+.ev-note {
+  margin: 8px 0;
+}
+.ev-details {
+  border-top: 1px solid #e1e6dc;
+}
+.ev-details summary {
+  padding: 10px 0 0;
+  cursor: pointer;
+  color: #2d523b;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ev-details summary span {
+  margin-left: 4px;
+  font-weight: 400;
+}
+.ev-scroll {
+  overflow: auto;
+  max-height: 320px;
+  margin-top: 10px;
+}
+.ev-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ev-scroll caption {
+  text-align: left;
+  padding: 2px 0 8px;
+  color: #596b5c;
+}
+.ev-scroll th,
+.ev-scroll td {
+  white-space: nowrap;
+  padding: 6px 7px;
+  text-align: right;
+  border: 0;
+  border-bottom: 1px solid #e6eae1;
+  background: transparent;
+}
+.ev-scroll th:first-child {
+  text-align: left;
+}
+.ev-scroll thead th {
+  background: #f1f4ed;
+  color: #435e47;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ev-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  background: #f6f8f1;
+}
+.ev-scroll thead th:first-child {
+  z-index: 2;
+}
+.ev-empty {
+  padding: 22px 0;
+  font-size: 14px;
+  color: #536953;
+}
+.ev-empty p {
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+@container (max-width: 440px) {
+  .ev-chart {
+    height: 235px;
+  }
+  .ev-toolbar {
+    gap: 5px;
+  }
+  .ev-quote strong {
+    font-size: 28px;
+  }
+  .ev-quote {
+    gap: 5px;
+  }
+  .ev-legend {
+    margin-left: 4px;
+  }
+  .ev-periods button {
+    padding: 5px 7px;
+  }
+}

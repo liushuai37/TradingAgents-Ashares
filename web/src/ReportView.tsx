@@ -1,7 +1,38 @@
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: A completed report is immutable; native parts and cells have fixed positions and can contain identical text. */
-import { Fragment, type ReactNode } from "react";
+import { createContext, Fragment, type ReactNode, useContext } from "react";
 import type { Part, Run } from "../../src/cli/report/layout";
 import type { Report } from "../../src/cli/report/report";
+import type { Source } from "../../src/contracts/citations";
+
+const Citations = createContext<{ sources: Source[]; open: (id: string) => void } | null>(null);
+
+function Citation({ text }: { text: string }) {
+  const links = useContext(Citations);
+  if (!links) return <span className="cite">{text}</span>;
+  return (
+    <span className="citation-group">
+      {(text.match(/\d+/g) ?? []).map((n) => {
+        const source = links.sources.find((s) => s.n === Number(n));
+        return source ? (
+          <button
+            key={n}
+            type="button"
+            className="cite"
+            title={source.label}
+            aria-label={`查看引用 ${n} 的证据`}
+            onClick={() => links.open(source.id)}
+          >
+            [{n}]
+          </button>
+        ) : (
+          <span key={n} className="cite">
+            [{n}]
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 function Runs({ runs }: { runs: Run[] }) {
   return runs.map((run, index) => {
@@ -9,8 +40,8 @@ function Runs({ runs }: { runs: Run[] }) {
     if (run.code) content = <code>{content}</code>;
     if (run.bold) content = <strong>{content}</strong>;
     if (run.italic) content = <em>{content}</em>;
-    if (run.cite) content = <span className="cite">{content}</span>;
-    if (run.link && /^https?:\/\//i.test(run.link)) {
+    if (run.cite) content = <Citation text={run.text} />;
+    if (!run.cite && run.link && /^https?:\/\//i.test(run.link)) {
       content = (
         <a href={run.link} target="_blank" rel="noreferrer">
           {content}
@@ -53,7 +84,7 @@ function ReportPart({ part }: { part: Part }) {
             <thead>
               <tr>
                 {part.header.map((cell, i) => (
-                  <th key={i} style={{ textAlign: part.align[i] }}>
+                  <th key={i} scope="col" style={{ textAlign: part.align[i] }}>
                     {cell}
                   </th>
                 ))}
@@ -94,36 +125,74 @@ function Parts({ parts }: { parts: Part[] }) {
   return parts.map((part, i) => <ReportPart key={i} part={part} />);
 }
 
-export function ReportView({ report }: { report: Report }) {
+export function ReportPreview({
+  runs,
+  sources,
+  onEvidence,
+}: {
+  runs: Run[];
+  sources: Source[];
+  onEvidence: (id: string) => void;
+}) {
   return (
-    <article className="report">
-      <h2>{report.title}</h2>
-      <div className="report-meta">
-        <time dateTime={report.at}>{new Date(report.at).toLocaleString("zh-CN", { hour12: false })}</time>
-        <span>模型 {report.model}</span>
-        <span>版本 {report.version}</span>
-      </div>
-      {report.earlier && (
-        <p>
-          <b>前序问题</b>　{report.earlier}
-        </p>
-      )}
-      <p className="report-question">
-        <b>研究问题</b>　{report.question}
-      </p>
-      <Parts parts={report.parts} />
-      <footer>
-        <h3>引用来源</h3>
-        {report.sources.length ? (
-          <ul className="sources">
-            {report.sources.map((source, i) => (
-              <li key={i}>{source}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>本次回答没有引用来源。</p>
+    <Citations.Provider value={{ sources, open: onEvidence }}>
+      <Runs runs={runs} />
+    </Citations.Provider>
+  );
+}
+
+export function ReportView({
+  report,
+  sources,
+  onEvidence,
+}: {
+  report: Report;
+  sources: Source[];
+  onEvidence: (id: string) => void;
+}) {
+  return (
+    <Citations.Provider value={{ sources, open: onEvidence }}>
+      <article className="report paper">
+        <h2>{report.title}</h2>
+        <div className="report-meta">
+          <time dateTime={report.at}>{new Date(report.at).toLocaleString("zh-CN", { hour12: false })}</time>
+          <span>模型 {report.model}</span>
+          <span>版本 {report.version}</span>
+        </div>
+        {report.earlier && (
+          <p>
+            <b>前序问题</b>　{report.earlier}
+          </p>
         )}
-      </footer>
-    </article>
+        <p className="report-question">
+          <b>研究问题</b>　{report.question}
+        </p>
+        <Parts parts={report.parts} />
+        <footer>
+          <h3>引用来源</h3>
+          {report.sources.length ? (
+            <ul className="sources">
+              {report.sources.map((source, i) => {
+                const prefix = source.match(/^\[\d+\]/)?.[0];
+                return (
+                  <li key={i}>
+                    {prefix ? (
+                      <>
+                        <Citation text={prefix} />
+                        {source.slice(prefix.length)}
+                      </>
+                    ) : (
+                      source
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>本次回答没有引用来源。</p>
+          )}
+        </footer>
+      </article>
+    </Citations.Provider>
   );
 }
