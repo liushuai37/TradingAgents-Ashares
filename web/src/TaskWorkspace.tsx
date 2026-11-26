@@ -16,6 +16,7 @@ import {
 } from "@ant-design/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
+import type { DatasetSnapshot } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -32,11 +33,13 @@ import { useResearch } from "./useResearch";
 function EvidenceDetail({
   id,
   events,
+  table,
   close,
   showChart,
 }: {
   id: string;
   events: EventEnvelope[];
+  table?: DatasetSnapshot;
   close: () => void;
   showChart?: (id: string) => void;
 }) {
@@ -102,7 +105,37 @@ function EvidenceDetail({
         )}
       </dl>
       {tool?.summary && <p>{tool.summary}</p>}
-      {rows?.length ? (
+      {table ? (
+        <>
+          <p>{table.description}</p>
+          <div className="preview-scroll dataset-snapshot">
+            <table>
+              <caption>
+                {table.label} · {table.from} 至 {table.asOf} · 本次返回 {table.rows.length} 行
+                {table.truncated && "（部分结果）"}
+              </caption>
+              <thead>
+                <tr>
+                  {table.fields.map((field) => (
+                    <th key={field} scope="col">
+                      {field}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((row, i) => (
+                  <tr key={JSON.stringify([i, row])}>
+                    {row.map((value, col) => (
+                      <td key={table.fields[col]}>{value ?? "缺失"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : rows?.length ? (
         <div className="preview-scroll">
           <table>
             <caption>工具返回预览</caption>
@@ -141,10 +174,8 @@ export function TaskWorkspace({
   refreshList: () => void;
   onRepeat: (input: ResearchInput) => void;
 }) {
-  const { task, events, series, report, connection, error, reportError, seriesError, retry } = useResearch(
-    id,
-    refreshList,
-  );
+  const { task, events, series, tables, report, connection, error, reportError, seriesError, retry } =
+    useResearch(id, refreshList);
   const [detail, setDetail] = useState("");
   const [selected, setSelected] = useState<string>();
   const chartRegion = useRef<HTMLDivElement>(null);
@@ -377,6 +408,7 @@ export function TaskWorkspace({
         <EvidenceDetail
           id={detail}
           events={events}
+          table={tables.find((t) => t.evidence === detail)}
           close={() => setDetail("")}
           showChart={series.some((s) => s.evidence === detail) ? showChart : undefined}
         />

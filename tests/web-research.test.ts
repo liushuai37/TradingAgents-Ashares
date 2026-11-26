@@ -52,6 +52,11 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
       }
       assert.equal(target, `${modelURL}/chat/completions`);
       const askTool = ++modelCalls === 1;
+      if (askTool) {
+        const offered = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
+        assert.ok(offered.includes("tushare_dataset"));
+        assert.ok(!offered.includes("statements"));
+      }
       if (!askTool) assert.match(JSON.stringify(body.messages), /20\.5/);
       const call = {
         index: 0,

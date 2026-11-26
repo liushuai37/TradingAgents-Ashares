@@ -1,6 +1,6 @@
 # A 股研究控制台
 
-控制台使用 TradingAgents v1.0.0 的研究引擎。离线模式使用五条合成日线和确定性模型，可以在安装依赖后断网运行。Tushare 模式使用服务端选择的研究模型和 Tushare Pro 行情。[新版研究接口复核](v1-research-contract.md)
+控制台使用 TradingAgents v1.0.0 的研究引擎。离线模式使用五条合成日线和确定性模型，可以在安装依赖后断网运行。Tushare 研究模式由服务端模型按问题调用行情、财报和其他投研数据。数据查询接口也可独立运行。[新版研究接口复核](v1-research-contract.md)
 
 ## 本地启动
 
@@ -25,11 +25,34 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 图表只读取当时被工具写入证据库的日线。老任务仍展示已保存的报告和事件；缺少快照时，行情区显示空态。缩短研究截止日会同步改变报告、图表和表格中的观察范围。
 
-## 正式行情
+## Tushare 投研数据
 
-服务端从环境变量 `TUSHARE_TOKEN` 读取令牌，默认向 `https://api.tushare.pro` 请求 `daily`。使用兼容服务时可设置 `TUSHARE_BASE_URL`。正式模型沿用上游配置。环境变量更改后重启服务，在页面选择「Tushare」，输入带 `.SH`、`.SZ` 或 `.BJ` 的六位证券代码、截止日和研究问题。[模型配置](models.md)
+服务端通过 `TUSHARE_TOKEN` 读取令牌，使用兼容网关时将 `TUSHARE_BASE_URL` 设置为 SDK 的完整 HTTPS 地址，两个值须来自同一服务。未设置网关时默认使用官方地址 `https://api.tushare.pro`。本地 Bun 子进程也能读取仓库根目录被 Git 忽略的 `.env`。凭据只供服务端使用。工作台发起完整研究还需配置研究模型。[模型配置](models.md)
 
-当前提供未复权日线和截至研究日最近一次收盘报价。价格单位为人民币元，成交量从手换算为股。Web 任务只注入选定的一种行情源，缺数、鉴权错误或额度限制由工具报告。财报、新闻、实时分时行情仍待接入。[Tushare HTTP 协议](https://tushare.pro/document/2?doc_id=40) · [日线字段说明](https://tushare.pro/document/2?doc_id=27)
+| 数据 | 可查询的接口 |
+| --- | --- |
+| 基础、行情与估值 | 上市股票概况、沪深交易日历、股票日线、每日估值指标、复权因子、涨跌停价、停复牌 |
+| 财务 | 利润表、资产负债表、现金流量表、财务指标、业绩预告、业绩快报、审计意见 |
+| 资金与交易 | 个股资金流、融资融券、龙虎榜、大宗交易 |
+| 股东与公司行动 | 十大股东、十大流通股东、股东户数、已公告实施的分红、回购进度 |
+| 指数与行业 | 指数日线、指数成分及权重、申万行业指数 |
+| 公告与研究 | 公司公告标题及发布时间、券商研究报告与盈利预测字段 |
+
+完整目录返回各接口的代码、日期规则、原生字段、单位和官方文档编号。直接查询与 Agent 工具使用同一适配器。模型可调用 `price_history` 获取 K 线，调用 `tushare_dataset` 比较估值、业绩、股东等数据。点击报告引用可查看该次工具实际返回的表格快照。[本地接口目录](http://127.0.0.1:8000/api/data/tushare/datasets) · [官方积分与权限](https://tushare.pro/document/1?doc_id=108)
+
+直接读取单日行情无需模型。以下示例可在本地 API 文档中运行，或从仓库根目录调用 CLI。[交互式查询](http://127.0.0.1:8000/docs#/default/data_query_api_data_tushare_query_get)
+
+```powershell
+.\node_modules\bun\bin\bun.exe scripts/tushare.ts --list
+.\node_modules\bun\bin\bun.exe scripts/tushare.ts daily 000001.SZ 20260930 20260930
+.\node_modules\bun\bin\bun.exe scripts/tushare.ts income 000001.SZ 20260930
+```
+
+接口通过 `fields` 对应 `rows` 中的列。`matched` 为此次响应中符合条件的行数，`truncated` 表示只保留了部分结果。默认最多展示 50 行，可调整为 1 至 200 行。空表表示该条件下没有可见记录，鉴权、限流及服务故障会返回错误。股票日线原表的 `vol` 是手，研究图表的成交量是股，两者差 100 倍。[日线字段说明](https://tushare.pro/document/2?doc_id=27)
+
+截止日按上海日期处理。财务数据以披露日期核对可见性，保留报告期和修订信息；公告、研报和公司行动按各自发布时间筛选。当前上市公司概况只能查询当日状态。历史查询仍依赖供应商保留的版本，留存的证据记录的是本次查询时供应商提供的数据。
+
+本项目兼容网关在 2026-11-26 的联调中，28 项里有 27 项在至少一组查询条件下返回了记录。`000001.SZ` 在 2026-09-30 的日线收盘为 11.57 元，成交量为 104,535,745 股，估值表的 `pe` 为 5.2665、`pb` 为 0.4795。上市公司公告 `anns_d` 多个样例均收到成功空表，账号能否取得公告正文或标题未获证实。Tushare 将该数据集列为单独授权。[上市公司公告权限说明](https://tushare.pro/document/2?doc_id=176)
 
 ## 任务与存储
 
@@ -41,7 +64,9 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/research/tasks`              | 接收 `mode, symbol, date, question`，返回 HTTP 202 和包含 `id` 的任务                                                            |
 | `GET /api/research/tasks`               | 按创建时间倒序返回任务列表，支持 `limit` 与 `offset`                                                                             |
-| `GET /api/research/tasks/{id}/evidence` | 返回按证据编号关联的行情快照列表；没有日线快照时列表为空                                                                         |
+| `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照，有投研表格时另附 `tables`，按证据编号对应报告引用 |
+| `GET /api/data/tushare/datasets` | 可查询的数据集、适用标的、字段与口径 |
+| `GET /api/data/tushare/query` | 输入 `dataset`、`asOf`，按需提供 `symbol`、`from`、`limit`，读取一次表格 |
 | `GET /api/research/tasks/{id}`          | 任务输入、运行状态和错误信息                                                                                                     |
 | `GET /api/research/tasks/{id}/events`   | `progress` 携带引擎事件，SSE ID 为原生 `seq`。重连支持 `Last-Event-ID`，读完后以 `terminal` 通知任务终态。模型内部推理增量不存储 |
 | `GET /api/research/tasks/{id}/report`   | 原生 `Report` 结构，未就绪或失败返回 HTTP 409                                                                                    |

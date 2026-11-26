@@ -1,3 +1,4 @@
+import { builtinCatalog } from "../agents/catalog.js";
 import { lastReport, type Report } from "../cli/report/report.js";
 import { emptyTranscript, reduceTranscript } from "../cli/transcript-state.js";
 import { loadSettings, resolvePaths } from "../config/index.js";
@@ -8,7 +9,8 @@ import { Engine } from "../engine/engine.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
-import { type PriceSeries, priceSeries } from "./evidence.js";
+import { tushareDatasetTool } from "../tools/tushare-dataset.js";
+import { type DatasetSnapshot, datasetSnapshot, type PriceSeries, priceSeries } from "./evidence.js";
 import { relativeCloses } from "./relative-closes.js";
 
 export type ResearchInput = {
@@ -87,17 +89,37 @@ export function closeObservation(dates: string[], closes: (number | null)[]): st
   return `${range}，区间涨跌幅为 ${change.toFixed(2)}%。`;
 }
 
-async function liveEngine(providers: Providers, date: string, evidence: EvidenceStore): Promise<Engine> {
+async function liveEngine(
+  providers: Providers,
+  { date, symbol }: ResearchInput,
+  evidence: EvidenceStore,
+): Promise<Engine> {
   const paths = resolvePaths();
   const settings = await loadSettings(process.env, { paths });
   const { model } = settings;
   if (!model) throw new Error("请先按 TradingAgents 的模型配置说明设置研究模型，再运行 Tushare 研究。");
   const { createEngine, resolveContextWindow } = await import("../engine/factory.js");
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
+  const dataset = tushareDatasetTool(symbol, date);
+  const catalog = builtinCatalog();
+  catalog.agents.push({
+    name: "ashare_analyst",
+    label: "A 股研究员",
+    description: "查询 A 股财务、估值、股东、资金流和指数数据，并按公告日及交易日核对证据。",
+    tools: ["quote", "price_history", dataset.name],
+    skills: [],
+    tier: "quick",
+    steps: 12,
+    source: "Tushare",
+    prompt:
+      "依据委派问题选择 Tushare 数据集，标明证券、期间、单位和数据缺口。财务报告期与公告日分别说明，每个数值结论引用对应证据编号。",
+  });
   return createEngine({
     model,
     evidence,
     providers,
+    sourceTools: [dataset],
+    catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
     limits: settings.limits,
@@ -114,7 +136,7 @@ async function liveEngine(providers: Providers, date: string, evidence: Evidence
 /** One isolated session; the caller owns storage and forwards the engine's envelopes to subscribers. */
 export async function runResearch(
   input: ResearchInput,
-  onEvent: (envelope: EventEnvelope, snapshot?: PriceSeries) => void,
+  onEvent: (envelope: EventEnvelope, snapshot?: PriceSeries, table?: DatasetSnapshot) => void,
   signal?: AbortSignal,
 ): Promise<Report> {
   const providers = aShareProviders(input.mode, input.date);
@@ -122,7 +144,7 @@ export async function runResearch(
   const engine =
     input.mode === "offline"
       ? offlineEngine(input, providers, evidence)
-      : await liveEngine(providers, input.date, evidence);
+      : await liveEngine(providers, input, evidence);
   const question = [
     input.question,
     `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
@@ -131,7 +153,7 @@ export async function runResearch(
   let transcript = emptyTranscript;
   for await (const envelope of turn.events) {
     transcript = reduceTranscript(transcript, envelope);
-    onEvent(envelope, priceSeries(envelope, evidence));
+    onEvent(envelope, priceSeries(envelope, evidence), datasetSnapshot(envelope, evidence));
   }
   const outcome = await turn.outcome;
   if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");

@@ -1,6 +1,23 @@
 import type { EventEnvelope } from "../contracts/index.js";
+import type { DatasetResult } from "../data/ashares/datasets.js";
 import type { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS } from "../tools/price-history.js";
+import { TUSHARE_TABLE } from "../tools/tushare-dataset.js";
+
+export type DatasetSnapshot = DatasetResult & { evidence: string };
+
+export function datasetSnapshot(
+  { event, run }: EventEnvelope,
+  store: EvidenceStore,
+): DatasetSnapshot | undefined {
+  if (event.type !== "tool.completed" || !event.evidence) return;
+  const record = store.get(event.evidence);
+  if (record?.tool !== "tushare_dataset" || record.call !== event.call || record.run !== run) return;
+  const result = TUSHARE_TABLE.safeParse(record.payload);
+  if (!result.success) return;
+  const { symbol, ...payload } = result.data;
+  return { ...payload, ...(symbol ? { symbol } : {}), evidence: record.id };
+}
 
 export type PriceSeries = {
   evidence: string;

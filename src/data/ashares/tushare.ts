@@ -1,8 +1,9 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { isCalendarDate } from "../../contracts/dates.js";
 import { ANSWER_BYTES } from "../../contracts/limits.js";
 import { bounded } from "../bounded.js";
 import type { DailyBar } from "../capabilities.js";
-import { DataError } from "../errors.js";
+import { DataError, type DataErrorKind } from "../errors.js";
 
 const SOURCE = "Tushare";
 const FIELDS = ["ts_code", "trade_date", "open", "high", "low", "close", "vol"] as const;
@@ -13,7 +14,17 @@ export type TushareOptions = {
 };
 
 function malformed() {
-  return new DataError("unavailable", "Tushare returned malformed daily data", { source: SOURCE });
+  return new DataError("unavailable", "Tushare returned malformed table data", { source: SOURCE });
+}
+
+function failureKind(code: number, message?: unknown): DataErrorKind {
+  if (code === 401 || code === 403 || code === 2002) return "rejected";
+  if (code === 429) return "rate_limited";
+  if (typeof message === "string") {
+    if (/每分钟|频率|频次|频繁|rate limit/i.test(message)) return "rate_limited";
+    if (/权限|无权|积分不足|无效.*token|invalid token|permission denied/i.test(message)) return "rejected";
+  }
+  return "unavailable";
 }
 
 /** Read the documented daily table by field name; vol is in lots of 100 shares. */
@@ -60,38 +71,30 @@ function readBars(data: unknown, symbol: string, from: string, to: string): Dail
   return bars.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export async function tushareDaily(
-  options: TushareOptions & { token: string },
-  symbol: string,
-  from: string,
-  to: string,
+/** The SDK sends the method in the body; its configured URL is the complete POST destination. */
+export async function requestTushareTable(
+  apiName: string,
+  params: Record<string, string | number>,
+  fields: readonly string[],
+  options: TushareOptions,
   signal?: AbortSignal,
-): Promise<DailyBar[]> {
-  const { token } = options;
+): Promise<unknown> {
+  const token = (options.token ?? process.env.TUSHARE_TOKEN)?.trim();
+  if (!token)
+    throw new DataError("not_configured", "Configure TUSHARE_TOKEN on the server", { source: SOURCE });
   const url = options.baseUrl ?? process.env.TUSHARE_BASE_URL ?? "https://api.tushare.pro";
   const deadline = AbortSignal.timeout(30_000);
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  try {
+  async function readOnce() {
     const response = await (options.fetch ?? fetch)(url, {
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        api_name: "daily",
-        token,
-        fields: FIELDS.join(","),
-        params: { ts_code: symbol, start_date: from.replaceAll("-", ""), end_date: to.replaceAll("-", "") },
-      }),
+      body: JSON.stringify({ api_name: apiName, token, fields: fields.join(","), params }),
       signal: requestSignal,
     });
     if (!response.ok) {
-      const kind =
-        response.status === 429
-          ? "rate_limited"
-          : response.status === 401 || response.status === 403
-            ? "rejected"
-            : "unavailable";
-      throw new DataError(kind, `Tushare HTTP ${response.status}`, {
+      throw new DataError(failureKind(response.status), `Tushare HTTP ${response.status}`, {
         source: SOURCE,
         status: response.status,
       });
@@ -102,7 +105,7 @@ export async function tushareDaily(
     if (reply.code !== 0) {
       // Messages from compatible gateways can echo the submitted token.
       throw new DataError(
-        reply.code === 2002 ? "rejected" : "unavailable",
+        failureKind(reply.code, "msg" in reply ? reply.msg : undefined),
         `Tushare API code ${reply.code}`,
         {
           source: SOURCE,
@@ -111,10 +114,35 @@ export async function tushareDaily(
       );
     }
     if (!("data" in reply)) throw malformed();
-    return readBars(reply.data, symbol, from, to);
+    return reply.data;
+  }
+  try {
+    try {
+      return await readOnce();
+    } catch (error) {
+      if (!(error instanceof DataError) || error.kind !== "unavailable") throw error;
+      const code = Number(error.details.status ?? error.details.code);
+      if (![502, 503, 504].includes(code)) throw error;
+      await delay(300, undefined, { signal: requestSignal });
+      return await readOnce();
+    }
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof DataError) throw error;
-    throw new DataError("unavailable", "Could not read the Tushare daily endpoint", { source: SOURCE });
+    throw new DataError("unavailable", "Could not read the Tushare endpoint", { source: SOURCE });
   }
+}
+
+export async function tushareDaily(
+  options: TushareOptions & { token: string },
+  symbol: string,
+  from: string,
+  to: string,
+  signal?: AbortSignal,
+): Promise<DailyBar[]> {
+  const end = to.replaceAll("-", "");
+  const dates: Record<string, string> =
+    from === to ? { trade_date: end } : { start_date: from.replaceAll("-", ""), end_date: end };
+  const table = await requestTushareTable("daily", { ts_code: symbol, ...dates }, FIELDS, options, signal);
+  return readBars(table, symbol, from, to);
 }

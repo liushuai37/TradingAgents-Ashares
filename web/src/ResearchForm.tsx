@@ -100,7 +100,7 @@ export function ResearchForm({
           <p className="muted">
             {input.mode === "offline"
               ? "合成样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。离线模型按固定方法汇总日线。"
-              : "使用服务端配置的模型和 Tushare 凭据，读取截至所选日期的日线和收盘报价。"}
+              : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
           </p>
           {error && (
             <p role="alert" className="error-note">

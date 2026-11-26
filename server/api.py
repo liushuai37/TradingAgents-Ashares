@@ -23,6 +23,9 @@ from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = "/api/research/tasks"
+DATA_SLOTS = BoundedSemaphore(2)
+DATA_ERRORS = {"invalid": 422, "unsupported": 422, "not_configured": 503, "rejected": 403,
+               "quota": 429, "rate_limited": 429, "no_data": 404, "too_large": 422}
 
 
 class ResearchInput(BaseModel):
@@ -48,14 +51,14 @@ def database_url():
     return f"sqlite:///{(directory / 'console.sqlite3').as_posix()}"
 
 
-def worker_command():
+def worker_command(script="src/web/worker.ts"):
     # npm ci installs the same Bun runtime the release uses for tests and compilation.
     # The npm package names its native binary bun.exe on every supported OS.
     local = ROOT / "node_modules" / "bun" / "bin" / "bun.exe"
     runtime = str(local) if local.is_file() else shutil.which("bun")
     if not runtime:
         raise RuntimeError("找不到 Bun。请在仓库根目录执行 npm ci。")
-    return [runtime, str(ROOT / "src/web/worker.ts")]
+    return [runtime, str(ROOT / script)]
 
 
 def public_error(message):
@@ -102,7 +105,7 @@ class Workers:
                 for line in child.stdout:
                     frame = json.loads(line)
                     if "event" in frame:
-                        self.store.event(job["id"], frame["event"], frame.get("series"))
+                        self.store.event(job["id"], frame["event"], frame.get("series"), frame.get("table"))
                     elif "report" in frame:
                         report = frame["report"]
                     elif "error" in frame:
@@ -145,6 +148,45 @@ async def lifespan(app):
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
 
 
+def run_data_cli(args):
+    if not DATA_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "已有两项行情查询在执行，请稍后再试。")
+    try:
+        child = subprocess.run([*worker_command("scripts/tushare.ts"), *args], cwd=ROOT,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               timeout=40, check=False)
+        # The CLI caps UTF-8 output at 1 MiB, plus a terminating newline.
+        if len(child.stdout) > 1024 * 1024 + 1:
+            raise HTTPException(502, "行情查询返回的数据过大。")
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict):
+            raise HTTPException(502, "行情查询返回了无效结果。")
+        if child.returncode:
+            error = result.get("error")
+            if not isinstance(error, dict) or not isinstance(error.get("message"), str):
+                raise HTTPException(502, "行情查询失败。")
+            raise HTTPException(DATA_ERRORS.get(error.get("kind"), 502), error["message"])
+        return result
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, "Tushare 行情查询超时。")
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(502, "行情查询进程不可用。")
+    finally:
+        DATA_SLOTS.release()
+
+
+@app.get("/api/data/tushare/datasets")
+def data_catalog():
+    return run_data_cli(["--list"])
+
+
+@app.get("/api/data/tushare/query")
+def data_query(dataset: str = Query(pattern=r"^[a-z][a-z0-9_]{0,49}$"), asOf: Date = Query(),
+               symbol: str | None = Query(None, pattern=r"^[0-9A-Za-z.]{1,32}$"),
+               start: Date | None = Query(None, alias="from"), limit: int = Query(50, ge=1, le=200)):
+    return run_data_cli([dataset, symbol or "-", asOf.isoformat(), start.isoformat() if start else "-", str(limit)])
+
+
 @app.post(TASKS, status_code=202)
 def start(data: ResearchInput):
     return app.state.workers.start(data.model_dump(mode="json"))
@@ -166,7 +208,8 @@ def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0
 @app.get(TASKS + "/{task_id}/evidence")
 def get_evidence(task_id: str):
     get_task(task_id)
-    return {"series": app.state.store.evidence(task_id)}
+    tables = app.state.store.tables(task_id)
+    return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {})}
 
 
 @app.get(TASKS + "/{task_id}/report")

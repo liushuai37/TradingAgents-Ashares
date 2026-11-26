@@ -862,6 +862,17 @@ main:focus:not(:focus-visible) {
   text-align: left;
   font-weight: 600;
 }
+.dataset-snapshot {
+  max-height: 50vh;
+  overflow: auto;
+}
+.dataset-snapshot th {
+  position: sticky;
+  top: 0;
+  background: white;
+  text-align: left;
+  padding: 6px 10px;
+}
 .mobile-nav {
   display: none;
 }

@@ -69,9 +69,40 @@ test("Tushare POST uses ts_code and bounded dates; rows are mapped by field, in 
   );
 });
 
+test("single-day requests send trade_date to the configured SDK URL and forbid redirects", async () => {
+  const endpoint = "https://gateway.example/tushare/sdk";
+  const stock = "000001.SZ";
+  const date = "2026-09-30";
+  const { priceHistory } = route(
+    aShareProviders("tushare", date, {
+      token: "test-only",
+      baseUrl: endpoint,
+      fetch: async (url, init) => {
+        assert.equal(String(url), endpoint);
+        assert.equal(init?.redirect, "error");
+        assert.equal(init?.method, "POST");
+        const request = JSON.parse(String(init?.body));
+        assert.deepEqual(request.params, { ts_code: stock, trade_date: "20260930" });
+        return Response.json({
+          code: 0,
+          data: { fields: request.fields.split(","), items: [[stock, "20260930", 10, 11, 9, 10, 2]] },
+        });
+      },
+    }),
+  ).capabilities;
+  const result = await priceHistory.daily(stock, { from: date, to: date });
+  assert.deepEqual(
+    result.data.bars.map(({ date, volume }) => [date, volume]),
+    [[date, 200]],
+  );
+});
+
 test("Tushare failures and empty results retain their meaning, without a fallback or echoed token", async () => {
   for (const [reply, kind] of [
     [{ code: 2002, msg: "denied: secret-test" }, "rejected"],
+    [{ code: 401, msg: "invalid: secret-test" }, "rejected"],
+    [{ code: 403, msg: "forbidden: secret-test" }, "rejected"],
+    [{ code: 429, msg: "slow down: secret-test" }, "rate_limited"],
     [
       {
         code: 0,

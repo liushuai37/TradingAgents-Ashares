@@ -28,6 +28,12 @@ price_series = Table(
     Column("seq", Integer, primary_key=True),
     Column("snapshot", JSON, nullable=False),
 )
+dataset_tables = Table(
+    "research_dataset_tables", schema,
+    Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
+    Column("seq", Integer, primary_key=True),
+    Column("snapshot", JSON, nullable=False),
+)
 
 
 class Store:
@@ -48,11 +54,13 @@ class Store:
             conn.execute(insert(tasks).values(**job, created_at=created))
         return {**job, "createdAt": created}
 
-    def event(self, task_id, envelope, series=None):
+    def event(self, task_id, envelope, series=None, table=None):
         with self.db.begin() as conn:
             conn.execute(insert(events).values(task=task_id, seq=envelope["seq"], envelope=envelope))
             if series is not None:
                 conn.execute(insert(price_series).values(task=task_id, seq=envelope["seq"], snapshot=series))
+            if table is not None:
+                conn.execute(insert(dataset_tables).values(task=task_id, seq=envelope["seq"], snapshot=table))
 
     def finish(self, task_id, status, report=None, error=None):
         with self.db.begin() as conn:
@@ -88,6 +96,11 @@ class Store:
     def report(self, task_id):
         with self.db.connect() as conn:
             return conn.execute(select(tasks.c.report).where(tasks.c.id == task_id)).scalar_one()
+
+    def tables(self, task_id):
+        with self.db.connect() as conn:
+            return list(conn.execute(select(dataset_tables.c.snapshot)
+                        .where(dataset_tables.c.task == task_id).order_by(dataset_tables.c.seq)).scalars())
 
     def since(self, task_id, cursor):
         with self.db.connect() as conn:

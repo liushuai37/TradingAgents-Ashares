@@ -1,9 +1,11 @@
 """HTTP contract against a real local v1 worker, with a fresh database and no credentials."""
 import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
 import socket
 import sqlite3
+import subprocess
 import tempfile
 from threading import Thread
 import time
@@ -12,8 +14,33 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import uvicorn
+from fastapi import HTTPException
+from server.api import run_data_cli, worker_command
 from server.store import Store
 SAMPLE = dict(mode="offline", symbol="600519.SH", date="2026-11-20", question="汇总可用交易日的收盘价")
+
+
+class DataLimitsTest(unittest.TestCase):
+    def test_full_slots_and_worker_errors_have_bounded_http_responses(self):
+        with patch("server.api.DATA_SLOTS") as slots, patch("server.api.subprocess.run") as run:
+            slots.acquire.return_value = False
+            with self.assertRaises(HTTPException) as busy:
+                run_data_cli(["--list"])
+            self.assertEqual(busy.exception.status_code, 429)
+            run.assert_not_called()
+            slots.release.assert_not_called()
+
+            slots.acquire.return_value = True
+            run.side_effect = subprocess.TimeoutExpired(["bun"], 40)
+            with self.assertRaises(HTTPException) as timeout:
+                run_data_cli(["--list"])
+            self.assertEqual(timeout.exception.status_code, 504)
+            run.side_effect = None
+            run.return_value = subprocess.CompletedProcess(["bun"], 0, stdout=b"x" * (1024 * 1024 + 2))
+            with self.assertRaises(HTTPException) as oversized:
+                run_data_cli(["--list"])
+            self.assertEqual(oversized.exception.status_code, 502)
+            self.assertEqual(slots.release.call_count, 2)
 
 
 class LegacyStoreTest(unittest.TestCase):
@@ -55,6 +82,12 @@ class ConsoleTest(unittest.TestCase):
                          TUSHARE_TOKEN="")
         env.start()
         self.addCleanup(env.stop)
+        def isolated_command(*args):
+            runtime, script = worker_command(*args)
+            return [runtime, "--no-env-file", script]
+        worker = patch("server.api.worker_command", isolated_command)
+        worker.start()
+        self.addCleanup(worker.stop)
         self.launch()
 
     def launch(self):
@@ -145,3 +178,58 @@ class ConsoleTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as caught:
             self.request("", dict(SAMPLE, symbol="AAPL"))
         self.assertEqual(caught.exception.code, 422)
+
+    def test_tushare_data_without_a_model(self):
+        base = self.url.removesuffix("/api/research/tasks") + "/api/data/tushare"
+        with urlopen(base + "/datasets", timeout=10) as response:
+            catalog = json.load(response)["datasets"]
+        self.assertIn("daily_basic", [dataset["id"] for dataset in catalog])
+
+        calls = []
+
+        class Gateway(BaseHTTPRequestHandler):
+            code = 0
+
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append((self.path, payload["api_name"]))
+                fields = payload["fields"].split(",")
+                record = {"ts_code": "000001.SZ", "trade_date": "20200930"}
+                body = json.dumps({"code": self.code, "msg": payload["token"], "data": {
+                    "fields": fields, "items": [[record.get(field, 1.0) for field in fields]]
+                }}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Gateway) as gateway:
+            thread = Thread(target=gateway.serve_forever)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{gateway.server_port}/tushare/sdk"
+                with patch.dict(os.environ, TUSHARE_TOKEN="local-test-only", TUSHARE_BASE_URL=url):
+                    query = "/query?dataset=daily_basic&symbol=000001.SZ&asOf=2020-09-30&limit=1"
+                    with urlopen(base + query, timeout=10) as response:
+                        result = json.load(response)
+                    with self.assertRaises(HTTPError) as caught:
+                        urlopen(base + query.replace("daily_basic", "unknown_dataset"), timeout=10)
+                    with caught.exception as response:
+                        self.assertEqual(response.code, 422)
+                    Gateway.code = 403
+                    with self.assertRaises(HTTPError) as denied:
+                        urlopen(base + query, timeout=10)
+                    with denied.exception as response:
+                        self.assertEqual(response.code, 403)
+                        self.assertNotIn(b"local-test-only", response.read())
+            finally:
+                gateway.shutdown()
+                thread.join(timeout=5)
+        row = dict(zip(result["fields"], result["rows"][0], strict=True))
+        self.assertEqual((row["ts_code"], row["trade_date"]), ("000001.SZ", "20200930"))
+        self.assertEqual(result["asOf"], "2020-09-30")
+        self.assertEqual(calls, [("/tushare/sdk", "daily_basic")] * 2)

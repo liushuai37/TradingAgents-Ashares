@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Report } from "../../src/cli/report/report";
 import type { EventEnvelope } from "../../src/contracts/events";
+import type { DatasetSnapshot } from "../../src/web/evidence";
 import type { EvidenceSeries } from "./EvidencePanel";
 import { api, request, type Task } from "./task-data";
 
@@ -9,6 +10,7 @@ export function useResearch(id: string, refreshList: () => void) {
   const [task, setTask] = useState<Task>();
   const [events, setEvents] = useState<EventEnvelope[]>([]);
   const [series, setSeries] = useState<EvidenceSeries[]>([]);
+  const [tables, setTables] = useState<DatasetSnapshot[]>([]);
   const [report, setReport] = useState<Report>();
   const [connection, setConnection] = useState("");
   const [error, setError] = useState("");
@@ -60,13 +62,14 @@ export function useResearch(id: string, refreshList: () => void) {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<{ series: EvidenceSeries[] }>(`${path}/evidence`, {
+    request<{ series: EvidenceSeries[]; tables?: DatasetSnapshot[] }>(`${path}/evidence`, {
       signal: controller.signal,
       cache: snapVersion || attempt ? "reload" : "default",
     })
       .then((data) => {
         if (!controller.signal.aborted) {
           setSeries(data.series);
+          setTables(data.tables ?? []);
           setSeriesError("");
         }
       })
@@ -95,6 +98,7 @@ export function useResearch(id: string, refreshList: () => void) {
     task,
     events,
     series,
+    tables,
     report,
     connection,
     error,
