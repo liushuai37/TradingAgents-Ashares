@@ -26,6 +26,16 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 图表只读取当时被工具写入证据库的日线。老任务仍展示已保存的报告和事件；缺少快照时，行情区显示空态。缩短研究截止日会同步改变报告、图表和表格中的观察范围。
 
+## 个股、行业和市场相对表现
+
+在「相对表现」选择一只股票、起止日期和市场指数。默认市场基准为沪深 300（`000300.SH`）。行业留空时，系统按申万历史纳入、剔除日期寻找覆盖整个区间的一级行业。展开「核对行业归属记录」可查到纳入日期及截至研究日已生效的剔除日期。遇到行业变更、记录缺口或归属不唯一时，可以缩短区间，或手动指定要比较的行业。手选行业会标注为比较基准。最长查询区间为 366 个自然日。[打开相对表现](http://127.0.0.1:8000/#view=comparison) · [申万行业成分](https://tushare.pro/document/2?doc_id=335)
+
+三条线从首个共同有效的交易日开始，基日涨跌幅为 0%。个股用当日收盘价乘以当日复权因子，再与基日的相应值比较。行业和市场指数使用收盘点位。页面按最后一个共同有效日给出区间表现，并以百分点列出个股相对两个基准的差额。期间缺少的观测留空，可展开「逐日数据明细」核对收盘价、因子和指数点位。[复权因子](https://tushare.pro/document/2?doc_id=28) · [申万指数日线](https://tushare.pro/document/2?doc_id=327)
+
+例如，`600519.SH` 在 2026-09-01 至 2026-09-30 的一次 Tushare 查询中，共有 21 个观测日。个股区间涨跌幅为 −3.15%，历史归属的申万食品饮料指数为 −2.58%，沪深 300 为 −5.50%。按未舍入的数值求差，个股分别落后行业 0.57 个百分点、领先市场 2.35 个百分点。[打开示例查询条件](http://127.0.0.1:8000/#view=comparison&mode=tushare&symbol=600519.SH&from=2026-09-01&asOf=2026-09-30)
+
+点「带入研究」会将本次查询快照关联到新任务。报告的证据引用可以重新打开当时的三线图和逐日明细，数据库保存原始比较结果，后续行情修订不影响这份证据。离线合成样本提供相同的操作流程。
+
 ## Tushare 投研数据
 
 服务端通过 `TUSHARE_TOKEN` 读取令牌，使用兼容网关时将 `TUSHARE_BASE_URL` 设置为 SDK 的完整 HTTPS 地址，两个值须来自同一服务。未设置网关时默认使用官方地址 `https://api.tushare.pro`。本地 Bun 子进程也能读取仓库根目录被 Git 忽略的 `.env`。凭据只供服务端使用。工作台发起完整研究还需配置研究模型。[模型配置](models.md)
@@ -86,10 +96,11 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 | `POST /api/research/tasks/{id}/retry` | 从失败或已取消的任务创建关联重试。支持 `Idempotency-Key` |
 | `GET /api/research/tasks` | 按创建时间倒序返回任务。支持 `symbol`、`status`、`limit` 与 `offset`，数据库先筛选再分页 |
 | `GET /api/settings`、`PATCH /api/settings` | 查询服务端支持的模型与默认值，更新新任务的默认参数 |
-| `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照，有投研表格时另附 `tables`，按证据编号对应报告引用 |
+| `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照。投研表格和相对表现快照分别见可选的 `tables` 和 `comparisons`，均按证据编号对应报告引用 |
 | `GET /api/data/tushare/datasets` | 可查询的数据集、适用标的、字段与口径 |
 | `GET /api/data/tushare/instruments` | 通过 `kind=stock/index/industry` 选择目录，`q` 搜索，`offset` 和 `limit` 分页。返回条目、匹配数、目录总数、同步时间和缓存状态 |
 | `GET /api/data/tushare/query` | 输入 `dataset`、`asOf`，按需提供 `symbol`、`from`、`limit`，读取一次表格 |
+| `GET /api/data/ashares/comparison` | 输入 `mode`、`symbol`、`from`、`asOf`，可选 `benchmark`、`industry`。返回 `comparison` 与 `snapshotId`；发起研究时可通过 `comparisonId` 绑定已保存的快照 |
 | `GET /api/research/tasks/{id}` | 任务输入、状态、错误信息、配置快照、前次尝试与直接重试的 ID |
 | `GET /api/research/tasks/{id}/events` | `status` 通知排队、执行和停止状态。`progress` 携带引擎事件，SSE ID 为原生 `seq`。重连支持 `Last-Event-ID`，读完后以 `terminal` 通知终态。模型内部推理增量不存储 |
 | `GET /api/research/tasks/{id}/report`   | 原生 `Report` 结构，未就绪或失败返回 HTTP 409                                                                                    |

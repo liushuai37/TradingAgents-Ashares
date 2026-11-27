@@ -37,6 +37,21 @@ function directory(args: string[]) {
 }
 
 async function main(args: string[]) {
+  if (args[0] === "--comparison") {
+    const [, mode, symbol, from, asOf, benchmark, industry] = args;
+    if (
+      args.length < 6 ||
+      args.length > 7 ||
+      (mode !== "offline" && mode !== "tushare") ||
+      !symbol ||
+      !from ||
+      !asOf ||
+      !benchmark
+    )
+      return fail("invalid", "请提供数据来源、股票、起止日期和市场基准。");
+    const { queryComparison } = await import("../src/data/ashares/comparison.js");
+    return queryComparison({ mode, symbol, from, asOf, benchmark, ...(industry ? { industry } : {}) });
+  }
   if (!args.length || (args.length === 1 && args[0] === "--list")) {
     return { datasets: Object.entries(TUSHARE_DATASETS).map(([id, entry]) => ({ id, ...entry })) };
   }
@@ -80,6 +95,15 @@ try {
     else process.stdout.write(`${json}\n`);
   }
 } catch (error) {
-  const kind = error instanceof DataError && Object.hasOwn(messages, error.kind) ? error.kind : "unavailable";
-  fail(kind, messages[kind] ?? "行情查询失败。");
+  if (error instanceof DataError && error.details.code === "industry_required") {
+    fail("invalid", "无法确认覆盖整个区间的申万一级行业，请手动选择行业基准或缩短日期区间。");
+  } else if (error instanceof DataError && process.argv[2] === "--comparison" && error.kind === "no_data") {
+    fail("no_data", "该股票及所选基准在区间内不足两个共同有效的交易日。请调整日期或基准。");
+  } else if (error instanceof DataError && process.argv[2] === "--comparison" && error.kind === "invalid") {
+    fail("invalid", "请核对股票、指数和起止日期。区间最多 366 个自然日，截止日不得晚于上海当地日期。");
+  } else {
+    const kind =
+      error instanceof DataError && Object.hasOwn(messages, error.kind) ? error.kind : "unavailable";
+    fail(kind, messages[kind] ?? "行情查询失败。");
+  }
 }

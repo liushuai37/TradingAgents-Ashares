@@ -131,6 +131,32 @@ class ConsoleTest(unittest.TestCase):
                 return frames
             return json.load(response)
 
+    def test_comparison_snapshot_binds_inputs_and_survives_research(self):
+        params = {"mode": "offline", "symbol": SAMPLE["symbol"], "from": "2026-11-16",
+                  "asOf": SAMPLE["date"], "benchmark": "000300.SH"}
+        url = self.url.split("/api/")[0] + "/api/data/ashares/comparison?" + urlencode(params)
+        with urlopen(url, timeout=20) as response:
+            result = json.load(response)
+        ref = result["snapshotId"]
+        self.assertRegex(ref, r"^[0-9a-f]{64}$")
+        with urlopen(url, timeout=20) as response:
+            self.assertEqual(json.load(response), result)
+        for patch_data, expected in (({"comparisonId": "0" * 64}, 404),
+                                     ({"comparisonId": ref, "date": "2026-11-19"}, 422),
+                                     ({"comparisonId": ref, "symbol": "000001.SZ"}, 422),
+                                     ({"comparisonId": ref, "mode": "tushare"}, 422),
+                                     ({"comparison": result["comparison"]}, 422)):
+            with self.subTest(fields=list(patch_data)), self.assertRaises(HTTPError) as exc:
+                self.request("", {**SAMPLE, **patch_data})
+            self.assertEqual(exc.exception.code, expected)
+        task = self.request("", {**SAMPLE, "comparisonId": ref})
+        path = "/" + task["id"]
+        frames = self.request(path + "/events")
+        self.assertEqual(frames[-1][1]["status"], "succeeded")
+        snapshots = self.request(path + "/evidence")["comparisons"]
+        self.assertEqual([row["comparison"] for row in snapshots], [result["comparison"]])
+        self.assertTrue(self.request(path + "/report")["sources"])
+
     def test_offline_events_report_resume_restart(self):
         task = self.request("", SAMPLE)
         path = "/" + task["id"]

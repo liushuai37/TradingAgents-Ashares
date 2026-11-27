@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
+from .comparisons import save_comparison, validate_research_comparison
 from .instruments import InstrumentDirectory
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
@@ -38,6 +39,7 @@ class ResearchInput(BaseModel):
     mode: Literal["offline", "tushare"]
     modelProfile: str | None = Field(None, min_length=1, max_length=200)
     depth: Literal["quick", "standard", "deep"] | None = None
+    comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("date")
     @classmethod
@@ -144,6 +146,17 @@ def data_query(dataset: str = Query(pattern=r"^[a-z][a-z0-9_]{0,49}$"), asOf: Da
     return run_data_cli([dataset, symbol or "-", asOf.isoformat(), start.isoformat() if start else "-", str(limit)])
 
 
+@app.get("/api/data/ashares/comparison")
+def compare_instruments(mode: Literal["offline", "tushare"], symbol: str = Query(min_length=1, max_length=12),
+                        start: Date = Query(alias="from"), asOf: Date = Query(),
+                        benchmark: str = Query("000300.SH", min_length=1, max_length=40),
+                        industry: str | None = Query(None, min_length=1, max_length=12)):
+    args = ["--comparison", mode, symbol.upper(), start.isoformat(), asOf.isoformat(), benchmark.upper()]
+    if industry:
+        args.append(industry.upper())
+    return save_comparison(app.state.store, run_data_cli(args))
+
+
 @app.post(TASKS, status_code=202)
 def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
     store = app.state.store
@@ -151,6 +164,8 @@ def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_le
     existing = store.existing_request(payload, idempotency_key)
     if existing:
         return existing
+    if data.comparisonId:
+        validate_research_comparison(store, data.comparisonId, payload)
     return store.enqueue(payload, resolve_task_config(store, payload), idempotency_key)
 
 
@@ -192,7 +207,9 @@ def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0
 def get_evidence(task_id: str):
     get_task(task_id)
     tables = app.state.store.tables(task_id)
-    return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {})}
+    comparisons = app.state.store.comparisons(task_id)
+    return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {}),
+            **({"comparisons": comparisons} if comparisons else {})}
 
 
 @app.get(TASKS + "/{task_id}/report")
