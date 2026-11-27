@@ -1,6 +1,7 @@
 import { addDays, dayOf, earlierDate, isCalendarDate } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
 import { calendarExchange } from "./exchanges.js";
+import { instrumentCodes } from "./symbols.js";
 
 type Scope = "stock" | "market" | "index" | "industry";
 type WindowKind =
@@ -254,14 +255,14 @@ export const TUSHARE_DATASETS = {
     "按指数代码和交易日期查询月度成分，weight 为 %。行数上限可能截断成分表。",
   ),
   sw_daily: dataset(
-    "申万行业指数日线",
+    "申万指数日线（含行业）",
     "行业",
     327,
     "industry",
     "daily",
     "trade_date",
     "ts_code trade_date name open high low close pct_change vol amount pe pb",
-    "约 18:30 更新。申万行业指数代码例 801780.SI，价格为指数点位，成交量为万股，成交额为万元，涨跌幅为 %。",
+    "约 18:30 更新。可按申万行业名称或指数代码查询，例如银行 801780.SI。价格为指数点位，成交量为万股，成交额为万元，涨跌幅为 %。",
   ),
   anns_d: dataset(
     "上市公司公告",
@@ -348,12 +349,8 @@ function requestScope(def: Definition, symbol: string | undefined): Record<strin
     if (!exchange) invalid("沪深交易日历支持 SSE、SZSE 或沪深股票代码。");
     return { exchange };
   }
-  const patterns = {
-    stock: /^\d{6}\.(SH|SZ|BJ)$/,
-    index: /^\d{6}\.(SH|SZ|CSI|CNI)$/,
-    industry: /^\d{6}\.SI$/,
-  };
-  if (!symbol || !patterns[def.scope].test(symbol)) invalid(`${def.label}需要单个有效证券或指数代码。`);
+  if (!symbol || !instrumentCodes[def.scope].test(symbol))
+    invalid(`${def.label}需要单个有效证券或指数代码。`);
   return { [def.fields[0] === "index_code" ? "index_code" : "ts_code"]: symbol };
 }
 

@@ -1,11 +1,13 @@
 import { isCalendarDate } from "../src/contracts/dates.js";
 import { TUSHARE_DATASETS } from "../src/data/ashares/catalog.js";
 import { queryTushareDataset } from "../src/data/ashares/datasets.js";
+import { loadInstruments } from "../src/data/ashares/instruments.js";
 import { DataError } from "../src/data/errors.js";
 
 const USAGE =
-  "用法：tushare.ts --list 或 tushare.ts 数据集 [证券代码|-] 截止日 [起始日|-] [条数]。日期格式为 YYYY-MM-DD 或 YYYYMMDD。";
+  "用法：tushare.ts --list、tushare.ts --instruments stock|index|industry 或 tushare.ts 数据集 [证券代码|-] 截止日 [起始日|-] [条数]。日期格式为 YYYY-MM-DD 或 YYYYMMDD。";
 const MAX_OUTPUT = 1024 * 1024;
+const MAX_DIRECTORY_OUTPUT = 16 * MAX_OUTPUT;
 const messages: Record<string, string> = {
   invalid: "请检查证券代码、日期、数据集适用范围和条数（1 至 200）。",
   unsupported: "该数据集不支持此查询。",
@@ -24,6 +26,14 @@ function date(text: string) {
 function fail(kind: string, message: string) {
   process.stdout.write(`${JSON.stringify({ error: { kind, message } })}\n`);
   process.exitCode = 1;
+}
+
+function directory(args: string[]) {
+  const kind = args[1];
+  if (args.length !== 2 || (kind !== "stock" && kind !== "index" && kind !== "industry")) {
+    return fail("invalid", "请选择股票、指数或行业指数目录。");
+  }
+  return loadInstruments(kind);
 }
 
 async function main(args: string[]) {
@@ -57,11 +67,16 @@ async function main(args: string[]) {
 }
 
 try {
-  const result = await main(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const isDirectory = args[0] === "--instruments";
+  const result = await (isDirectory ? directory(args) : main(args));
   if (result) {
     const json = JSON.stringify(result);
-    if (Buffer.byteLength(json) > MAX_OUTPUT)
-      fail("too_large", "结果超过 1 MiB，请减少返回条数或缩短日期区间。");
+    if (Buffer.byteLength(json) > (isDirectory ? MAX_DIRECTORY_OUTPUT : MAX_OUTPUT))
+      fail(
+        "too_large",
+        isDirectory ? "证券目录超过服务端容量上限。" : "结果超过 1 MiB，请减少返回条数或缩短日期区间。",
+      );
     else process.stdout.write(`${json}\n`);
   }
 } catch (error) {

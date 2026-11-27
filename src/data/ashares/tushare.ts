@@ -129,7 +129,10 @@ export async function requestTushareTable(
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof DataError) throw error;
-    throw new DataError("unavailable", "Could not read the Tushare endpoint", { source: SOURCE });
+    throw new DataError("unavailable", "Could not read the Tushare endpoint", {
+      source: SOURCE,
+      code: "transport_error",
+    });
   }
 }
 

@@ -32,7 +32,7 @@ function cell(value: unknown): Cell {
   throw malformed();
 }
 
-function readTable(data: unknown, required: readonly string[]) {
+export function readTushareTable(data: unknown, required: readonly string[]) {
   if (!data || typeof data !== "object" || !("fields" in data) || !("items" in data)) throw malformed();
   const { fields, items } = data;
   if (!Array.isArray(fields) || !Array.isArray(items) || new Set(fields).size !== fields.length)
@@ -64,7 +64,7 @@ export async function queryTushareDataset(
   for (let page = 0; page < 4; page++) {
     const params = page === 0 ? plan.params : { ...plan.params, offset: records.length };
     const raw = await requestTushareTable(plan.api_name, params, plan.fields, options, options.signal);
-    const batch = readTable(raw, plan.fields);
+    const batch = readTushareTable(raw, plan.fields);
     const signature = JSON.stringify(batch.records);
     if (page && (!batch.records.length || previousPage === signature)) break;
     previousPage = signature;

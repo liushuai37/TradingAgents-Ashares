@@ -4,6 +4,7 @@ import { DataError } from "../errors.js";
 import { parseInstrument } from "../instrument-key.js";
 import type { Providers } from "../router.js";
 import { SAMPLE } from "./sample.js";
+import { instrumentCodes } from "./symbols.js";
 import { type TushareOptions, tushareDaily } from "./tushare.js";
 
 const VENUES = { SH: "XSHG", SZ: "XSHE", BJ: "BJSE" };
@@ -23,11 +24,11 @@ export function aShareProviders(
   async function daily(key: string, window: Window, call?: Call): Promise<DailyBars> {
     call?.signal?.throwIfAborted();
     const { kind, id } = parseInstrument(key);
-    const mic = /^(XSHG|XSHE|BJSE):(\d{6})$/.exec(id);
+    const mic = /^(XSHG|XSHE|BJSE):(T?\d{6})$/.exec(id);
     const symbol = mic
       ? `${mic[2]}.${Object.entries(VENUES).find(([, venue]) => venue === mic[1])?.[0]}`
       : id;
-    if (kind !== "security" || !/^\d{6}\.(SH|SZ|BJ)$/.test(symbol)) {
+    if (kind !== "security" || !instrumentCodes.stock.test(symbol)) {
       throw new DataError("unsupported", `Expected an A-share listing such as 600519.SH, got ${key}`, {
         source,
       });
