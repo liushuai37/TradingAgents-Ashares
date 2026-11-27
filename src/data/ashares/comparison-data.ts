@@ -1,4 +1,4 @@
-import { isCalendarDate } from "../../contracts/dates.js";
+import { addDays, isCalendarDate } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
 import { planDataset } from "./catalog.js";
 import type { ComparisonIndustry, ComparisonMarket, ComparisonQuery } from "./comparison.js";
@@ -63,7 +63,7 @@ function intervalDuring(row: Row, query: ComparisonQuery) {
   const end = membershipEnd(row);
   if (end && end <= query.from) return null;
   if (!from || !end || end <= from) throw industryRequired();
-  return { from, end };
+  return { from, end: end > query.asOf ? addDays(query.asOf, 1) : end };
 }
 function membership(row: Row, query: ComparisonQuery): Membership | null {
   if (row.ts_code !== query.symbol) return null;
@@ -78,6 +78,26 @@ function membership(row: Row, query: ComparisonQuery): Membership | null {
   };
 }
 
+// With sorted intervals, pick the furthest-reaching record available at each uncovered date.
+// Only disclose removals effective by the research cutoff.
+function coveragePeriods(spans: Membership[], query: ComparisonQuery) {
+  const periods: { from: string; toExclusive: string | null }[] = [];
+  let cursor = query.from;
+  let i = 0;
+  while (cursor <= query.asOf) {
+    let best: Membership | undefined;
+    let span = spans[i];
+    while (span && span.from <= cursor) {
+      if (span.end > (best?.end ?? cursor)) best = span;
+      span = spans[++i];
+    }
+    if (!best) throw industryRequired();
+    cursor = best.end;
+    periods.push({ from: best.from, toExclusive: cursor <= query.asOf ? cursor : null });
+  }
+  return periods;
+}
+
 // out_date is the removal date. Gaps, overlapping sectors and missing effective dates require manual selection.
 function resolveMembership(query: ComparisonQuery, rows: Row[]): ComparisonIndustry {
   const intervals = rows
@@ -85,14 +105,14 @@ function resolveMembership(query: ComparisonQuery, rows: Row[]): ComparisonIndus
     .filter((span): span is Membership => span !== null)
     .sort((a, b) => a.from.localeCompare(b.from));
   const first = intervals[0];
-  if (!first) throw industryRequired();
-  let reached = query.from;
-  for (const span of intervals) {
-    if (span.code !== first.code || span.from > reached) throw industryRequired();
-    if (span.end > reached) reached = span.end;
-  }
-  if (reached <= query.asOf) throw industryRequired();
-  return { selection: "historical", code: first.code, name: first.name };
+  if (!first || intervals.some((span) => span.code !== first.code)) throw industryRequired();
+  return {
+    selection: "historical",
+    code: first.code,
+    name: first.name,
+    membershipSource: "index_member_all",
+    periods: coveragePeriods(intervals, query),
+  };
 }
 
 async function industryFor(query: ComparisonQuery, options: Options): Promise<ComparisonIndustry> {

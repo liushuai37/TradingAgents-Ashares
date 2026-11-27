@@ -51,6 +51,8 @@ test("the same observed baseline handles corporate actions, missing stock observ
   const result = await queryComparison(query, options);
   assert.equal(result.industry.code, "801120.SI");
   assert.equal(result.industry.selection, "historical");
+  assert.equal(result.industry.membershipSource, "index_member_all");
+  assert.deepEqual(result.industry.periods, [{ from: "2015-01-01", toExclusive: null }]);
   assert.equal(result.source, "Tushare");
   assert.deepEqual(
     result.points.map((p) => p.stockPct),
@@ -100,6 +102,8 @@ test("manual industry skips membership, selects common endpoints and carries raw
   assert.equal(result.points[0]?.stockPct, null);
   assert.equal(result.points.at(-1)?.benchmarkPct, null);
   assert.equal(result.industry.selection, "manual");
+  assert.equal(result.industry.periods, undefined);
+  assert.equal(result.industry.membershipSource, undefined);
   await assert.rejects(queryComparison({ ...query, industry: "801120.SI" }, options), { kind: "no_data" });
   assert.equal(
     calls.some((c) => c.api_name === "index_member_all"),
@@ -130,6 +134,8 @@ test("offline observations have no transport and only cover the labelled synthet
   );
   assert.equal(r.summary.industryPct, 2);
   assert.equal(r.summary.benchmarkPct, 1);
+  assert.equal(r.industry.membershipSource, undefined);
+  assert.equal(r.industry.periods, undefined);
   assert.equal(r.points.length, 5);
   assert.ok(Math.abs(r.summary.stockPct - 3.96039604) < 1e-7);
   assert.equal(calls.length, 0);
@@ -157,6 +163,27 @@ test("a current industry needs a valid entry date; removal is exclusive and gaps
     gateway({ Y: [{ ...current, l1_name: null }], N: [] }).options,
   );
   assert.equal(missing.industry.name, missing.industry.code);
+});
+
+test("the membership evidence excludes redundant intervals and future removal dates", async () => {
+  const { options } = gateway({
+    N: [
+      member("801120.SI", "20150101", "20261118", "N"),
+      member("801120.SI", "20160101", "20261125", "N"),
+      member("801120.SI", "20160101", "20261125", "N"),
+      member("801120.SI", "20261117", "20261231", "N"),
+    ],
+  });
+  const result = await queryComparison(query, options);
+  assert.deepEqual(result.industry.periods, [{ from: "2016-01-01", toExclusive: null }]);
+  assert.equal(result.industry.membershipSource, "index_member_all");
+  const beyondCutoff = await queryComparison(
+    query,
+    gateway({
+      N: [member("801120.SI", "20160101", "20261125", "N"), member("801120.SI", "20170101", "20270110", "N")],
+    }).options,
+  );
+  assert.deepEqual(beyondCutoff.industry.periods, result.industry.periods);
 });
 
 test("absent records preserve independently available index returns and bounded range checks include both ends", async () => {
@@ -188,7 +215,12 @@ test("the historical industry remains valid across uninterrupted lower-tier chan
       { ...member("801780.SI", "20261117", "20261121", "N"), ts_code: "000001.SZ" },
     ],
   });
-  assert.equal((await queryComparison(query, options)).industry.code, "801120.SI");
+  const resolved = (await queryComparison(query, options)).industry;
+  assert.equal(resolved.code, "801120.SI");
+  assert.deepEqual(resolved.periods, [
+    { from: "2026-11-16", toExclusive: "2026-11-18" },
+    { from: "2026-11-18", toExclusive: null },
+  ]);
   await assert.rejects(
     queryComparison(query, gateway({ N: [member("801120.SI", "20261116", "20261120", "N")] }).options),
     { kind: "invalid" },
