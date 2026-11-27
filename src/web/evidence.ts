@@ -2,16 +2,58 @@ import type { EventEnvelope } from "../contracts/index.js";
 import type { ComparisonResult } from "../data/ashares/comparison.js";
 import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import type { DatasetResult } from "../data/ashares/datasets.js";
-import type { EvidenceStore } from "../tools/evidence-store.js";
 import { MARKET, type MarketStudy } from "../data/ashares/market.js";
+import type { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS } from "../tools/price-history.js";
 import { TUSHARE_TABLE } from "../tools/tushare-dataset.js";
 
 export type DatasetSnapshot = DatasetResult & { evidence: string };
 export type ComparisonSnapshot = { evidence: string; comparison: ComparisonResult };
 export type MarketSnapshot = { evidence: string; market: MarketStudy };
+export type ExtensionSnapshot = {
+  evidence: string;
+  tool: string;
+  source: string;
+  summary: string;
+  asOf?: string;
+  subject?: string;
+  inputs: string[];
+  payload: unknown;
+};
 
-export function marketSnapshot({ event, run }: EventEnvelope, store: EvidenceStore): MarketSnapshot | undefined {
+/** Keep only results published by the selected workflow's registered evidence tools. */
+export function extensionSnapshot(
+  { event, run }: EventEnvelope,
+  store: EvidenceStore,
+  retainedNames: readonly string[],
+): ExtensionSnapshot | undefined {
+  if (event.type !== "tool.completed" || !event.evidence) return;
+  const record = store.get(event.evidence);
+  if (
+    !record ||
+    record.run !== run ||
+    record.call !== event.call ||
+    record.payload === undefined ||
+    !retainedNames.includes(record.tool)
+  )
+    return;
+  const { source, as_of, subject } = record.provenance;
+  return {
+    evidence: record.id,
+    tool: record.tool,
+    summary: event.summary,
+    source,
+    inputs: record.inputs,
+    ...(as_of ? { asOf: as_of } : {}),
+    ...(subject ? { subject } : {}),
+    payload: record.payload,
+  };
+}
+
+export function marketSnapshot(
+  { event, run }: EventEnvelope,
+  store: EvidenceStore,
+): MarketSnapshot | undefined {
   if (event.type !== "tool.completed" || !event.evidence) return;
   const record = store.get(event.evidence);
   if (record?.tool !== "ashare_market" || record.call !== event.call || record.run !== run) return;

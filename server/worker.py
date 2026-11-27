@@ -136,7 +136,7 @@ class Workers:
                     final_event = envelope
                 elif not self.store.event(job["id"], job["lease"], envelope,
                                           frame.get("series"), frame.get("table"), frame.get("comparison"),
-                                          frame.get("market")):
+                                          frame.get("market"), frame.get("extension")):
                     raise RuntimeError("执行已取消或租约已失效。")
         if child.wait() or report is None or error:
             return {"error": public_error(error or "研究进程中断，未生成完整报告。"), "final_event": final_event}

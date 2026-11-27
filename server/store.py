@@ -57,6 +57,12 @@ market_snapshots = Table(
     "market_snapshots", schema,
     Column("id", String(64), primary_key=True), Column("payload", JSON, nullable=False),
 )
+extension_evidence = Table(
+    "research_extension_evidence", schema,
+    Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
+    Column("seq", Integer, primary_key=True),
+    Column("snapshot", JSON, nullable=False),
+)
 market_evidence = Table(
     "research_market_evidence", schema,
     Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
@@ -180,13 +186,13 @@ class Store:
                 conn.execute(update(tasks).where(tasks.c.id == task_id).values(expires=self._now(conn) + LEASE_SECONDS))
             return status
 
-    def event(self, task_id, lease, envelope, series=None, table=None, comparison=None, market=None):
+    def event(self, task_id, lease, envelope, series=None, table=None, comparison=None, market=None, extension=None):
         with self._write() as conn:
             if conn.scalar(self._owner(conn, task_id, lease)) != "running":
                 return False
             self._append(conn, task_id, envelope)
             for destination, snapshot in ((price_series, series), (dataset_tables, table),
-                                          (comparison_evidence, comparison)):
+                                          (comparison_evidence, comparison), (extension_evidence, extension)):
                 if snapshot is not None:
                     conn.execute(insert(destination).values(task=task_id, seq=envelope["seq"], snapshot=snapshot))
             if market is not None:
@@ -277,6 +283,9 @@ class Store:
 
     def comparisons(self, task_id):
         return self._snapshots(task_id, comparison_evidence)
+
+    def extensions(self, task_id):
+        return self._snapshots(task_id, extension_evidence)
 
     def save_market(self, payload):
         with self._write() as conn:

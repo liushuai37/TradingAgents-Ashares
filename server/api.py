@@ -24,6 +24,7 @@ from .instruments import InstrumentDirectory
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
 from .worker import Workers, database_url, worker_command
+from .workflows import resolve_workflow, router as workflows_router, validate_retry
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = "/api/research/tasks"
@@ -42,6 +43,7 @@ class ResearchInput(BaseModel):
     depth: Literal["quick", "standard", "deep"] | None = None
     comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     marketId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    workflowId: str | None = Field(None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
 
     @field_validator("date")
     @classmethod
@@ -94,6 +96,7 @@ async def lifespan(app):
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
 app.include_router(settings_router)
 app.include_router(chart_router)
+app.include_router(workflows_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
@@ -175,6 +178,7 @@ def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_le
     existing = store.existing_request(payload, idempotency_key)
     if existing:
         return existing
+    workflow = resolve_workflow(payload)
     if data.marketId:
         if data.comparisonId:
             raise HTTPException(422, "请选择一份起始研究快照。")
@@ -183,7 +187,7 @@ def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_le
             raise HTTPException(422, "这份市场快照适用于相同来源、截止日的 A 股市场研究。")
     if data.comparisonId:
         validate_research_comparison(store, data.comparisonId, payload)
-    return store.enqueue(payload, resolve_task_config(store, payload), idempotency_key)
+    return store.enqueue(payload, resolve_task_config(store, payload, workflow), idempotency_key)
 
 
 @app.post(TASKS + "/{task_id}/cancel")
@@ -201,6 +205,7 @@ def retry_task(task_id: str, idempotency_key: str | None = Header(None, min_leng
     existing = store.existing_request(payload, idempotency_key, task_id)
     if existing:
         return existing
+    validate_retry(payload, original["config"])
     config = original["config"] if original["config"] is not None else resolve_task_config(store, payload)
     return store.enqueue(payload, config, idempotency_key, task_id)
 
@@ -226,8 +231,10 @@ def get_evidence(task_id: str):
     tables = app.state.store.tables(task_id)
     comparisons = app.state.store.comparisons(task_id)
     markets = app.state.store.markets(task_id)
+    extensions = app.state.store.extensions(task_id)
     return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {}),
-            **({"comparisons": comparisons} if comparisons else {}), **({"markets": markets} if markets else {})}
+            **({"comparisons": comparisons} if comparisons else {}), **({"markets": markets} if markets else {}),
+            **({"extensions": extensions} if extensions else {})}
 
 
 @app.get(TASKS + "/{task_id}/report")

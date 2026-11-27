@@ -11,6 +11,7 @@ from sqlalchemy import Column, Integer, String, Table, select
 from sqlalchemy.dialects import postgresql, sqlite
 
 from .store import schema
+from .workflows import resolve_workflow
 
 settings_router = APIRouter()
 preferences = Table(
@@ -72,10 +73,13 @@ def patch_preferences(store, changes):
     return public_settings(store, runtime)
 
 
-def resolve_task_config(store, task_input):
+def resolve_task_config(store, task_input, workflow=None):
+    if workflow is None:
+        workflow = resolve_workflow(task_input)
     if task_input["mode"] == "offline":
         return {"source": "offline", "modelProfile": "offline-fixture", "depth": "offline",
-                "timezone": "Asia/Shanghai", "engineVersion": VERSION, "limits": {"question": {"steps": 2}}}
+                "timezone": "Asia/Shanghai", "engineVersion": VERSION, "workflow": workflow,
+                "limits": {"question": {"steps": max(2, workflow["minSteps"])}}}
     runtime, defaults = read_runtime(), read_preferences(store)
     profile = task_input.get("modelProfile") or defaults["defaultModel"] or runtime["defaultProfile"]
     if not runtime["tushareConfigured"]:
@@ -86,8 +90,10 @@ def resolve_task_config(store, task_input):
     limits = deepcopy(runtime["limits"])
     steps = limits["question"]["steps"]
     limits["question"]["steps"] = min(steps, defaults["maxSteps"] or steps, DEPTH_STEPS[depth] or steps)
+    if limits["question"]["steps"] < workflow["minSteps"]:
+        raise HTTPException(422, f"所选工作流至少需要 {workflow['minSteps']} 个研究步骤，请调整研究上限。")
     config = {"source": "tushare", "modelProfile": profile, "depth": depth, "timezone": "Asia/Shanghai",
-              "engineVersion": runtime["engineVersion"], "limits": limits}
+              "engineVersion": runtime["engineVersion"], "limits": limits, "workflow": workflow}
     if "sourceBinding" in runtime:
         config["sourceBinding"] = runtime["sourceBinding"]
     if profile.startswith("openai-compatible/"):

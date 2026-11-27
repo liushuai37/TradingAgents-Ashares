@@ -131,6 +131,38 @@ class ConsoleTest(unittest.TestCase):
                 return frames
             return json.load(response)
 
+    def test_workflow_catalog_selection_extension_evidence_and_invalid_scope(self):
+        with urlopen(self.url.rsplit("/", 1)[0] + "/workflows", timeout=5) as response:
+            catalog = json.load(response)
+        review = next(item for item in catalog["workflows"] if item["id"] == "price-review")
+        for patch_data in ({"workflowId": "unknown"}, {"workflowId": "price-review", "symbol": "A股市场"},
+                           {"workflowId": "price-review", "marketId": "a" * 64}, {"workflow": review}):
+            with self.subTest(patch=patch_data), self.assertRaises(HTTPError) as fail:
+                self.request("", {**SAMPLE, **patch_data})
+            self.assertEqual(fail.exception.code, 422)
+        input_data = {**SAMPLE, "workflowId": "price-review"}
+        job = self.request("", input_data, {"Idempotency-Key": "phase-four-review"})
+        self.assertEqual(self.request("", input_data, {"Idempotency-Key": "phase-four-review"})["id"], job["id"])
+        path = "/" + job["id"]
+        self.assertEqual(job["config"]["workflow"], review)
+        frames = self.request(path + "/events")
+        self.assertEqual(frames[-1][1]["status"], "succeeded", frames[-1])
+        events = [f["event"] for kind, f in frames if kind == "progress"]
+        data = self.request(path + "/evidence")
+        price, = data["series"]
+        by_tool = {item["tool"]: item for item in data["extensions"]}
+        method = by_tool["mcp_price_method"]
+        audit = by_tool["audit_price_series"]
+        self.assertEqual(set(audit["inputs"]), {price["evidence"], method["evidence"]})
+        closes = [bar["close"] for bar in price["bars"]]
+        self.assertAlmostEqual(audit["payload"]["changePct"], (closes[-1] / closes[0] - 1) * 100)
+        for item in data["extensions"]:
+            self.assertTrue(item["payload"])
+            self.assertTrue(any(e["type"] == "tool.completed" and e.get("evidence") == item["evidence"] for e in events))
+        sources = self.request(path + "/report")["sources"]
+        for tool in ("mcp_price_method", "price_history", "audit_price_series"):
+            self.assertTrue(any(tool in source for source in sources), tool)
+
     def test_comparison_snapshot_binds_inputs_and_survives_research(self):
         params = {"mode": "offline", "symbol": SAMPLE["symbol"], "from": "2026-11-16",
                   "asOf": SAMPLE["date"], "benchmark": "000300.SH"}
@@ -156,6 +188,20 @@ class ConsoleTest(unittest.TestCase):
         snapshots = self.request(path + "/evidence")["comparisons"]
         self.assertEqual([row["comparison"] for row in snapshots], [result["comparison"]])
         self.assertTrue(self.request(path + "/report")["sources"])
+
+    def test_review_failure_and_retry_keep_the_submitted_workflow(self):
+        job = self.request("", {**SAMPLE, "workflowId": "price-review", "symbol": "000001.SZ"})
+        path = "/" + job["id"]
+        frames = self.request(path + "/events")
+        self.assertEqual(frames[-1][1]["status"], "failed", frames[-1])
+        with self.assertRaises(HTTPError) as failed:
+            self.request(path + "/report")
+        self.assertEqual(failed.exception.code, 409)
+        retry = self.request(path + "/retry", {}, {"Idempotency-Key": "retry-price-review"})
+        self.assertEqual(retry["retryOf"], job["id"])
+        self.assertEqual(retry["config"], job["config"])
+        self.assertEqual(self.request(path + "/retry", {}, {"Idempotency-Key": "retry-price-review"})["id"], retry["id"])
+        self.assertEqual(self.request("/" + retry["id"] + "/events")[-1][1]["status"], "failed")
 
     def test_market_research_uses_the_exact_dashboard_snapshot(self):
         params = urlencode({"mode": "offline", "from": "2026-11-16", "asOf": SAMPLE["date"]})

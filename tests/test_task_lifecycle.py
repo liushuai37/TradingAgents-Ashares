@@ -101,10 +101,11 @@ class DurableTasksTest(unittest.TestCase):
         self.assertIsNone(self.store.report(job["id"]))
 
     def test_lease_boundary_rejects_late_updates_and_reports(self):
-        first, second = self.enqueue(), self.enqueue()
+        self.enqueue()
+        self.enqueue()
         with patch.object(Store, "_now", return_value=100):
-            first_lease = self.store.claim()["lease"]
-            second_lease = self.store.claim()["lease"]
+            first, second = self.store.claim(), self.store.claim()
+        first_lease, second_lease = first["lease"], second["lease"]
         with patch.object(Store, "_now", return_value=119):
             self.assertEqual(self.store.heartbeat(first["id"], first_lease), "running")
         envelope = {"event": {"type": "turn.started"}, "seq": 0}

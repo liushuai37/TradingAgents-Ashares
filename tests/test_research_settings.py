@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from server.store import Store
 from server.settings import patch_preferences, public_settings, resolve_task_config, PreferencesPatch
+from server.workflows import validate_retry
 
 
 class ResearchSettingsTests(unittest.TestCase):
@@ -46,3 +47,20 @@ class ResearchSettingsTests(unittest.TestCase):
         patch_preferences(self.store, PreferencesPatch(maxSteps=100))
         result = resolve_task_config(self.store, {"mode": "tushare", "depth":"deep"})
         self.assertEqual(result["limits"]["question"]["steps"], 24)
+
+    def test_review_budget_and_version_are_preserved(self):
+        data = {"mode": "tushare", "symbol": "600519.SH", "workflowId": "price-review"}
+        patch_preferences(self.store, PreferencesPatch(maxSteps=3))
+        with self.assertRaises(HTTPException) as error:
+            resolve_task_config(self.store, data)
+        self.assertEqual(error.exception.status_code, 422)
+        patch_preferences(self.store, PreferencesPatch(maxSteps=4))
+        conf = resolve_task_config(self.store, data)
+        self.assertEqual(conf["limits"]["question"]["steps"], 4)
+        self.assertEqual(conf["workflow"]["id"], "price-review")
+        validate_retry(data, conf)
+        old_config = {**conf, "workflow": {**conf["workflow"], "version": "uninstalled"}}
+        with self.assertRaises(HTTPException) as error:
+            validate_retry(data, old_config)
+        self.assertEqual(error.exception.status_code, 409)
+        validate_retry({"mode": "offline"}, {"source": "offline"})
