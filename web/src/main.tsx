@@ -1,6 +1,7 @@
 import {
   AppstoreOutlined,
   BranchesOutlined,
+  DatabaseOutlined,
   FolderOpenOutlined,
   HistoryOutlined,
   MenuFoldOutlined,
@@ -9,7 +10,7 @@ import {
   RightOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ResearchForm } from "./ResearchForm";
 import { TaskWorkspace } from "./TaskWorkspace";
@@ -22,8 +23,14 @@ import {
   type Task,
   type TaskView,
   taskHref,
+  workspacePage,
 } from "./task-data";
 import "./style.css";
+
+const DatasetExplorer = lazy(() =>
+  import("./DatasetExplorer").then(({ DatasetExplorer }) => ({ default: DatasetExplorer })),
+);
+const pageTitles = { data: "投研数据", new: "发起研究", history: "研究记录", task: "研究工作台" };
 
 const localTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -144,10 +151,9 @@ function App() {
   const params = new URLSearchParams(hash.slice(1));
   const view = params.get("view");
   const id = params.get("task") || items[0]?.id || "";
-  const page =
-    view === "history" ? "history" : view === "new" || (!id && loaded && !listError) ? "new" : "task";
+  const page = workspacePage(view, !id && loaded && !listError);
   const tab: TaskView = view === "flow" || view === "report" ? view : "overview";
-  const currentTitle = page === "new" ? "发起研究" : page === "history" ? "研究记录" : "研究工作台";
+  const currentTitle = pageTitles[page];
   const activeIds = items
     .filter((t) => t.status === "running" && (page !== "task" || t.id !== id))
     .map((t) => t.id)
@@ -228,6 +234,10 @@ function App() {
               <HistoryOutlined />
               研究记录
             </a>
+            <a href="#view=data" aria-current={page === "data" ? "page" : undefined}>
+              <DatabaseOutlined />
+              投研数据
+            </a>
           </nav>
           {items.length > 0 && (
             <section className="recent">
@@ -280,6 +290,11 @@ function App() {
           )}
           {page === "history" && (
             <History items={items} more={more} pending={loadingMore} onMore={loadMore} />
+          )}
+          {page === "data" && (
+            <Suspense fallback={<p role="status">正在打开投研数据…</p>}>
+              <DatasetExplorer onResearch={newTask} />
+            </Suspense>
           )}
           {page === "new" && (
             <>

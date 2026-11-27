@@ -1,0 +1,142 @@
+.dq-results {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 28px);
+  color: var(--ink, #203c30);
+}
+.dq-result-head,
+.dq-result-range,
+.dq-plot-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.dq-result-origin,
+.dq-result-range,
+.dq-note,
+.dq-empty,
+.dq-plot-title label,
+.dq-plot-title span {
+  color: #52675b;
+  font-size: 13px;
+}
+.dq-result-origin,
+.dq-table-scroll small {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+}
+.dq-result-origin {
+  font-size: 12px;
+}
+.dq-result-head h2 {
+  margin: 4px 0;
+  font-size: 21px;
+}
+.dq-result-range {
+  justify-content: flex-start;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.dq-result-range strong {
+  color: #8b5223;
+}
+.dq-note {
+  margin: 10px 0;
+  line-height: 1.65;
+}
+.dq-empty {
+  margin: 18px 0 2px;
+  padding: 22px 14px;
+  background: #f3f5ef;
+  border-radius: 7px;
+}
+.dq-plot {
+  margin: 20px 0 18px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line, #d8e0d6);
+}
+.dq-plot-title {
+  margin-bottom: 6px;
+}
+.dq-plot-title h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.dq-plot-title select {
+  color: inherit;
+  font: inherit;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid #becdbf;
+}
+.dq-table-scroll {
+  max-width: 100%;
+  max-height: 32rem;
+  overflow: auto;
+  margin-top: 18px;
+  border: 1px solid var(--line, #d8e0d6);
+  border-radius: 8px;
+}
+.dq-table-scroll:focus-visible {
+  outline: 2px solid #45745a;
+  outline-offset: 2px;
+}
+.dq-table-scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.dq-table-scroll caption {
+  text-align: left;
+  padding: 12px 14px;
+  color: #2b4536;
+  font-weight: 650;
+}
+.dq-table-scroll th,
+.dq-table-scroll td {
+  padding: 8px 12px;
+  text-align: left;
+  border-top: 1px solid var(--line, #d8e0d6);
+  white-space: nowrap;
+}
+.dq-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #edf2e8;
+  font-weight: 600;
+  vertical-align: top;
+}
+.dq-table-scroll thead th:first-child {
+  left: 0;
+  z-index: 3;
+}
+.dq-table-scroll tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fffefa;
+  font-weight: 550;
+  max-width: min(38vw, 20rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dq-table-scroll small {
+  display: block;
+  font-weight: 400;
+  color: #586e60;
+  font-size: 11px;
+}
+.dq-table-scroll td[data-numeric] {
+  text-align: right;
+}
+.dq-table-scroll tbody tr:hover > * {
+  background: #f1f5ed;
+}
+.dq-missing {
+  color: #697666;
+}

@@ -29,7 +29,19 @@ function display(value: number | null | undefined, field: "price" | "volume" = "
   return value == null ? "缺失" : (field === "volume" ? volumes : prices).format(value);
 }
 
-function CandleChart({ data, symbol, period }: { data: KLineData[]; symbol: string; period: Period }) {
+export function CandleChart({
+  data,
+  symbol,
+  period,
+  pricePrecision = 2,
+  volumePrecision = 0,
+}: {
+  data: KLineData[];
+  symbol: string;
+  period: Period;
+  pricePrecision?: number;
+  volumePrecision?: number;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -76,7 +88,7 @@ function CandleChart({ data, symbol, period }: { data: KLineData[]; symbol: stri
         chart.setDataLoader({
           getBars: ({ type, callback }) => callback(type === "init" ? data : [], false),
         });
-        chart.setSymbol({ ticker: symbol, pricePrecision: 2, volumePrecision: 0 });
+        chart.setSymbol({ ticker: symbol, pricePrecision, volumePrecision });
         chart.setPeriod({ type: period, span: 1 });
         chart.createIndicator({
           name: "VOL",
@@ -100,7 +112,7 @@ function CandleChart({ data, symbol, period }: { data: KLineData[]; symbol: stri
       cancelled = true;
       cleanup?.();
     };
-  }, [data, symbol, period]);
+  }, [data, symbol, period, pricePrecision, volumePrecision]);
   return (
     <>
       <div

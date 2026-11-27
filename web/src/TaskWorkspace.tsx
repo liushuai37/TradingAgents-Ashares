@@ -14,13 +14,14 @@ import {
   ReloadOutlined,
   RobotOutlined,
 } from "@ant-design/icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
 import type { DatasetSnapshot } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
 import {
+  datasetHref,
   modeText,
   overviewFacts,
   type ResearchInput,
@@ -29,6 +30,10 @@ import {
   taskHref,
 } from "./task-data";
 import { useResearch } from "./useResearch";
+
+const SnapshotTable = lazy(() =>
+  import("./DatasetResults").then(({ DatasetTable }) => ({ default: DatasetTable })),
+);
 
 function EvidenceDetail({
   id,
@@ -108,32 +113,15 @@ function EvidenceDetail({
       {table ? (
         <>
           <p>{table.description}</p>
-          <div className="preview-scroll dataset-snapshot">
-            <table>
-              <caption>
-                {table.label} · {table.from} 至 {table.asOf} · 本次返回 {table.rows.length} 行
-                {table.truncated && "（部分结果）"}
-              </caption>
-              <thead>
-                <tr>
-                  {table.fields.map((field) => (
-                    <th key={field} scope="col">
-                      {field}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.map((row, i) => (
-                  <tr key={JSON.stringify([i, row])}>
-                    {row.map((value, col) => (
-                      <td key={table.fields[col]}>{value ?? "缺失"}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Suspense fallback={<p role="status">正在打开证据明细…</p>}>
+            <SnapshotTable
+              result={table}
+              captionText={`${table.label} · ${table.from} 至 ${table.asOf} · 本次返回 ${table.rows.length} 行${table.truncated ? "（部分结果）" : ""}`}
+            />
+          </Suspense>
+          <a className="plain-button" href={datasetHref(table)}>
+            <DatabaseOutlined /> 按此条件查询
+          </a>
         </>
       ) : rows?.length ? (
         <div className="preview-scroll">
@@ -256,6 +244,14 @@ export function TaskWorkspace({
             <ReloadOutlined />
             复用研究条件
           </button>
+          {info.mode === "tushare" && (
+            <a
+              className="repeat-button"
+              href={datasetHref({ dataset: "daily", symbol: info.symbol, asOf: info.date })}
+            >
+              <DatabaseOutlined /> 查询标的数据
+            </a>
+          )}
         </div>
       </section>
       <nav className="view-nav" aria-label="本次研究视图">

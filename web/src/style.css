@@ -862,16 +862,9 @@ main:focus:not(:focus-visible) {
   text-align: left;
   font-weight: 600;
 }
-.dataset-snapshot {
-  max-height: 50vh;
-  overflow: auto;
-}
-.dataset-snapshot th {
-  position: sticky;
-  top: 0;
-  background: white;
-  text-align: left;
-  padding: 6px 10px;
+.evidence-dialog .dq-table-scroll {
+  max-height: 48dvh;
+  margin: 12px 0;
 }
 .mobile-nav {
   display: none;

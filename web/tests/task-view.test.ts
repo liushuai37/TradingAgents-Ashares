@@ -1,6 +1,31 @@
 import { expect, test } from "bun:test";
 import type { EventEnvelope } from "../../src/contracts/events";
-import { overviewFacts } from "../src/task-data";
+import { datasetHref, overviewFacts, workspacePage } from "../src/task-data";
+
+test("data navigation works on an empty desk and preserves a saved query's date range", () => {
+  expect(workspacePage("data", true)).toBe("data");
+  expect(workspacePage("history", true)).toBe("history");
+  expect(workspacePage(null, true)).toBe("new");
+  expect(workspacePage("report", false)).toBe("task");
+  const hash = datasetHref({
+    dataset: "income",
+    symbol: "000001.SZ",
+    from: "2025-09-30",
+    asOf: "2026-09-30",
+    limit: 10,
+  });
+  expect(Object.fromEntries(new URLSearchParams(hash.slice(1)))).toEqual({
+    view: "data",
+    dataset: "income",
+    symbol: "000001.SZ",
+    from: "2025-09-30",
+    asOf: "2026-09-30",
+    limit: "10",
+  });
+  expect(datasetHref({ dataset: "trade_cal" })).toBe("#view=data&dataset=trade_cal");
+  const snapshot = { dataset: "daily_basic", symbol: "000001.SZ", rows: [[11.57]], source: "Tushare" };
+  expect(datasetHref(snapshot)).toBe("#view=data&dataset=daily_basic&symbol=000001.SZ");
+});
 
 test("the overview counts calls across parallel runs but does not count a replay twice", () => {
   const common = { v: 1 as const, ts: "2026-11-20T02:00:00.000Z", session: "s", turn: "t1" };

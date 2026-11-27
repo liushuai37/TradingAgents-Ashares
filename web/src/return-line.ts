@@ -6,17 +6,23 @@ import { formatChange } from "./evidence-bars";
 
 use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
-export function mountReturnLine(node: HTMLElement, dates: string[], changes: (number | null)[]) {
+export function mountTrendLine(
+  node: HTMLElement,
+  dates: string[],
+  values: (number | null)[],
+  label: string,
+  percentage = false,
+) {
   const chart = init(node, undefined, { renderer: "canvas" });
   chart.setOption({
     animation: false,
-    grid: { left: 48, right: 22, top: 22, bottom: 30 },
+    grid: { left: 16, right: 22, top: 22, bottom: 10, outerBoundsMode: "same" },
     tooltip: {
       trigger: "axis",
       renderMode: "richText",
       confine: true,
       valueFormatter: (value: unknown) =>
-        formatChange(typeof value === "number" && Number.isFinite(value) ? value : null),
+        typeof value === "number" ? (percentage ? formatChange(value) : String(value)) : "缺失",
     },
     xAxis: {
       type: "category",
@@ -34,14 +40,14 @@ export function mountReturnLine(node: HTMLElement, dates: string[], changes: (nu
     yAxis: {
       type: "value",
       splitNumber: 4,
-      axisLabel: { color: "#617164", formatter: "{value}%", fontSize: 10 },
+      axisLabel: { color: "#617164", formatter: percentage ? "{value}%" : "{value}", fontSize: 10 },
       splitLine: { lineStyle: { type: "dashed", color: "#dce3d9" } },
     },
     series: [
       {
-        name: "区间涨跌幅",
+        name: label,
         type: "line",
-        data: changes,
+        data: values,
         connectNulls: false,
         smooth: false,
         symbol: "circle",

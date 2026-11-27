@@ -54,3 +54,23 @@ export function overviewFacts(events: readonly EventEnvelope[]) {
 export function taskHref(id: string, view: TaskView = "overview") {
   return `#${new URLSearchParams({ task: id, view }).toString()}`;
 }
+
+export function workspacePage(view: string | null, emptyDesk: boolean) {
+  if (view === "data" || view === "history" || view === "new") return view;
+  return emptyDesk ? "new" : "task";
+}
+
+export function datasetHref(query: {
+  dataset: string;
+  symbol?: string;
+  asOf?: string;
+  from?: string;
+  limit?: number;
+}) {
+  const params = new URLSearchParams({ view: "data", dataset: query.dataset });
+  for (const key of ["symbol", "asOf", "from", "limit"] as const) {
+    const value = query[key];
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return `#${params}`;
+}
