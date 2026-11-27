@@ -16,7 +16,7 @@ import {
 } from "@ant-design/icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
-import type { ComparisonSnapshot, DatasetSnapshot } from "../../src/web/evidence";
+import type { ComparisonSnapshot, DatasetSnapshot, MarketSnapshot } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -43,12 +43,16 @@ const SnapshotTable = lazy(() =>
 const ComparisonDetail = lazy(() =>
   import("./ComparisonResultView").then(({ ComparisonResultView }) => ({ default: ComparisonResultView })),
 );
+const MarketDetail = lazy(() =>
+  import("./MarketResult").then(({ MarketResult }) => ({ default: MarketResult })),
+);
 
 function EvidenceDetail({
   id,
   events,
   table,
   comparison,
+  market,
   close,
   showChart,
 }: {
@@ -56,6 +60,7 @@ function EvidenceDetail({
   events: EventEnvelope[];
   table?: DatasetSnapshot;
   comparison?: ComparisonSnapshot;
+  market?: MarketSnapshot;
   close: () => void;
   showChart?: (id: string) => void;
 }) {
@@ -121,6 +126,11 @@ function EvidenceDetail({
         )}
       </dl>
       {tool?.summary && <p>{tool.summary}</p>}
+      {market && (
+        <Suspense fallback={<p role="status">正在打开市场证据…</p>}>
+          <MarketDetail market={market.market} />
+        </Suspense>
+      )}
       {comparison && (
         <Suspense fallback={<p role="status">正在打开相对表现快照…</p>}>
           <ComparisonDetail comparison={comparison.comparison} />
@@ -139,7 +149,7 @@ function EvidenceDetail({
             <DatabaseOutlined /> 按此条件查询
           </a>
         </>
-      ) : !comparison && rows?.length ? (
+      ) : !market && !comparison && rows?.length ? (
         <div className="preview-scroll">
           <table>
             <caption>工具返回预览</caption>
@@ -187,6 +197,7 @@ export function TaskWorkspace({
     series,
     tables,
     comparisons,
+    markets,
     report,
     connection,
     error,
@@ -280,9 +291,13 @@ export function TaskWorkspace({
           {info.mode === "tushare" && (
             <a
               className="repeat-button"
-              href={datasetHref({ dataset: "daily", symbol: info.symbol, asOf: info.date })}
+              href={
+                info.symbol === "A股市场"
+                  ? `#view=${markets[0]?.market.kind ?? "breadth"}&mode=${info.mode}&asOf=${info.date}`
+                  : datasetHref({ dataset: "daily", symbol: info.symbol, asOf: info.date })
+              }
             >
-              <DatabaseOutlined /> 查询标的数据
+              <DatabaseOutlined /> {info.symbol === "A股市场" ? "查询市场数据" : "查询标的数据"}
             </a>
           )}
         </div>
@@ -346,7 +361,25 @@ export function TaskWorkspace({
                   </button>
                 </div>
               ) : (
-                <EvidencePanel series={series} selectedEvidence={selected} onSelect={setSelected} />
+                <>
+                  {markets.length > 0 && (
+                    <Suspense fallback={<p role="status">正在打开市场证据…</p>}>
+                      {markets.map((item) => (
+                        <section key={item.evidence} className="paper comparison-output">
+                          <MarketDetail market={item.market} />
+                        </section>
+                      ))}
+                    </Suspense>
+                  )}
+                  {(series.length > 0 || !markets.length) && (
+                    <EvidencePanel
+                      researchId={id}
+                      series={series}
+                      selectedEvidence={selected}
+                      onSelect={setSelected}
+                    />
+                  )}
+                </>
               )}
             </div>
             <aside className="paper findings">
@@ -449,6 +482,7 @@ export function TaskWorkspace({
           events={events}
           table={tables.find((t) => t.evidence === detail)}
           comparison={comparisons.find((c) => c.evidence === detail)}
+          market={markets.find((item) => item.evidence === detail)}
           close={() => setDetail("")}
           showChart={series.some((s) => s.evidence === detail) ? showChart : undefined}
         />

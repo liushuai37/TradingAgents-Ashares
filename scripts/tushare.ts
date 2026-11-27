@@ -37,6 +37,19 @@ function directory(args: string[]) {
 }
 
 async function main(args: string[]) {
+  if (args[0] === "--market") {
+    const [, kind, mode, from, asOf] = args;
+    if (
+      args.length !== 5 ||
+      (kind !== "breadth" && kind !== "rotation") ||
+      (mode !== "offline" && mode !== "tushare") ||
+      !from ||
+      !asOf
+    )
+      return fail("invalid", "请选择分析类别、数据来源和起止日期。");
+    const { queryMarket } = await import("../src/data/ashares/market.js");
+    return queryMarket(kind, { mode, from, asOf });
+  }
   if (args[0] === "--comparison") {
     const [, mode, symbol, from, asOf, benchmark, industry] = args;
     if (
@@ -87,15 +100,31 @@ try {
   const result = await (isDirectory ? directory(args) : main(args));
   if (result) {
     const json = JSON.stringify(result);
-    if (Buffer.byteLength(json) > (isDirectory ? MAX_DIRECTORY_OUTPUT : MAX_OUTPUT))
+    const maxBytes = isDirectory
+      ? MAX_DIRECTORY_OUTPUT
+      : args[0] === "--market"
+        ? 8 * MAX_OUTPUT
+        : MAX_OUTPUT;
+    if (Buffer.byteLength(json) > maxBytes)
       fail(
         "too_large",
-        isDirectory ? "证券目录超过服务端容量上限。" : "结果超过 1 MiB，请减少返回条数或缩短日期区间。",
+        isDirectory ? "证券目录超过服务端容量上限。" : "结果超过容量上限，请减少返回条数或缩短日期区间。",
       );
     else process.stdout.write(`${json}\n`);
   }
 } catch (error) {
-  if (error instanceof DataError && error.details.code === "industry_required") {
+  if (
+    error instanceof DataError &&
+    process.argv[2] === "--market" &&
+    (error.kind === "invalid" || error.kind === "no_data")
+  ) {
+    fail(
+      error.kind,
+      error.kind === "invalid"
+        ? "请核对查询区间、市场样本范围和上海截止日。"
+        : "所选区间没有可用的市场记录。",
+    );
+  } else if (error instanceof DataError && error.details.code === "industry_required") {
     fail("invalid", "无法确认覆盖整个区间的申万一级行业，请手动选择行业基准或缩短日期区间。");
   } else if (error instanceof DataError && process.argv[2] === "--comparison" && error.kind === "no_data") {
     fail("no_data", "该股票及所选基准在区间内不足两个共同有效的交易日。请调整日期或基准。");

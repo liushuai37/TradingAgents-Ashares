@@ -1,7 +1,9 @@
 import {
   AppstoreOutlined,
+  BarChartOutlined,
   BranchesOutlined,
   DatabaseOutlined,
+  HeatMapOutlined,
   HistoryOutlined,
   LineChartOutlined,
   MenuFoldOutlined,
@@ -35,7 +37,10 @@ const DatasetExplorer = lazy(() =>
 const ComparisonPage = lazy(() =>
   import("./ComparisonPage").then(({ ComparisonPage }) => ({ default: ComparisonPage })),
 );
+const MarketPage = lazy(() => import("./MarketPage").then(({ MarketPage }) => ({ default: MarketPage })));
 const pageTitles = {
+  breadth: "市场广度",
+  rotation: "行业轮动",
   comparison: "相对表现",
   settings: "研究设置",
   data: "投研数据",
@@ -163,6 +168,14 @@ function App() {
               <LineChartOutlined aria-hidden="true" />
               相对表现
             </a>
+            <a href="#view=breadth" aria-current={page === "breadth" ? "page" : undefined}>
+              <BarChartOutlined />
+              市场广度
+            </a>
+            <a href="#view=rotation" aria-current={page === "rotation" ? "page" : undefined}>
+              <HeatMapOutlined />
+              行业轮动
+            </a>
             <a href="#view=settings" aria-current={page === "settings" ? "page" : undefined}>
               <SettingOutlined />
               研究设置
@@ -219,6 +232,11 @@ function App() {
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
           {page === "settings" && <SettingsPage />}
+          {(page === "breadth" || page === "rotation") && (
+            <Suspense fallback={<p role="status">正在打开市场研究…</p>}>
+              <MarketPage key={hash} kind={page} hash={hash} onResearch={newTask} />
+            </Suspense>
+          )}
           {page === "comparison" && (
             <Suspense fallback={<p role="status">正在打开相对表现…</p>}>
               <ComparisonPage key={hash} hash={hash} onResearch={newTask} />

@@ -5,10 +5,12 @@ import { loadSettings, resolvePaths } from "../config/index.js";
 import { type EventEnvelope, type ModelChunk, type ModelClient, VERSION } from "../contracts/index.js";
 import type { ComparisonResult } from "../data/ashares/comparison.js";
 import { COMPARISON } from "../data/ashares/comparison-contract.js";
+import { MARKET, type MarketStudy, marketObservation } from "../data/ashares/market.js";
 import { aShareProviders } from "../data/ashares/provider.js";
 import { type Providers, route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
+import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
@@ -19,6 +21,8 @@ import {
   comparisonSnapshot,
   type DatasetSnapshot,
   datasetSnapshot,
+  type MarketSnapshot,
+  marketSnapshot,
   type PriceSeries,
   priceSeries,
 } from "./evidence.js";
@@ -33,20 +37,30 @@ export type ResearchInput = {
   config?: ResearchConfigSnapshot | null;
   comparisonId?: string;
   comparison?: ComparisonResult;
+  marketId?: string;
+  market?: MarketStudy;
 };
 
 /** The offline model exercises the same research tools and evidence stream as a model-backed task. */
 function offlineEngine(input: ResearchInput, providers: Providers, evidence: EvidenceStore): Engine {
   const { symbol, date } = input;
   const performance = comparisonTool(input);
+  const market = marketTool(input);
+  const requestedKind =
+    input.market?.kind ??
+    requestedMarketKind(input.question) ??
+    (symbol === "A股市场" ? "breadth" : undefined);
   const compare =
     input.comparison !== undefined ||
     /相对表现|相对强弱|超额|跑[赢输]|(?:相对|对比|比较).*(?:行业|市场|指数|大盘)|(?:行业|市场|指数|大盘).*(?:对比|比较)|relative performance|outperform|underperform/i.test(
       input.question,
     );
-  const toolCall = compare
-    ? { name: performance.name, callId: "relative-performance", args: {} }
-    : { name: "price_history", callId: "daily-bars", args: { symbol, period: "5d", end: date } };
+  const toolCall =
+    requestedKind && !input.comparison
+      ? { name: market.name, callId: "market-study", args: { kind: requestedKind } }
+      : compare
+        ? { name: performance.name, callId: "relative-performance", args: {} }
+        : { name: "price_history", callId: "daily-bars", args: { symbol, period: "5d", end: date } };
   const client: ModelClient = {
     model: "offline-fixture",
     async *stream(request): AsyncGenerator<ModelChunk> {
@@ -59,6 +73,15 @@ function offlineEngine(input: ResearchInput, providers: Providers, evidence: Evi
       }
       const result = last.results[0];
       const record = result?.evidence ? evidence.get(result.evidence) : undefined;
+      if (record?.tool === market.name) {
+        const saved = MARKET.parse(record.payload);
+        yield {
+          type: "text",
+          text: `# ${marketTitles[saved.kind]}\n\n${marketObservation(saved)}[${record.id}]\n\n数据来源：${saved.data.source}。${saved.data.notes.join(" ")} [${record.id}]`,
+        };
+        yield { type: "finish", reason: "stop", usage };
+        return;
+      }
       if (record?.tool === performance.name) {
         const saved = COMPARISON.parse(record.payload);
         yield {
@@ -96,11 +119,11 @@ function offlineEngine(input: ResearchInput, providers: Providers, evidence: Evi
     evidence,
     version: VERSION,
     signUpNudge: false,
-    registry: new ToolRegistry([history, performance]),
+    registry: new ToolRegistry([history, performance, market]),
     main: {
       name: "main",
       system: "离线投研样本摘要",
-      tools: [history.name, performance.name],
+      tools: [history.name, performance.name, market.name],
       caps: { steps: 2 },
     },
   });
@@ -149,12 +172,13 @@ async function liveEngine(
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
   const dataset = tushareDatasetTool(symbol, date);
   const performance = comparisonTool(input);
+  const market = marketTool(input);
   const catalog = builtinCatalog();
   catalog.agents.push({
     name: "ashare_analyst",
     label: "A 股研究员",
     description: "查询 A 股财务、估值、股东、资金流和指数数据，并按公告日及交易日核对证据。",
-    tools: ["quote", "price_history", dataset.name, performance.name],
+    tools: ["quote", "price_history", dataset.name, performance.name, market.name],
     skills: [],
     tier: "quick",
     steps: 12,
@@ -166,7 +190,7 @@ async function liveEngine(
     model,
     evidence,
     providers,
-    sourceTools: [dataset, performance],
+    sourceTools: [dataset, performance, market],
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
@@ -189,9 +213,18 @@ export async function runResearch(
     snapshot?: PriceSeries,
     table?: DatasetSnapshot,
     comparison?: ComparisonSnapshot,
+    market?: MarketSnapshot,
   ) => void,
   signal?: AbortSignal,
 ): Promise<Report> {
+  if (
+    input.marketId &&
+    (input.symbol !== "A股市场" ||
+      !input.market ||
+      input.market.data.query.asOf !== input.date ||
+      input.market.data.query.mode !== input.mode)
+  )
+    throw new Error("市场研究快照缺失或与任务日期、来源不一致。");
   if (
     input.comparisonId &&
     (!input.comparison ||
@@ -209,7 +242,14 @@ export async function runResearch(
       : await liveEngine(providers, input, evidence);
   const question = [
     input.question,
-    `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
+    input.symbol === "A股市场"
+      ? `研究范围为 A 股市场，数据截止日 ${input.date}。用 ashare_market 查证市场广度或行业轮动，请引用证据并标明覆盖范围。`
+      : `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
+    ...(input.market
+      ? [
+          `请调用 ashare_market({}) 读取用户选定的${marketTitles[input.market.kind]}快照，并在报告中引用该工具证据。`,
+        ]
+      : []),
     ...(input.comparison
       ? [
           `用户选定的相对表现快照：${comparisonObservation(input.comparison)} 请调用 ashare_comparison({}) 取得该快照的证据编号；用它解释差额并在报告中引用。`,
@@ -218,24 +258,32 @@ export async function runResearch(
   ].join("\n\n");
   const turn = engine.ask(question, signal ? { signal } : {});
   let transcript = emptyTranscript;
-  let citedComparison = false;
+  const requiredTool = input.marketId
+    ? "ashare_market"
+    : input.comparisonId
+      ? "ashare_comparison"
+      : undefined;
+  let citedSnapshot = false;
   for await (const envelope of turn.events) {
     transcript = reduceTranscript(transcript, envelope);
     if (envelope.event.type === "turn.completed") {
-      citedComparison =
-        envelope.event.sources?.some((source) => source.tool === "ashare_comparison") ?? false;
+      citedSnapshot = envelope.event.sources?.some((source) => source.tool === requiredTool) ?? false;
     }
     onEvent(
       envelope,
       priceSeries(envelope, evidence),
       datasetSnapshot(envelope, evidence),
       comparisonSnapshot(envelope, evidence),
+      marketSnapshot(envelope, evidence),
     );
   }
   const outcome = await turn.outcome;
   if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");
   if (outcome.status === "cancelled") throw new Error("研究已取消。");
-  if (input.comparisonId && !citedComparison) throw new Error("模型报告未引用用户选定的相对表现快照。");
+  if (requiredTool && !citedSnapshot)
+    throw new Error(
+      input.marketId ? "模型报告未引用用户选定的市场快照。" : "模型报告未引用用户选定的相对表现快照。",
+    );
   const report = lastReport(transcript.done, {
     session: engine.session,
     model: engine.model,

@@ -149,6 +149,9 @@ test("live model receives the saved comparison without a second provider data re
       assert.ok(
         request.tools.some((t: { function: { name: string } }) => t.function.name === "ashare_comparison"),
       );
+      assert.ok(
+        request.tools.some((t: { function: { name: string } }) => t.function.name === "ashare_market"),
+      );
       const call = first && !completeWithoutSource;
       if (!first) assert.match(JSON.stringify(request.messages.at(-1)), /Offline regression fixture/);
       const delta = call

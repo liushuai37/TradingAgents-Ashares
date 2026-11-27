@@ -1,12 +1,10 @@
 """Keep the exact calculated series a user sends from the comparison view to research."""
-from hashlib import sha256
-import json
 
 from fastapi import HTTPException
 from sqlalchemy import JSON, Column, String, Table, select
-from sqlalchemy.dialects import postgresql, sqlite
 
 from .store import schema
+from .snapshots import retain_snapshot
 
 snapshots = Table(
     "comparison_snapshots", schema,
@@ -16,12 +14,8 @@ snapshots = Table(
 
 
 def save_comparison(store, comparison):
-    content = json.dumps(comparison, sort_keys=True, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-    ref = sha256(content.encode("utf-8")).hexdigest()
-    insert = postgresql.insert if store.db.dialect.name == "postgresql" else sqlite.insert
     with store.db.begin() as conn:
-        conn.execute(insert(snapshots).values(id=ref, payload=comparison)
-                     .on_conflict_do_nothing(index_elements=[snapshots.c.id]))
+        ref = retain_snapshot(conn, snapshots, comparison)
     return {"snapshotId": ref, "comparison": comparison}
 
 

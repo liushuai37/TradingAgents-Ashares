@@ -25,13 +25,14 @@ export function depthSteps(settings: ConsoleSettings, depth: Depth, maximum = se
 }
 
 export function submissionIntent(input: ResearchInput, previous?: { body: string; key: string }) {
-  const { symbol, date, question, mode, modelProfile, depth, comparisonId } = input;
+  const { symbol, date, question, mode, modelProfile, depth, comparisonId, marketId } = input;
   const body = JSON.stringify({
     symbol: symbol.trim().toUpperCase(),
     date,
     question: question.trim(),
     mode,
     comparisonId,
+    marketId,
     ...(mode === "tushare" ? { modelProfile, depth } : {}),
   });
   return previous?.body === body ? previous : { body, key: crypto.randomUUID() };

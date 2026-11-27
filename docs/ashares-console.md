@@ -26,6 +26,19 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 图表只读取当时被工具写入证据库的日线。老任务仍展示已保存的报告和事件；缺少快照时，行情区显示空态。缩短研究截止日会同步改变报告、图表和表格中的观察范围。
 
+## 市场广度与行业轮动
+
+这两种研究按日期查询。在侧栏选择分析、数据来源和起止日期即可读取行情。点击「带入研究」会将已展示的快照交给 Agent。也可以在「发起研究」中把研究范围切到「A 股市场」，直接提问。报告引用和研究概览均能打开当时的图表和明细。
+
+- **市场广度**按交易日读取沪深北股票日线，统计上涨、下跌、平盘、净上涨家数和成交额。上涨占比的分母为当日有有效涨跌幅的股票数。页面同时列出报价覆盖数与缺失数，休市日、开市但无报价的日期有不同处理。单次最多 31 个自然日。[打开市场广度](http://127.0.0.1:8000/#view=breadth) · [Tushare 日线字段](https://tushare.pro/document/2?doc_id=27)
+- **行业轮动**以申万 2021 版一级行业为范围，用热力图比较各行业每日涨跌。选择观察日可核对前五更换率、排名相关性、涨跌幅最大差、成交额占比及窗口内连续入榜天数。前五行业后续 1、5 个交易日的等权表现只在相应交易日已到期且价格齐全时展示。单次最多 366 个自然日，最早起始日为 2021-12-13。[打开行业轮动](http://127.0.0.1:8000/#view=rotation) · [Tushare 申万日线](https://tushare.pro/document/2?doc_id=327)
+
+## K 线指标与标注
+
+在「研究概览」打开行情证据，可以选择日、周、月周期，切换成交量、MA 或 BOLL，以及 MACD 或 RSI。指标依赖所选周期内的有效数据，短窗口可能尚未形成完整指标。快照含复权因子时，前复权以快照期末因子为基准，后复权使用当日价格乘当日因子。成交量保持原单位。旧快照按实际保存的字段展示。[Tushare 复权因子](https://tushare.pro/document/2?doc_id=28)
+
+可对证据图添加文字、线段、矩形，并逐项显示、隐藏或删除。研究中的图层设置按任务、证据编号、周期和复权口径保存。重新打开同一视图可以继续编辑，多页面同时编辑时会检查版本。投研数据查询页的标注保留在当前视图中。
+
 ## 个股、行业和市场相对表现
 
 在「相对表现」选择一只股票、起止日期和市场指数。默认市场基准为沪深 300（`000300.SH`）。行业留空时，系统按申万历史纳入、剔除日期寻找覆盖整个区间的一级行业。展开「核对行业归属记录」可查到纳入日期及截至研究日已生效的剔除日期。遇到行业变更、记录缺口或归属不唯一时，可以缩短区间，或手动指定要比较的行业。手选行业会标注为比较基准。最长查询区间为 366 个自然日。[打开相对表现](http://127.0.0.1:8000/#view=comparison) · [申万行业成分](https://tushare.pro/document/2?doc_id=335)
@@ -96,7 +109,9 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 | `POST /api/research/tasks/{id}/retry` | 从失败或已取消的任务创建关联重试。支持 `Idempotency-Key` |
 | `GET /api/research/tasks` | 按创建时间倒序返回任务。支持 `symbol`、`status`、`limit` 与 `offset`，数据库先筛选再分页 |
 | `GET /api/settings`、`PATCH /api/settings` | 查询服务端支持的模型与默认值，更新新任务的默认参数 |
-| `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照。投研表格和相对表现快照分别见可选的 `tables` 和 `comparisons`，均按证据编号对应报告引用 |
+| `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照。可选的 `tables`、`comparisons`、`markets` 对应投研表格、相对表现、市场广度及行业轮动，按证据编号对应报告引用 |
+| `GET /api/data/ashares/market/{kind}` | `kind` 为 `breadth` 或 `rotation`，参数为 `mode`、`from`、`asOf`。返回 `market` 与 `snapshotId`；提交任务时传入 `marketId`、`symbol="A股市场"` 及相同来源和截止日 |
+| `GET / PUT /api/research/tasks/{id}/evidence/{evidence}/chart/{period}` | 按周期与 `adjustment` 读取或更新图表设置。写入携带上次读取的 `revision`，并发修改返回 HTTP 409 |
 | `GET /api/data/tushare/datasets` | 可查询的数据集、适用标的、字段与口径 |
 | `GET /api/data/tushare/instruments` | 通过 `kind=stock/index/industry` 选择目录，`q` 搜索，`offset` 和 `limit` 分页。返回条目、匹配数、目录总数、同步时间和缓存状态 |
 | `GET /api/data/tushare/query` | 输入 `dataset`、`asOf`，按需提供 `symbol`、`from`、`limit`，读取一次表格 |

@@ -11,6 +11,8 @@ from sqlalchemy import (
     create_engine, func, inspect, insert, select, update,
 )
 
+from .snapshots import retain_snapshot
+
 schema = MetaData()
 tasks = Table(
     "research_tasks", schema,
@@ -50,6 +52,17 @@ comparison_evidence = Table(
     Column("snapshot", JSON, nullable=False),
 )
 
+
+market_snapshots = Table(
+    "market_snapshots", schema,
+    Column("id", String(64), primary_key=True), Column("payload", JSON, nullable=False),
+)
+market_evidence = Table(
+    "research_market_evidence", schema,
+    Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
+    Column("seq", Integer, primary_key=True), Column("evidence", String(32), nullable=False),
+    Column("snapshot_id", String(64), ForeignKey("market_snapshots.id"), nullable=False),
+)
 
 ACTIVE = ("running", "cancelling")
 TERMINAL = ("succeeded", "failed", "cancelled")
@@ -167,7 +180,7 @@ class Store:
                 conn.execute(update(tasks).where(tasks.c.id == task_id).values(expires=self._now(conn) + LEASE_SECONDS))
             return status
 
-    def event(self, task_id, lease, envelope, series=None, table=None, comparison=None):
+    def event(self, task_id, lease, envelope, series=None, table=None, comparison=None, market=None):
         with self._write() as conn:
             if conn.scalar(self._owner(conn, task_id, lease)) != "running":
                 return False
@@ -176,6 +189,10 @@ class Store:
                                           (comparison_evidence, comparison)):
                 if snapshot is not None:
                     conn.execute(insert(destination).values(task=task_id, seq=envelope["seq"], snapshot=snapshot))
+            if market is not None:
+                ref = retain_snapshot(conn, market_snapshots, market["market"])
+                conn.execute(insert(market_evidence).values(task=task_id, seq=envelope["seq"],
+                             evidence=market["evidence"], snapshot_id=ref))
             return True
 
     @staticmethod
@@ -260,6 +277,25 @@ class Store:
 
     def comparisons(self, task_id):
         return self._snapshots(task_id, comparison_evidence)
+
+    def save_market(self, payload):
+        with self._write() as conn:
+            ref = retain_snapshot(conn, market_snapshots, payload)
+        return {"snapshotId": ref, "market": payload}
+
+    def load_market(self, ref):
+        with self.db.connect() as conn:
+            payload = conn.scalar(select(market_snapshots.c.payload).where(market_snapshots.c.id == ref))
+        if payload is None:
+            raise HTTPException(404, "找不到市场研究快照，请重新查询。")
+        return payload
+
+    def markets(self, task_id):
+        stmt = (select(market_evidence.c.evidence, market_snapshots.c.payload.label("market"))
+                .join_from(market_evidence, market_snapshots).where(market_evidence.c.task == task_id)
+                .order_by(market_evidence.c.seq))
+        with self.db.connect() as conn:
+            return [dict(row) for row in conn.execute(stmt).mappings()]
 
     def since(self, task_id, cursor):
         with self.db.connect() as conn:

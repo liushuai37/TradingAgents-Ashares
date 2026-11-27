@@ -2,7 +2,7 @@ import { api, statusText, type TaskStatus } from "./task-data";
 
 export type HistoryFilters = { symbol: string; status: TaskStatus | ""; page: number };
 export const pageSize = 30;
-export const symbolPattern = String.raw`(?:[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)`;
+export const symbolPattern = String.raw`(?:A股市场|[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)`;
 
 export function parseHistory(hash: string): HistoryFilters {
   const params = new URLSearchParams(hash.replace(/^#/, ""));

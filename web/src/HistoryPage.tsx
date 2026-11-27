@@ -96,7 +96,7 @@ export function HistoryPage({ hash, recent }: { hash: string; recent: Task[] }) 
       </header>
       <form className="paper history-filter" onSubmit={submit}>
         <div className="history-filter-field">
-          <label htmlFor="history-symbol">股票代码</label>
+          <label htmlFor="history-symbol">股票代码或 A 股市场</label>
           <input
             id="history-symbol"
             type="search"

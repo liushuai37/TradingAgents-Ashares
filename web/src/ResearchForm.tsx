@@ -20,6 +20,8 @@ export function ResearchForm({
   onCreate: (task: Task) => void;
 }) {
   const [input, setInput] = useState(initial ?? sample);
+  const marketScope = input.symbol === "A股市场";
+  const pinned = Boolean(input.comparisonId || input.marketId);
   const { settings, error: settingsError, retry } = useConsoleSettings();
   const choseMode = useRef(false);
   const editedSymbol = useRef(false);
@@ -31,7 +33,10 @@ export function ResearchForm({
       setInput((current) => ({
         ...current,
         mode: "tushare",
-        symbol: editedSymbol.current ? current.symbol : (lastSymbol("stock") ?? current.symbol),
+        symbol:
+          editedSymbol.current || current.symbol === "A股市场"
+            ? current.symbol
+            : (lastSymbol("stock") ?? current.symbol),
       }));
     }
   }, [initial, settings]);
@@ -82,8 +87,36 @@ export function ResearchForm({
             value={input.question}
             onChange={(e) => setInput({ ...input, question: e.target.value })}
           />
+          <label htmlFor="research-scope">研究范围</label>
+          <select
+            id="research-scope"
+            disabled={pinned}
+            value={marketScope ? "market" : "stock"}
+            onChange={(e) => {
+              const market = e.target.value === "market";
+              editedSymbol.current = true;
+              const defaultQuestion = "请分析近期 A 股市场广度、涨跌家数和成交情况，并引用证据。";
+              setInput({
+                ...input,
+                symbol: market
+                  ? "A股市场"
+                  : input.mode === "offline"
+                    ? sample.symbol
+                    : (lastSymbol("stock") ?? sample.symbol),
+                question:
+                  market && input.question === sample.question
+                    ? defaultQuestion
+                    : !market && input.question === defaultQuestion
+                      ? sample.question
+                      : input.question,
+              });
+            }}
+          >
+            <option value="stock">个股</option>
+            <option value="market">A 股市场</option>
+          </select>
           <div className="form-pair">
-            {input.mode === "tushare" && !input.comparisonId ? (
+            {marketScope ? null : input.mode === "tushare" && !input.comparisonId ? (
               <InstrumentPicker
                 id="research-symbol"
                 label="研究股票"
@@ -116,14 +149,14 @@ export function ResearchForm({
               数据截止日
               <input
                 type="date"
-                readOnly={Boolean(input.comparisonId)}
+                readOnly={pinned}
                 required
                 value={input.date}
                 onChange={(e) => setInput({ ...input, date: e.target.value })}
               />
             </label>
           </div>
-          <fieldset disabled={Boolean(input.comparisonId)}>
+          <fieldset disabled={pinned}>
             <legend>行情来源</legend>
             <div className="source-options">
               {(["offline", "tushare"] as const).map((mode) => (
@@ -138,13 +171,16 @@ export function ResearchForm({
                     }}
                     onChange={() => {
                       choseMode.current = true;
-                      if (input.mode === "offline") offlineSymbol.current = input.symbol;
-                      else rememberSymbol("stock", input.symbol);
+                      if (!marketScope && input.mode === "offline") offlineSymbol.current = input.symbol;
+                      else if (!marketScope) rememberSymbol("stock", input.symbol);
                       setInput({
                         ...input,
                         mode,
-                        symbol:
-                          mode === "offline" ? offlineSymbol.current : (lastSymbol("stock") ?? input.symbol),
+                        symbol: marketScope
+                          ? "A股市场"
+                          : mode === "offline"
+                            ? offlineSymbol.current
+                            : (lastSymbol("stock") ?? input.symbol),
                       });
                     }}
                   />
@@ -153,14 +189,14 @@ export function ResearchForm({
               ))}
             </div>
           </fieldset>
-          {input.comparisonId && (
+          {pinned && (
             <p className="muted">
-              此任务引用已保存的相对表现快照，标的、截止日和来源已固定。{" "}
+              此任务引用已保存的{input.marketId ? "市场研究" : "相对表现"}快照，截止日和来源已固定。{" "}
               <button
                 type="button"
                 className="plain-button"
                 onClick={() => {
-                  const { comparisonId: _id, ...remaining } = input;
+                  const { comparisonId: _id, marketId: _marketId, ...remaining } = input;
                   setInput(remaining);
                 }}
               >
@@ -169,9 +205,11 @@ export function ResearchForm({
             </p>
           )}
           <p className="muted">
-            {input.mode === "offline"
-              ? "离线样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。可查看日线，也可提问“个股跑赢食品饮料行业和沪深300了吗？”"
-              : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
+            {marketScope
+              ? "研究可查询市场广度或申万一级行业轮动。离线演示可使用 2026-11-16 至 2026-11-20 的合成样本。"
+              : input.mode === "offline"
+                ? "离线样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。可查看日线，也可提问“个股跑赢食品饮料行业和沪深300了吗？”"
+                : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
           </p>
           {input.mode === "tushare" &&
             (settings ? (
@@ -216,7 +254,7 @@ export function ResearchForm({
         <h2>本次研究范围</h2>
         <dl className="fact-list">
           <div>
-            <dt>证券</dt>
+            <dt>{marketScope ? "范围" : "证券"}</dt>
             <dd>{input.symbol || "待填写"}</dd>
           </div>
           <div>

@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import save_comparison, validate_research_comparison
+from .chart_layers import router as chart_router
 from .instruments import InstrumentDirectory
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
@@ -33,13 +34,14 @@ DATA_ERRORS = {"invalid": 422, "unsupported": 422, "not_configured": 503, "rejec
 
 class ResearchInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    symbol: str = Field(pattern=r"^(?:[0-9]{6}\.(SH|SZ|BJ)|T[0-9]{6}\.SH)$")
+    symbol: str = Field(pattern=r"^(?:A股市场|[0-9]{6}\.(SH|SZ|BJ)|T[0-9]{6}\.SH)$")
     date: Date
     question: str = Field(min_length=1, max_length=2000)
     mode: Literal["offline", "tushare"]
     modelProfile: str | None = Field(None, min_length=1, max_length=200)
     depth: Literal["quick", "standard", "deep"] | None = None
     comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    marketId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("date")
     @classmethod
@@ -91,6 +93,7 @@ async def lifespan(app):
 
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
 app.include_router(settings_router)
+app.include_router(chart_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
@@ -115,11 +118,11 @@ def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
         raise HTTPException(502, "行情查询进程不可用。")
 
 
-def run_data_cli(args):
+def run_data_cli(args, **limits):
     if not DATA_SLOTS.acquire(blocking=False):
         raise HTTPException(429, "已有两项行情查询在执行，请稍后再试。")
     try:
-        return run_data_process(args)
+        return run_data_process(args, **limits)
     finally:
         DATA_SLOTS.release()
 
@@ -157,6 +160,14 @@ def compare_instruments(mode: Literal["offline", "tushare"], symbol: str = Query
     return save_comparison(app.state.store, run_data_cli(args))
 
 
+@app.get("/api/data/ashares/market/{kind}")
+def market_study(kind: Literal["breadth", "rotation"], mode: Literal["offline", "tushare"],
+                 start: Date = Query(alias="from"), asOf: Date = Query()):
+    args = ["--market", kind, mode, start.isoformat(), asOf.isoformat()]
+    result = run_data_cli(args, max_bytes=8 * 1024 * 1024, timeout=180)
+    return app.state.store.save_market(result)
+
+
 @app.post(TASKS, status_code=202)
 def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
     store = app.state.store
@@ -164,6 +175,12 @@ def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_le
     existing = store.existing_request(payload, idempotency_key)
     if existing:
         return existing
+    if data.marketId:
+        if data.comparisonId:
+            raise HTTPException(422, "请选择一份起始研究快照。")
+        query = store.load_market(data.marketId)["data"]["query"]
+        if data.symbol != "A股市场" or (query["mode"], query["asOf"]) != (data.mode, data.date.isoformat()):
+            raise HTTPException(422, "这份市场快照适用于相同来源、截止日的 A 股市场研究。")
     if data.comparisonId:
         validate_research_comparison(store, data.comparisonId, payload)
     return store.enqueue(payload, resolve_task_config(store, payload), idempotency_key)
@@ -199,7 +216,7 @@ def get_task(task_id: str):
 @app.get(TASKS)
 def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                status: Literal["queued", "running", "cancelling", "cancelled", "succeeded", "failed"] | None = None,
-               symbol: str | None = Query(None, pattern=r"(?i)^(?:[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)$")):
+               symbol: str | None = Query(None, pattern=r"(?i)^(?:A股市场|[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)$")):
     return {"tasks": app.state.store.history(limit, offset, status, symbol.upper() if symbol else None)}
 
 
@@ -208,8 +225,9 @@ def get_evidence(task_id: str):
     get_task(task_id)
     tables = app.state.store.tables(task_id)
     comparisons = app.state.store.comparisons(task_id)
+    markets = app.state.store.markets(task_id)
     return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {}),
-            **({"comparisons": comparisons} if comparisons else {})}
+            **({"comparisons": comparisons} if comparisons else {}), **({"markets": markets} if markets else {})}
 
 
 @app.get(TASKS + "/{task_id}/report")

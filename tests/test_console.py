@@ -157,6 +157,29 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual([row["comparison"] for row in snapshots], [result["comparison"]])
         self.assertTrue(self.request(path + "/report")["sources"])
 
+    def test_market_research_uses_the_exact_dashboard_snapshot(self):
+        params = urlencode({"mode": "offline", "from": "2026-11-16", "asOf": SAMPLE["date"]})
+        for kind in ("breadth", "rotation"):
+            with self.subTest(kind=kind):
+                url = self.url.split("/api/")[0] + f"/api/data/ashares/market/{kind}?{params}"
+                with urlopen(url, timeout=20) as response:
+                    result = json.load(response)
+                self.assertEqual(result["market"]["kind"], kind)
+                with urlopen(url, timeout=20) as response:
+                    self.assertEqual(json.load(response)["snapshotId"], result["snapshotId"])
+                body = {**SAMPLE, "symbol": "A股市场", "marketId": result["snapshotId"]}
+                for invalid in ({"date": "2026-11-19"}, {"symbol": "600519.SH"}, {"mode": "tushare"}, {"marketId": "0" * 64},
+                                {"comparisonId": result["snapshotId"]}, {"market": result["market"]}):
+                    with self.assertRaises(HTTPError):
+                        self.request("", {**body, **invalid})
+                path = "/" + self.request("", body)["id"]
+                frames = self.request(path + "/events")
+                self.assertEqual(frames[-1][1]["status"], "succeeded", frames[-1])
+                evidence = self.request(path + "/evidence")["markets"]
+                self.assertEqual([item["market"] for item in evidence], [result["market"]])
+                self.assertIn("ashare_market", self.request(path + "/report")["sources"][0])
+                self.assertEqual(self.request(path)["input"]["marketId"], result["snapshotId"])
+
     def test_offline_events_report_resume_restart(self):
         task = self.request("", SAMPLE)
         path = "/" + task["id"]
@@ -176,7 +199,7 @@ class ConsoleTest(unittest.TestCase):
         series = self.request(path + "/evidence")["series"]
         self.assertEqual([s["evidence"] for s in series], [cited])
         self.assertEqual(series[0]["bars"][0], dict(date="2026-11-16", open=100, high=102,
-                                                  low=99, close=101, volume=100000))
+                                                  low=99, close=101, volume=100000, adjFactor=1))
         self.assertEqual(series[0]["bars"][-1]["date"], series[0]["asOf"])
         self.assertEqual(len(series[0]["bars"]), 5)
         self.stop()

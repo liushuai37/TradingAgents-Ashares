@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Report } from "../../src/cli/report/report";
 import type { EventEnvelope } from "../../src/contracts/events";
-import type { ComparisonSnapshot, DatasetSnapshot } from "../../src/web/evidence";
+import type { ComparisonSnapshot, DatasetSnapshot, MarketSnapshot } from "../../src/web/evidence";
 import type { EvidenceSeries } from "./EvidencePanel";
 import { activeTask, advanceTask, api, request, type Task, type TaskStatus } from "./task-data";
 
@@ -12,6 +12,7 @@ export function useResearch(id: string, refreshList: () => void) {
   const [series, setSeries] = useState<EvidenceSeries[]>([]);
   const [tables, setTables] = useState<DatasetSnapshot[]>([]);
   const [comparisons, setComparisons] = useState<ComparisonSnapshot[]>([]);
+  const [markets, setMarkets] = useState<MarketSnapshot[]>([]);
   const [report, setReport] = useState<Report>();
   const [connection, setConnection] = useState("");
   const [error, setError] = useState("");
@@ -69,18 +70,21 @@ export function useResearch(id: string, refreshList: () => void) {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<{ series: EvidenceSeries[]; tables?: DatasetSnapshot[]; comparisons?: ComparisonSnapshot[] }>(
-      `${path}/evidence`,
-      {
-        signal: controller.signal,
-        cache: snapVersion || attempt ? "reload" : "default",
-      },
-    )
+    request<{
+      series: EvidenceSeries[];
+      tables?: DatasetSnapshot[];
+      comparisons?: ComparisonSnapshot[];
+      markets?: MarketSnapshot[];
+    }>(`${path}/evidence`, {
+      signal: controller.signal,
+      cache: snapVersion || attempt ? "reload" : "default",
+    })
       .then((data) => {
         if (!controller.signal.aborted) {
           setSeries(data.series);
           setTables(data.tables ?? []);
           setComparisons(data.comparisons ?? []);
+          setMarkets(data.markets ?? []);
           setSeriesError("");
         }
       })
@@ -115,6 +119,7 @@ export function useResearch(id: string, refreshList: () => void) {
     series,
     tables,
     comparisons,
+    markets,
     report,
     connection,
     error,

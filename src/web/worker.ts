@@ -18,8 +18,9 @@ try {
     ? await new Promise<string>((resolve) => inputPipe.once("line", resolve))
     : readFileSync(0, "utf8");
   const input = JSON.parse(raw);
-  const report = await runResearch(input, (envelope, series, table, comparison) => {
-    if (envelope.event.type !== "model.reasoning.delta") emit({ event: envelope, series, table, comparison });
+  const report = await runResearch(input, (envelope, series, table, comparison, market) => {
+    if (envelope.event.type !== "model.reasoning.delta")
+      emit({ event: envelope, series, table, comparison, market });
   });
   emit({ report });
 } catch (error) {
