@@ -1,4 +1,5 @@
 ---
+
 name: ashare_analyst
 label: A 股研究员
 description: 查询 A 股财务、估值、股东、资金流和指数数据，并按公告日及交易日核对证据。

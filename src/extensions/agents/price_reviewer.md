@@ -1,4 +1,5 @@
 ---
+
 name: price_reviewer
 label: 行情证据复核员
 description: 依据历史行情和有版本的复核方法解释区间价格与覆盖情况。

@@ -1,4 +1,5 @@
 ---
+
 name: price-evidence-review
 description: 核查指定截止日的行情快照、价格口径、区间涨跌和数据缺口。
 metadata: { version: "1.0.0" }
