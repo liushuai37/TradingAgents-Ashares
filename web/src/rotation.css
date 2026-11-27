@@ -1,0 +1,114 @@
+.rotation-view {
+  display: grid;
+  gap: 1.2rem;
+  min-width: 0;
+  color: #263c30;
+}
+.rotation-view header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.rotation-view h2,
+.rotation-view figure,
+.rotation-view dl,
+.rotation-view dd {
+  margin: 0;
+}
+.rotation-view header p,
+.rotation-view figcaption small,
+.rotation-key {
+  color: #57685b;
+  font-size: 0.82rem;
+}
+.rotation-view select {
+  padding: 0.4rem;
+  border: 1px solid #b4c0af;
+  border-radius: 0.35rem;
+  background: white;
+}
+.rotation-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 1px;
+  background: #cfd7c9;
+  border: 1px solid #cfd7c9;
+}
+.rotation-metrics div {
+  padding: 0.85rem;
+  background: #f6f7f1;
+}
+.rotation-metrics dt {
+  font-size: 0.8rem;
+  color: #536352;
+}
+.rotation-metrics dd {
+  font-size: 1.38rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.rotation-metrics dd small {
+  font-size: 0.76rem;
+}
+.rotation-view figure {
+  padding: 0.8rem;
+  border: 1px solid #d5dbcf;
+  border-radius: 0.45rem;
+  min-width: 0;
+}
+.rotation-view figcaption {
+  margin-bottom: 0.4rem;
+  font-weight: 650;
+}
+.rotation-view figcaption small {
+  display: inline-block;
+  font-weight: 400;
+}
+.rotation-key {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+.rotation-key i {
+  width: 4rem;
+  height: 0.48rem;
+  background: linear-gradient(to right, #38778b, #edefe5, #b15a35);
+}
+.rotation-details {
+  min-width: 0;
+}
+.rotation-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rotation-details table small {
+  display: block;
+  font-weight: normal;
+  font-size: 0.72rem;
+}
+.rotation-details .dq-table-scroll {
+  margin-top: 0.5rem;
+  max-height: 32rem;
+}
+.rotation-details th {
+  position: sticky;
+  background: #f4f7f1;
+}
+.rotation-details thead th {
+  top: 0;
+  z-index: 2;
+}
+.rotation-details tbody th {
+  left: 0;
+  z-index: 1;
+}
+.rotation-details caption {
+  text-align: left;
+  padding: 0.5rem 0.25rem;
+}
+.rotation-details li {
+  margin: 0.38rem 0;
+}
