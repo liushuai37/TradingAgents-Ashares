@@ -37,7 +37,9 @@ function earlierRecord(scope: EvidenceScope | undefined, id: string, tool: strin
 }
 
 function inDateOrder(dates: string[], cutoff: string) {
-  return dates.every((date, i) => isCalendarDate(date) && date <= cutoff && date > (dates[i - 1] ?? ""));
+  return dates.every(
+    (date, i) => isCalendarDate(date) && date <= cutoff && (i === 0 || date > dates[i - 1]!),
+  );
 }
 
 export function describeAudit(a: Audit) {
@@ -47,9 +49,10 @@ export function describeAudit(a: Audit) {
       : "没有有效收盘价";
   const change = a.changePct === null ? "无法计算" : `${a.changePct.toFixed(2)}%`;
   const coverage = a.complete === null ? "未经确认" : a.complete ? "完整" : "不完整";
+  const [currency, basis] = [a.currency, a.priceBasis].map((value) => value?.trim() || "未知");
   return [
     `${a.symbol} 截至 ${a.cutoff}，行情来源 ${a.priceSource}，共 ${a.observations} 条日线、${a.missingCloses} 个收盘缺值。`,
-    `${range}，区间变动 ${change}。计价 ${a.currency ?? "未知"}，价格口径 ${a.priceBasis ?? "未知"}，交易日覆盖${coverage}。`,
+    `${range}，区间变动 ${change}。计价 ${currency}，价格口径 ${basis}，交易日覆盖${coverage}。`,
   ].join("");
 }
 export function auditPriceSeries(symbol: string, cutoff: string) {
@@ -77,14 +80,14 @@ export function auditPriceSeries(symbol: string, cutoff: string) {
       )
         throw new ToolRefusalError("日线证据标的、日期或收盘记录不满足复核条件。");
       const seq = b.dates.map((date, i) => ({ date, close: b.closes[i] ?? null }));
-      const { base, last, change } = relativeCloses(seq);
+      const { base = null, last = null, change } = relativeCloses(seq);
       const payload: Audit = {
         symbol,
         cutoff,
         observations: seq.length,
         missingCloses: b.closes.filter((x) => x === null).length,
-        first: base ?? null,
-        last: last ?? null,
+        first: base,
+        last,
         changePct: base === last ? null : change,
         priceBasis: b.price_basis,
         currency: b.currency,
