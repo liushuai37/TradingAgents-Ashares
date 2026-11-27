@@ -12,6 +12,7 @@ import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import uvicorn
 from fastapi import HTTPException
@@ -158,6 +159,30 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.request(path + "/events", headers={"Last-Event-ID": str(events[2]["seq"])}),
                          frames[3:])
 
+    def test_instrument_directory_validates_pages_and_searches_one_gateway_snapshot(self):
+        base = self.url.split("/api/research")[0] + "/api/data/tushare/instruments?"
+        raw = {"kind": "stock", "source": "Tushare", "warnings": ["测试目录覆盖提示"],
+               "items": [{"symbol": "000001.SZ", "name": "平安银行", "pinyin": "PAYH"},
+                         {"symbol": "600519.SH", "name": "贵州茅台", "pinyin": "GZMT"}]}
+        with patch("server.api.run_data_process", return_value=raw) as provider:
+            for params in ({"kind": "fund"}, {"kind": "stock", "limit": 0}, {"kind": "stock", "offset": -1}):
+                with self.assertRaises(HTTPError) as invalid:
+                    urlopen(base + urlencode(params), timeout=5)
+                with invalid.exception as response:
+                    self.assertEqual(response.code, 422)
+            provider.assert_not_called()
+            for query in ("贵州", "GZMT", "600519.sh"):
+                with urlopen(base + urlencode({"kind": "stock", "q": query, "limit": 1}), timeout=5) as response:
+                    page = json.load(response)
+                self.assertEqual(page["items"], raw["items"][1:])
+                self.assertEqual((page["total"], page["directoryTotal"]), (1, 2))
+                self.assertEqual(page["warnings"], raw["warnings"])
+                self.assertTrue(page["updatedAt"])
+            with urlopen(base + "kind=stock&limit=1&offset=1", timeout=5) as response:
+                self.assertEqual(json.load(response)["total"], 2)
+            self.assertEqual(provider.call_count, 1)
+            self.assertEqual(provider.call_args.args, (["--instruments", "stock"],))
+
     def test_failed_tasks_and_invalid_input(self):
         ids = []
         for data in [dict(SAMPLE, date="2020-01-02"), dict(SAMPLE, mode="tushare")]:
@@ -195,6 +220,13 @@ class ConsoleTest(unittest.TestCase):
                 calls.append((self.path, payload["api_name"]))
                 fields = payload["fields"].split(",")
                 record = {"ts_code": "000001.SZ", "trade_date": "20200930"}
+                if payload["api_name"] == "index_classify":
+                    level = payload["params"]["level"]
+                    codes = {"L1": "801780.SI", "L2": "801782.SI", "L3": "851911.SI"}
+                    record = {"index_code": codes[level], "industry_name": "银行" + level, "level": level,
+                              "is_pub": "1", "src": "SW2021"}
+                elif payload["api_name"] == "index_basic":
+                    record = {"ts_code": "801780.SI", "name": "银行", "market": "SW", "category": "行业指数"}
                 body = json.dumps({"code": self.code, "msg": payload["token"], "data": {
                     "fields": fields, "items": [[record.get(field, 1.0) for field in fields]]
                 }}).encode()
@@ -213,6 +245,12 @@ class ConsoleTest(unittest.TestCase):
             try:
                 url = f"http://127.0.0.1:{gateway.server_port}/tushare/sdk"
                 with patch.dict(os.environ, TUSHARE_TOKEN="local-test-only", TUSHARE_BASE_URL=url):
+                    directory = base + "/instruments?kind=industry&"
+                    for term in ["801780.si", "银行L1"]:
+                        with urlopen(directory + urlencode({"q": term}), timeout=10) as response:
+                            page = json.load(response)
+                        self.assertEqual((page["total"], page["directoryTotal"]), (1, 3))
+                        self.assertEqual(page["items"][0]["symbol"], "801780.SI")
                     query = "/query?dataset=daily_basic&symbol=000001.SZ&asOf=2020-09-30&limit=1"
                     with urlopen(base + query, timeout=10) as response:
                         result = json.load(response)
@@ -232,4 +270,5 @@ class ConsoleTest(unittest.TestCase):
         row = dict(zip(result["fields"], result["rows"][0], strict=True))
         self.assertEqual((row["ts_code"], row["trade_date"]), ("000001.SZ", "20200930"))
         self.assertEqual(result["asOf"], "2020-09-30")
-        self.assertEqual(calls, [("/tushare/sdk", "daily_basic")] * 2)
+        self.assertEqual(calls, [("/tushare/sdk", "index_classify")] * 3 + [("/tushare/sdk", "index_basic")]
+                         + [("/tushare/sdk", "daily_basic")] * 2)

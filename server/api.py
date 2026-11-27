@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .instruments import InstrumentDirectory
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +31,7 @@ DATA_ERRORS = {"invalid": 422, "unsupported": 422, "not_configured": 503, "rejec
 
 class ResearchInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    symbol: str = Field(pattern=r"^[0-9]{6}\.(SH|SZ|BJ)$")
+    symbol: str = Field(pattern=r"^(?:[0-9]{6}\.(SH|SZ|BJ)|T[0-9]{6}\.SH)$")
     date: Date
     question: str = Field(min_length=1, max_length=2000)
     mode: Literal["offline", "tushare"]
@@ -49,6 +50,16 @@ def database_url():
     directory = ROOT / ".research"
     directory.mkdir(exist_ok=True)
     return f"sqlite:///{(directory / 'console.sqlite3').as_posix()}"
+
+
+def instrument_cache_dir(database):
+    if configured := os.getenv("RESEARCH_INSTRUMENT_CACHE_DIR"):
+        return Path(configured)
+    if database.get_backend_name() == "sqlite":
+        if not database.database or database.database == ":memory:":
+            return None
+        return Path(database.database).resolve().parent / "instruments"
+    return ROOT / ".research" / "instruments"
 
 
 def worker_command(script="src/web/worker.ts"):
@@ -138,9 +149,11 @@ async def lifespan(app):
     store = Store(database_url())
     app.state.store = store
     app.state.workers = Workers(store)
+    app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
     try:
         yield
     finally:
+        app.state.instruments.close()
         app.state.workers.close()
         store.db.dispose()
 
@@ -148,15 +161,12 @@ async def lifespan(app):
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
 
 
-def run_data_cli(args):
-    if not DATA_SLOTS.acquire(blocking=False):
-        raise HTTPException(429, "已有两项行情查询在执行，请稍后再试。")
+def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
     try:
         child = subprocess.run([*worker_command("scripts/tushare.ts"), *args], cwd=ROOT,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               timeout=40, check=False)
-        # The CLI caps UTF-8 output at 1 MiB, plus a terminating newline.
-        if len(child.stdout) > 1024 * 1024 + 1:
+                               timeout=timeout, check=False)
+        if len(child.stdout) > max_bytes + 1:  # CLI writes a terminating newline.
             raise HTTPException(502, "行情查询返回的数据过大。")
         result = json.loads(child.stdout)
         if not isinstance(result, dict):
@@ -171,8 +181,25 @@ def run_data_cli(args):
         raise HTTPException(504, "Tushare 行情查询超时。")
     except (OSError, RuntimeError, ValueError):
         raise HTTPException(502, "行情查询进程不可用。")
+
+
+def run_data_cli(args):
+    if not DATA_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "已有两项行情查询在执行，请稍后再试。")
+    try:
+        return run_data_process(args)
     finally:
         DATA_SLOTS.release()
+
+
+def load_instrument_directory(kind):
+    return run_data_process(["--instruments", kind], max_bytes=16 * 1024 * 1024, timeout=180)
+
+
+@app.get("/api/data/tushare/instruments")
+def data_instruments(kind: Literal["stock", "index", "industry"], q: str = Query("", max_length=100),
+                     limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+    return app.state.instruments.search(kind, q, limit, offset)
 
 
 @app.get("/api/data/tushare/datasets")
@@ -182,7 +209,7 @@ def data_catalog():
 
 @app.get("/api/data/tushare/query")
 def data_query(dataset: str = Query(pattern=r"^[a-z][a-z0-9_]{0,49}$"), asOf: Date = Query(),
-               symbol: str | None = Query(None, pattern=r"^[0-9A-Za-z.]{1,32}$"),
+               symbol: str | None = Query(None, pattern=r"^[0-9A-Za-z.]{1,40}$"),
                start: Date | None = Query(None, alias="from"), limit: int = Query(50, ge=1, le=200)):
     return run_data_cli([dataset, symbol or "-", asOf.isoformat(), start.isoformat() if start else "-", str(limit)])
 
