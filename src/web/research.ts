@@ -6,9 +6,20 @@ import { type EventEnvelope, type ModelChunk, type ModelClient, VERSION } from "
 import type { ComparisonResult } from "../data/ashares/comparison.js";
 import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import { MARKET, type MarketStudy, marketObservation } from "../data/ashares/market.js";
-import { aShareProviders } from "../data/ashares/provider.js";
 import { type Providers, route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
+import { priceReview } from "../extensions/price-review.js";
+import {
+  checkWorkflow,
+  ResearchExtensions,
+  reviewHook,
+  type Workflow,
+  type WorkflowContext,
+  type WorkflowExecution,
+  type WorkflowHook,
+  workflowCatalog,
+} from "../extensions/registry.js";
+import { providerOf } from "../models/providers.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
@@ -21,6 +32,8 @@ import {
   comparisonSnapshot,
   type DatasetSnapshot,
   datasetSnapshot,
+  type ExtensionSnapshot,
+  extensionSnapshot,
   type MarketSnapshot,
   marketSnapshot,
   type PriceSeries,
@@ -36,6 +49,7 @@ export type ResearchInput = {
   mode: "offline" | "tushare";
   config?: ResearchConfigSnapshot | null;
   comparisonId?: string;
+  workflowId?: string;
   comparison?: ComparisonResult;
   marketId?: string;
   market?: MarketStudy;
@@ -142,12 +156,8 @@ export function closeObservation(dates: string[], closes: (number | null)[]): st
   return `${range}，区间涨跌幅为 ${change.toFixed(2)}%。`;
 }
 
-async function liveEngine(
-  providers: Providers,
-  input: ResearchInput,
-  evidence: EvidenceStore,
-): Promise<Engine> {
-  const { date, symbol, config } = input;
+async function liveSettings(input: ResearchInput) {
+  const { config } = input;
   const paths = resolvePaths();
   const options = config?.source === "tushare" ? config : undefined;
   const settings = await loadSettings(process.env, {
@@ -168,24 +178,20 @@ async function liveEngine(
       throw new Error("任务保存的模型或数据源与当前服务端路由不匹配。");
     }
   }
-  const { createEngine, resolveContextWindow } = await import("../engine/factory.js");
+  const { resolveContextWindow } = await import("../engine/factory.js");
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
+  return { model, settings, options, paths, context };
+}
+
+async function liveEngine({ providers, input, evidence, roles }: WorkflowContext): Promise<Engine> {
+  const { model, settings, options, paths, context } = await liveSettings(input);
+  const { createEngine } = await import("../engine/factory.js");
+  const { symbol, date } = input;
   const dataset = tushareDatasetTool(symbol, date);
   const performance = comparisonTool(input);
   const market = marketTool(input);
   const catalog = builtinCatalog();
-  catalog.agents.push({
-    name: "ashare_analyst",
-    label: "A 股研究员",
-    description: "查询 A 股财务、估值、股东、资金流和指数数据，并按公告日及交易日核对证据。",
-    tools: ["quote", "price_history", dataset.name, performance.name, market.name],
-    skills: [],
-    tier: "quick",
-    steps: 12,
-    source: "Tushare",
-    prompt:
-      "依据委派问题选择 Tushare 数据集，标明证券、期间、单位和数据缺口。财务报告期与公告日分别说明，每个数值结论引用对应证据编号。",
-  });
+  catalog.agents.push({ ...roles.resolve("ashare_analyst")(), source: "Tushare" });
   return createEngine({
     model,
     evidence,
@@ -205,41 +211,123 @@ async function liveEngine(
   });
 }
 
-/** One isolated session; the caller owns storage and forwards the engine's envelopes to subscribers. */
+type ResearchObserver = (
+  envelope: EventEnvelope,
+  snapshot?: PriceSeries,
+  table?: DatasetSnapshot,
+  comparison?: ComparisonSnapshot,
+  market?: MarketSnapshot,
+  extension?: ExtensionSnapshot,
+) => void;
+
+async function prepareReview(ctx: WorkflowContext, workflow: Workflow) {
+  if (ctx.input.mode === "offline") return priceReview(ctx, workflow);
+  const { model, settings, options, paths, context } = await liveSettings(ctx.input);
+  const limits = options?.limits ?? settings.limits;
+  const client = providerOf(model).client({
+    stallMs: limits.modelStallMs,
+    chatgptAuthPath: paths.chatgptAuth,
+    secrets: settings.keys,
+  });
+  return priceReview(ctx, workflow, {
+    client,
+    limits,
+    contextWindow: context.window,
+    ...(context.output
+      ? { maxOutputTokens: Math.min(context.output, limits.output.stepTokens) }
+      : { maxOutputTokens: limits.output.stepTokens }),
+  });
+}
+
+function generalHook(input: ResearchInput): WorkflowHook {
+  return {
+    before() {
+      if (
+        input.marketId &&
+        (input.symbol !== "A股市场" ||
+          !input.market ||
+          input.market.data.query.asOf !== input.date ||
+          input.market.data.query.mode !== input.mode)
+      )
+        throw new Error("市场研究快照缺失或与任务日期、来源不一致。");
+      if (
+        input.comparisonId &&
+        (!input.comparison ||
+          input.comparison.query.symbol !== input.symbol ||
+          input.comparison.query.mode !== input.mode ||
+          input.comparison.query.asOf !== input.date)
+      ) {
+        throw new Error("相对表现快照缺失或与任务的标的、日期、来源不一致。");
+      }
+    },
+    accept(sources) {
+      const tool = input.marketId ? "ashare_market" : input.comparisonId ? "ashare_comparison" : undefined;
+      if (tool && !sources.some((s) => s.tool === tool))
+        throw new Error(
+          input.marketId ? "模型报告未引用用户选定的市场快照。" : "模型报告未引用用户选定的相对表现快照。",
+        );
+    },
+  };
+}
+
+export function researchExtensions() {
+  const registry = new ResearchExtensions();
+  for (const descriptor of workflowCatalog.workflows) {
+    if (descriptor.id === "price-review")
+      registry.register({ descriptor, prepare: prepareReview, hooks: () => [reviewHook(descriptor)] });
+    else if (descriptor.id === "general")
+      registry.register({
+        descriptor,
+        hooks: (input) => [generalHook(input)],
+        prepare: async (ctx) => ({
+          engine:
+            ctx.input.mode === "offline"
+              ? offlineEngine(ctx.input, ctx.providers, ctx.evidence)
+              : await liveEngine(ctx),
+        }),
+      });
+    else throw new Error(`缺少工作流工厂：${descriptor.id}`);
+  }
+  return registry;
+}
+
+/** A task owns its registry selection, evidence, lifecycle and external sessions. */
 export async function runResearch(
   input: ResearchInput,
-  onEvent: (
-    envelope: EventEnvelope,
-    snapshot?: PriceSeries,
-    table?: DatasetSnapshot,
-    comparison?: ComparisonSnapshot,
-    market?: MarketSnapshot,
-  ) => void,
+  onEvent: ResearchObserver,
   signal?: AbortSignal,
+  extensions = researchExtensions(),
 ): Promise<Report> {
-  if (
-    input.marketId &&
-    (input.symbol !== "A股市场" ||
-      !input.market ||
-      input.market.data.query.asOf !== input.date ||
-      input.market.data.query.mode !== input.mode)
-  )
-    throw new Error("市场研究快照缺失或与任务日期、来源不一致。");
-  if (
-    input.comparisonId &&
-    (!input.comparison ||
-      input.comparison.query.symbol !== input.symbol ||
-      input.comparison.query.mode !== input.mode ||
-      input.comparison.query.asOf !== input.date)
-  ) {
-    throw new Error("相对表现快照缺失或与任务的标的、日期、来源不一致。");
+  signal?.throwIfAborted();
+  const workflow = extensions.workflows.resolve(input.workflowId ?? "general");
+  checkWorkflow(input, workflow.descriptor);
+  const hooks = workflow.hooks?.(input) ?? [];
+  let execution: WorkflowExecution | undefined;
+  try {
+    for (const hook of hooks) hook.before?.(input, workflow.descriptor);
+    const ctx = {
+      input,
+      evidence: new EvidenceStore(),
+      providers: extensions.providersFor(input.mode, input.date),
+      roles: extensions.roles,
+      ...(signal ? { signal } : {}),
+    };
+    execution = await workflow.prepare(ctx, workflow.descriptor);
+    return await collectReport(ctx, execution, hooks, onEvent);
+  } catch (error) {
+    for (const hook of hooks) hook.failed?.(error);
+    throw error;
+  } finally {
+    await execution?.close?.();
   }
-  const providers = aShareProviders(input.mode, input.date);
-  const evidence = new EvidenceStore();
-  const engine =
-    input.mode === "offline"
-      ? offlineEngine(input, providers, evidence)
-      : await liveEngine(providers, input, evidence);
+}
+
+async function collectReport(
+  { input, evidence, signal }: WorkflowContext,
+  { engine, retainedTools = [] }: WorkflowExecution,
+  hooks: WorkflowHook[],
+  onEvent: ResearchObserver,
+) {
   const question = [
     input.question,
     input.symbol === "A股市场"
@@ -258,32 +346,25 @@ export async function runResearch(
   ].join("\n\n");
   const turn = engine.ask(question, signal ? { signal } : {});
   let transcript = emptyTranscript;
-  const requiredTool = input.marketId
-    ? "ashare_market"
-    : input.comparisonId
-      ? "ashare_comparison"
-      : undefined;
-  let citedSnapshot = false;
   for await (const envelope of turn.events) {
-    transcript = reduceTranscript(transcript, envelope);
+    for (const hook of hooks) hook.observe?.(envelope);
     if (envelope.event.type === "turn.completed") {
-      citedSnapshot = envelope.event.sources?.some((source) => source.tool === requiredTool) ?? false;
+      const sources = envelope.event.sources ?? [];
+      for (const hook of hooks) hook.accept?.(sources);
     }
+    transcript = reduceTranscript(transcript, envelope);
     onEvent(
       envelope,
       priceSeries(envelope, evidence),
       datasetSnapshot(envelope, evidence),
       comparisonSnapshot(envelope, evidence),
       marketSnapshot(envelope, evidence),
+      extensionSnapshot(envelope, evidence, retainedTools),
     );
   }
   const outcome = await turn.outcome;
   if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");
   if (outcome.status === "cancelled") throw new Error("研究已取消。");
-  if (requiredTool && !citedSnapshot)
-    throw new Error(
-      input.marketId ? "模型报告未引用用户选定的市场快照。" : "模型报告未引用用户选定的相对表现快照。",
-    );
   const report = lastReport(transcript.done, {
     session: engine.session,
     model: engine.model,

@@ -2,6 +2,7 @@ import type { Limits } from "../contracts/limits.js";
 
 export type Depth = "quick" | "standard" | "deep";
 type RunConfiguration = {
+  workflow?: typeof import("../extensions/catalog.json")["workflows"][number];
   engineVersion: string;
   modelProfile: string;
   timezone: string;

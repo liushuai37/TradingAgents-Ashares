@@ -157,8 +157,22 @@ export class ToolRegistry {
       context.signal.addEventListener("abort", stop, { once: true });
     });
     try {
+      // A compute tool can inspect the provenance of a named record before accepting its data.
+      // Retain those dependencies just as for references resolved in the arguments.
+      const scope = context.evidence;
+      const tracked =
+        tool.kind === "compute" && scope
+          ? {
+              ...scope,
+              get(id: string) {
+                const record = scope.get(id);
+                if (record && !inputs.includes(id)) inputs.push(id);
+                return record;
+              },
+            }
+          : scope;
       const answer = await Promise.race([
-        tool.run(parsed.data, { ...context, call: call.callId }),
+        tool.run(parsed.data, { ...context, ...(tracked ? { evidence: tracked } : {}), call: call.callId }),
         cancelled,
       ]);
       if (answer === "cancelled") return fail(message("call.cancelled"), "cancelled");
