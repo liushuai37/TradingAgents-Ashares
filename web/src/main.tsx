@@ -21,8 +21,8 @@ import {
   request,
   statusText,
   type Task,
-  type TaskView,
   taskHref,
+  taskView,
   workspacePage,
 } from "./task-data";
 import "./style.css";
@@ -152,7 +152,7 @@ function App() {
   const view = params.get("view");
   const id = params.get("task") || items[0]?.id || "";
   const page = workspacePage(view, !id && loaded && !listError);
-  const tab: TaskView = view === "flow" || view === "report" ? view : "overview";
+  const tab = taskView(view);
   const currentTitle = pageTitles[page];
   const activeIds = items
     .filter((t) => t.status === "running" && (page !== "task" || t.id !== id))
@@ -186,7 +186,7 @@ function App() {
   }
   function created(task: Task) {
     setItems((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
-    window.location.hash = taskHref(task.id);
+    window.location.hash = taskHref(task.id, "studio");
     refreshList();
   }
   return (

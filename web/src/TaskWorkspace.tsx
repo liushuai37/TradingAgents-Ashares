@@ -31,6 +31,9 @@ import {
 } from "./task-data";
 import { useResearch } from "./useResearch";
 
+const ResearchStudio = lazy(() =>
+  import("./ResearchStudio").then(({ ResearchStudio }) => ({ default: ResearchStudio })),
+);
 const SnapshotTable = lazy(() =>
   import("./DatasetResults").then(({ DatasetTable }) => ({ default: DatasetTable })),
 );
@@ -202,6 +205,7 @@ export function TaskWorkspace({
   const firstParagraph = report?.parts.find((part) => part.kind === "paragraph");
   const tabs = [
     ["overview", "研究概览", FundOutlined],
+    ["studio", "像素研究室", RobotOutlined],
     ["flow", "执行轨迹", BranchesOutlined],
     ["report", "研究报告", FileTextOutlined],
   ] as const;
@@ -267,7 +271,7 @@ export function TaskWorkspace({
           {error || connection}
         </p>
       )}
-      {task.error && (
+      {task.error && view !== "studio" && (
         <p role="alert" className="error-note">
           {task.error}
         </p>
@@ -371,7 +375,20 @@ export function TaskWorkspace({
           </div>
         </>
       )}
-      {view !== "report" && <ResearchFlow events={events} status={task.status} onEvidence={setDetail} />}
+      {view === "studio" && (
+        <Suspense
+          fallback={
+            <p role="status" className="loading-note">
+              正在打开像素研究室…
+            </p>
+          }
+        >
+          <ResearchStudio task={task} events={events} reportReady={Boolean(report)} onEvidence={setDetail} />
+        </Suspense>
+      )}
+      {(view === "overview" || view === "flow") && (
+        <ResearchFlow events={events} status={task.status} onEvidence={setDetail} />
+      )}
       {view === "report" &&
         (report ? (
           <ReportView report={report} sources={facts.sources} onEvidence={setDetail} />

@@ -161,10 +161,14 @@ test("speech excerpts prefer complete source sentences and clauses and never spl
     meetingExcerpt("第一条已核实。接下来还要检查这一时期的成交量、价格变化、行业轮动等信息，作为研究依据。"),
     "第一条已核实。",
   );
-  for (const value of ["2026-11-20", "1,234.56 元"]) {
-    const excerpt = meetingExcerpt(`${"测".repeat(27)}${value}以及其他观察数据需要进一步核实`);
-    assert.ok(excerpt.includes(value) || !/\d/.test(excerpt), excerpt);
+  for (const value of ["2026-11-20", "1,234.56 元", "￥1,234.56"]) {
+    const prefix = "测".repeat(27);
+    assert.equal(meetingExcerpt(`${prefix}${value}以及其他观察数据需要进一步核实`), `${prefix}…`);
   }
+  const edge = `${"测".repeat(21)}2026-11-20`;
+  assert.equal(meetingExcerpt(`${edge}及其他信息`), `${edge}…`);
+  const longAmount = `￥${"1".repeat(34)}.00 元`;
+  assert.equal(meetingExcerpt(`${longAmount}的名义金额`), `${longAmount}…`);
   assert.equal(meetingExcerpt(""), "");
 });
 

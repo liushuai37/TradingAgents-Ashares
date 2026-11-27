@@ -9,7 +9,10 @@ export type Task = {
   error?: string | null;
   createdAt?: string | null;
 };
-export type TaskView = "overview" | "flow" | "report";
+export type TaskView = "overview" | "studio" | "flow" | "report";
+export function taskView(view: string | null): TaskView {
+  return view === "studio" || view === "flow" || view === "report" ? view : "overview";
+}
 export const statusText = { running: "研究中", succeeded: "已完成", failed: "失败" } as const;
 export const api = "/api/research/tasks";
 export const sample: ResearchInput = {

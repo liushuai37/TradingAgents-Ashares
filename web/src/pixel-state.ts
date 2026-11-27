@@ -68,37 +68,36 @@ const excerptLength = 32;
 
 function boundedExcerpt(line: string, head: string) {
   // Keep the original decimal, grouped amount or ISO date intact when the budget lands inside it.
-  for (const match of line.matchAll(/\d+(?:[.,:/-]\d+)*(?:\s*(?:[万亿]?元|股|手|点|[%％]))?/gu)) {
+  for (const match of line.matchAll(
+    /(?:人民币|[¥￥$])?\d+(?:[.,:/-]\d+)*(?:\s*(?:[万亿]?元|股|手|点|[%％]))?/gu,
+  )) {
     if (match.index >= head.length) break;
     const end = match.index + match[0].length;
     if (end > head.length) {
       const beforeNumber = line.slice(0, match.index).trimEnd();
-      return `${beforeNumber || line.slice(0, end)}…`;
+      return `${beforeNumber || match[0]}…`;
     }
   }
   return `${head.trimEnd()}…`;
 }
 
-function shortenLine(line: string, head: string, beforeEllipsis: number) {
+function shortenLine(line: string, segments: string[]) {
+  const head = segments.join("");
   const sentence = head.match(/^.*(?:[。！？；!?;]|\.(?=\s))[”’」』）)]*/u);
   if (sentence) return sentence[0];
   const clause = head.match(/^(.*)(?:[，、]|,(?=\s))/u);
   if (clause) return clause[1].trimEnd();
-  return boundedExcerpt(line, head.slice(0, beforeEllipsis));
+  return boundedExcerpt(line, segments.slice(0, -1).join(""));
 }
 
 /** An unchanged sentence or clause from the first paragraph, suitable for a speech bubble or reading preview. */
 export function meetingExcerpt(text: string): string {
   const lines = text.trim().split(/\r?\n/);
   const first = (lines.find((line) => line.trim() && !/^\s*(?:#{1,6}\s|\|)/.test(line)) ?? lines[0]).trim();
-  let head = "";
-  let count = 0;
-  let lastIndex = 0;
-  for (const { segment, index } of graphemes.segment(first)) {
-    if (count === excerptLength) return shortenLine(first, head, lastIndex);
-    head += segment;
-    lastIndex = index;
-    count++;
+  const segments: string[] = [];
+  for (const { segment } of graphemes.segment(first)) {
+    if (segments.length === excerptLength) return shortenLine(first, segments);
+    segments.push(segment);
   }
   return first;
 }
