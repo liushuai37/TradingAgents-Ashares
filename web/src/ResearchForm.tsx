@@ -5,9 +5,11 @@ import {
   FundOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { lastSymbol, rememberSymbol } from "./instrument-selection";
+import { ResearchParameters, useConsoleSettings } from "./ResearchSettings";
+import { submissionIntent } from "./research-config";
 import { api, modeText, type ResearchInput, request, sample, type Task } from "./task-data";
 
 export function ResearchForm({
@@ -18,24 +20,42 @@ export function ResearchForm({
   onCreate: (task: Task) => void;
 }) {
   const [input, setInput] = useState(initial ?? sample);
+  const { settings, error: settingsError, retry } = useConsoleSettings();
+  const choseMode = useRef(false);
+  const editedSymbol = useRef(false);
+  const lastIntent = useRef<ReturnType<typeof submissionIntent>>(undefined);
+  useEffect(() => {
+    if (!settings || initial || choseMode.current) return;
+    choseMode.current = true;
+    if (settings.defaults.defaultMode === "tushare") {
+      setInput((current) => ({
+        ...current,
+        mode: "tushare",
+        symbol: editedSymbol.current ? current.symbol : (lastSymbol("stock") ?? current.symbol),
+      }));
+    }
+  }, [initial, settings]);
   const offlineSymbol = useRef(initial?.mode === "offline" ? initial.symbol : sample.symbol);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const profile = input.modelProfile || settings?.defaults.defaultModel || settings?.serverModel;
+  const missingModel = settings && !settings.profiles.includes(profile ?? "");
+  const unavailable = input.mode === "tushare" && (!settings?.tushareConfigured || missingModel);
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (pending) return;
+    choseMode.current = true;
     setPending(true);
     setError("");
     try {
+      const intent = submissionIntent(input, lastIntent.current);
+      lastIntent.current = intent;
       const task = await request<Task>(api, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...input,
-          symbol: input.symbol.trim().toUpperCase(),
-          question: input.question.trim(),
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
+        body: intent.body,
       });
+      lastIntent.current = undefined;
       onCreate(task);
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建任务失败");
@@ -83,7 +103,11 @@ export function ResearchForm({
                   pattern={String.raw`[0-9]{6}\.(SH|SZ|BJ)`}
                   title="六位证券代码及交易所后缀，例如 600519.SH"
                   value={input.symbol}
-                  onChange={(e) => setInput({ ...input, symbol: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    editedSymbol.current = true;
+                    offlineSymbol.current = e.target.value.toUpperCase();
+                    setInput({ ...input, symbol: offlineSymbol.current });
+                  }}
                 />
               </label>
             )}
@@ -107,7 +131,11 @@ export function ResearchForm({
                     name="mode"
                     value={mode}
                     checked={input.mode === mode}
+                    onClick={() => {
+                      choseMode.current = true;
+                    }}
                     onChange={() => {
+                      choseMode.current = true;
                       if (input.mode === "offline") offlineSymbol.current = input.symbol;
                       else rememberSymbol("stock", input.symbol);
                       setInput({
@@ -128,12 +156,37 @@ export function ResearchForm({
               ? "合成样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。离线模型按固定方法汇总日线。"
               : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
           </p>
+          {input.mode === "tushare" &&
+            (settings ? (
+              <ResearchParameters settings={settings} input={input} change={setInput} />
+            ) : settingsError ? (
+              <p role="alert" className="error-note">
+                {settingsError}{" "}
+                <button type="button" onClick={retry}>
+                  重新读取研究参数
+                </button>
+              </p>
+            ) : (
+              <p role="status">正在读取研究参数…</p>
+            ))}
+          {unavailable && settings && (
+            <p className="error-note" role="status">
+              {settings.tushareConfigured
+                ? "请选择服务端已配置的研究模型。"
+                : "服务端尚未配置 Tushare 凭据。"}{" "}
+              <a href="#view=settings">查看研究设置</a>
+            </p>
+          )}
           {error && (
             <p role="alert" className="error-note">
               {error}
             </p>
           )}
-          <button type="submit" className="primary" disabled={pending || !input.question.trim()}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={pending || unavailable || !input.question.trim()}
+          >
             {pending ? "正在发起…" : "发起研究"}
             <ArrowRightOutlined />
           </button>

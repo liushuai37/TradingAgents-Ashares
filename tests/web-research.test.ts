@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { loadSettings } from "../src/config/index.js";
 import { type EventEnvelope, parseEnvelope } from "../src/contracts/index.js";
+import { DEFAULT_LIMITS } from "../src/contracts/limits.js";
+import type { ResearchConfigSnapshot } from "../src/web/config-contract.js";
 import type { PriceSeries } from "../src/web/evidence.js";
 import { closeObservation, runResearch } from "../src/web/research.js";
+import { runtimeSettings } from "../src/web/runtime-settings.js";
 
 test("close observation uses available endpoints and explains why a return may be unknown", () => {
   const dates = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
@@ -32,13 +36,14 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
   const originalFetch = globalThis.fetch;
   const urls: string[] = [];
   let modelCalls = 0;
+  let expectedModel = model;
   try {
     Object.assign(process.env, env);
     globalThis.fetch = async (url, init) => {
       const target = String(url);
       urls.push(target);
       if (target === `${modelURL}/models`)
-        return Response.json({ data: [{ id: model, max_model_len: 64000 }] });
+        return Response.json({ data: [{ id: expectedModel, max_model_len: 64000 }] });
       const body = JSON.parse(String(init?.body));
       if (target === dataURL) {
         assert.equal(body.api_name, "daily");
@@ -51,6 +56,8 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
         });
       }
       assert.equal(target, `${modelURL}/chat/completions`);
+      assert.equal(body.model, expectedModel);
+      if (expectedModel !== model) assert.equal(body.max_tokens ?? body.max_completion_tokens, 1200);
       const askTool = ++modelCalls === 1;
       if (askTool) {
         const offered = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
@@ -103,6 +110,29 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
     assert.equal(report.model, model);
     assert.match(report.sources[0] ?? "", /Tushare, as of 2020-11-20/);
     assert.equal(report.at, events.at(-1)?.ts);
+    expectedModel = "research-alternate";
+    modelCalls = 0;
+    const config: ResearchConfigSnapshot = {
+      source: "tushare",
+      depth: "quick",
+      modelProfile: `openai-compatible/${expectedModel}`,
+      timezone: "Asia/Shanghai",
+      engineVersion: "1.0.0",
+      limits: {
+        ...DEFAULT_LIMITS,
+        question: { steps: 6 },
+        output: { stepTokens: 1200, finalTokens: 1200 },
+      },
+    };
+    const input = { mode: "tushare", symbol, date, question: "Show the closes.", config } as const;
+    const alternate = await runResearch(input, () => {});
+    assert.equal(alternate.model, expectedModel);
+    const before = urls.length;
+    await assert.rejects(
+      () => runResearch({ ...input, config: { ...config, modelBinding: "retired-route" } }, () => {}),
+      /路由不匹配/,
+    );
+    assert.equal(urls.length, before);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of originalValues) {
@@ -110,4 +140,27 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
       else process.env[key] = value;
     }
   }
+});
+
+test("runtime catalog exposes only approved model names and keeps destinations and credentials private", async () => {
+  const env = {
+    TRADINGAGENTS_HOME: resolve("tests/nonexistent-model-home"),
+    TRADINGAGENTS_BASE_URL: "https://model.invalid/api",
+    TRADINGAGENTS_MODEL: "current",
+    TRADINGAGENTS_MODEL_API_KEY: "fixture-model-token",
+    TUSHARE_BASE_URL: "https://data.invalid/api",
+    TUSHARE_TOKEN: "fixture-data-token",
+    RESEARCH_MODEL_PROFILES: [
+      "openai-compatible/alternate",
+      "openai/absent-provider",
+      "openai-compatible/fixture-data-token",
+      "openai-compatible/https://different.invalid",
+      "openai-compatible/fixture-model-token",
+    ].join(","),
+  };
+  const runtime = runtimeSettings(await loadSettings(env), env);
+  assert.deepEqual(runtime.profiles, ["openai-compatible/current", "openai-compatible/alternate"]);
+  assert.equal(runtime.defaultProfile, runtime.profiles[0]);
+  assert.match(runtime.sourceBinding, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(runtime), /https:\/\/|fixture-model-token|fixture-data-token/);
 });

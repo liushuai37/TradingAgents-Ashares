@@ -10,14 +10,17 @@ import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
 import { tushareDatasetTool } from "../tools/tushare-dataset.js";
+import type { ResearchConfigSnapshot } from "./config-contract.js";
 import { type DatasetSnapshot, datasetSnapshot, type PriceSeries, priceSeries } from "./evidence.js";
 import { relativeCloses } from "./relative-closes.js";
+import { routeBindings } from "./runtime-settings.js";
 
 export type ResearchInput = {
   symbol: string;
   date: string;
   question: string;
   mode: "offline" | "tushare";
+  config?: ResearchConfigSnapshot | null;
 };
 
 /** The offline model asks the normal price_history tool, then summarizes the evidence it recorded. */
@@ -91,13 +94,29 @@ export function closeObservation(dates: string[], closes: (number | null)[]): st
 
 async function liveEngine(
   providers: Providers,
-  { date, symbol }: ResearchInput,
+  { date, symbol, config }: ResearchInput,
   evidence: EvidenceStore,
 ): Promise<Engine> {
   const paths = resolvePaths();
-  const settings = await loadSettings(process.env, { paths });
+  const options = config?.source === "tushare" ? config : undefined;
+  const settings = await loadSettings(process.env, {
+    paths,
+    ...(options
+      ? { flags: { model: options.modelProfile, reasoning: options.reasoning ?? "provider-default" } }
+      : {}),
+  });
   const { model } = settings;
   if (!model) throw new Error("请先按 TradingAgents 的模型配置说明设置研究模型，再运行 Tushare 研究。");
+  if (options) {
+    const routing = routeBindings(model, process.env);
+    if (
+      `${model.provider}/${model.model}` !== options.modelProfile ||
+      (options.modelBinding && routing.modelBinding !== options.modelBinding) ||
+      (options.sourceBinding && routing.sourceBinding !== options.sourceBinding)
+    ) {
+      throw new Error("任务保存的模型或数据源与当前服务端路由不匹配。");
+    }
+  }
   const { createEngine, resolveContextWindow } = await import("../engine/factory.js");
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
   const dataset = tushareDatasetTool(symbol, date);
@@ -122,7 +141,7 @@ async function liveEngine(
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
-    limits: settings.limits,
+    limits: options?.limits ?? settings.limits,
     secrets: settings.keys,
     chatgptAuthPath: paths.chatgptAuth,
     contextWindow: context.window,
