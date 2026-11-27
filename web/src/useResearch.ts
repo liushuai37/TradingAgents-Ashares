@@ -3,7 +3,7 @@ import type { Report } from "../../src/cli/report/report";
 import type { EventEnvelope } from "../../src/contracts/events";
 import type { DatasetSnapshot } from "../../src/web/evidence";
 import type { EvidenceSeries } from "./EvidencePanel";
-import { api, request, type Task } from "./task-data";
+import { activeTask, advanceTask, api, request, type Task, type TaskStatus } from "./task-data";
 
 export function useResearch(id: string, refreshList: () => void) {
   const path = `${api}/${encodeURIComponent(id)}`;
@@ -32,6 +32,11 @@ export function useResearch(id: string, refreshList: () => void) {
         stream = new EventSource(`${path}/events`);
         stream.onopen = () => setConnection("");
         stream.onerror = () => setConnection("正在重新连接事件流…");
+        stream.addEventListener("status", (e: MessageEvent<string>) => {
+          if (controller.signal.aborted) return;
+          const state: { status: TaskStatus } = JSON.parse(e.data);
+          setTask((current) => advanceTask(current ?? snapshot, state));
+        });
         stream.addEventListener("progress", (e: MessageEvent<string>) => {
           const envelope: EventEnvelope = JSON.parse(e.data);
           if (envelope.v !== 1 || envelope.seq <= latest) return;
@@ -45,10 +50,11 @@ export function useResearch(id: string, refreshList: () => void) {
         stream.addEventListener("terminal", (e: MessageEvent<string>) => {
           stream?.close();
           const end = JSON.parse(e.data);
-          setTask({ ...snapshot, status: end.status, error: end.error });
+          if (controller.signal.aborted) return;
+          setTask((current) => advanceTask(current ?? snapshot, { status: end.status, error: end.error }));
           setConnection("");
           setSnapVersion((seq) => seq + 1);
-          if (snapshot.status === "running") refreshList();
+          if (activeTask(snapshot.status)) refreshList();
         });
       })
       .catch((err) => {
@@ -96,6 +102,10 @@ export function useResearch(id: string, refreshList: () => void) {
   }, [path, task?.status, attempt]);
   return {
     task,
+    updateTask: (updated: Task) => {
+      setTask((current) => (current ? advanceTask(current, updated) : updated));
+      refreshList();
+    },
     events,
     series,
     tables,

@@ -20,12 +20,15 @@ import type { DatasetSnapshot } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
+import { TaskConfigSummary } from "./ResearchSettings";
+import { TaskActions } from "./TaskActions";
 import {
   datasetHref,
   modeText,
   overviewFacts,
   type ResearchInput,
   statusText,
+  type Task,
   type TaskView,
   taskHref,
 } from "./task-data";
@@ -159,14 +162,27 @@ export function TaskWorkspace({
   view,
   refreshList,
   onRepeat,
+  onCreate,
 }: {
   id: string;
   view: TaskView;
   refreshList: () => void;
   onRepeat: (input: ResearchInput) => void;
+  onCreate: (task: Task) => void;
 }) {
-  const { task, events, series, tables, report, connection, error, reportError, seriesError, retry } =
-    useResearch(id, refreshList);
+  const {
+    task,
+    updateTask,
+    events,
+    series,
+    tables,
+    report,
+    connection,
+    error,
+    reportError,
+    seriesError,
+    retry,
+  } = useResearch(id, refreshList);
   const [detail, setDetail] = useState("");
   const [selected, setSelected] = useState<string>();
   const chartRegion = useRef<HTMLDivElement>(null);
@@ -202,6 +218,7 @@ export function TaskWorkspace({
       </p>
     );
   const info = task.input;
+  const endedWithoutReport = task.status === "failed" || task.status === "cancelled";
   const firstParagraph = report?.parts.find((part) => part.kind === "paragraph");
   const tabs = [
     ["overview", "研究概览", FundOutlined],
@@ -248,6 +265,7 @@ export function TaskWorkspace({
             <ReloadOutlined />
             复用研究条件
           </button>
+          <TaskActions task={task} onCreate={onCreate} onUpdate={updateTask} />
           {info.mode === "tushare" && (
             <a
               className="repeat-button"
@@ -257,6 +275,7 @@ export function TaskWorkspace({
             </a>
           )}
         </div>
+        <TaskConfigSummary config={task.config} />
       </section>
       <nav className="view-nav" aria-label="本次研究视图">
         {tabs.map(([key, label, Icon]) => (
@@ -347,7 +366,7 @@ export function TaskWorkspace({
               ) : (
                 <p className="muted">
                   {reportError ||
-                    (task.status === "failed" ? "本次任务未生成报告。" : "报告完成后将在这里显示摘要。")}
+                    (endedWithoutReport ? "本次任务未生成报告。" : "报告完成后将在这里显示摘要。")}
                 </p>
               )}
               <div className="source-list">
@@ -398,15 +417,11 @@ export function TaskWorkspace({
               <FileTextOutlined />
             </span>
             <h2>
-              {task.status === "failed"
-                ? "本次研究未生成报告"
-                : reportError
-                  ? "报告读取失败"
-                  : "等待研究报告"}
+              {endedWithoutReport ? "本次研究未生成报告" : reportError ? "报告读取失败" : "等待研究报告"}
             </h2>
             <p>
               {reportError ||
-                (task.status === "failed" ? "可在执行轨迹中查看中断位置。" : "报告生成后会在这里自动显示。")}
+                (endedWithoutReport ? "可在执行轨迹中查看已记录的进度。" : "报告生成后会在这里自动显示。")}
             </p>
             {reportError ? (
               <button type="button" onClick={retry}>

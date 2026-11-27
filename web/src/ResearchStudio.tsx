@@ -13,7 +13,7 @@ import type { EventEnvelope } from "../../src/contracts/events";
 import { PixelOffice } from "./PixelOffice";
 import { meetingExcerpt, type PixelEntry, pixelMeeting } from "./pixel-state";
 import { follow, movePlayback, type Playback, type PlaybackAction, playbackIndex } from "./studio-playback";
-import { type Task, taskHref } from "./task-data";
+import { activeTask, statusText, type Task, taskHref } from "./task-data";
 import "./research-studio.css";
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -231,15 +231,17 @@ export function ResearchStudio({
     );
     return () => window.clearTimeout(timer);
   }, [cursor]);
-  const running = task.status === "running";
+  const running = activeTask(task.status);
   const label =
     cursor.mode !== "follow"
       ? "记录回放"
-      : running
+      : task.status === "running"
         ? "实时跟随"
         : task.status === "succeeded"
           ? "研究已完成"
-          : "研究已中断";
+          : task.status === "failed"
+            ? "研究已中断"
+            : statusText[task.status];
   return (
     <section className="studio-panel" aria-labelledby="studio-heading">
       <header className="studio-header">

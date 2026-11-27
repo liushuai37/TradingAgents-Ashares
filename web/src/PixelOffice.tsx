@@ -68,7 +68,8 @@ function Participant({
 
 export function PixelOffice({ frame, question }: { frame: PixelFrame; question: string }) {
   const atTable = visibleSeats(frame.seats, frame.speakerRun);
-  const noParticipants = frame.status === "running" ? "等待研究员入席" : "未记录参会者";
+  const noParticipants =
+    frame.status === "queued" || frame.status === "running" ? "等待研究员入席" : "未记录参会者";
   return (
     <figure className="pixel-office" aria-label="研究员围桌议事">
       <div className="pixel-room">

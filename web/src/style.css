@@ -742,6 +742,57 @@ main:focus:not(:focus-visible) {
 .history-list {
   padding: 4px 18px;
 }
+.history-filter {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 18px;
+}
+.history-filter-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.history-filter label {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.history-filter :is(input, select) {
+  min-height: 38px;
+  border: 1px solid #bccabe;
+  border-radius: 6px;
+  padding: 6px 9px;
+  background: #fff;
+  color: var(--ink);
+  max-width: 100%;
+}
+.history-pages {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.state-queued,
+.state-cancelling {
+  background: #fbefd9;
+  color: #785323;
+}
+.state-cancelled {
+  background: #e7ebe8;
+  color: #455449;
+}
+.dot-queued,
+.dot-cancelling {
+  background: #d8b272;
+}
+.dot-cancelled {
+  background: #aabbb2;
+}
 .history-list > a {
   display: flex;
   gap: 16px;

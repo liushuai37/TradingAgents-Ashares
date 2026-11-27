@@ -14,6 +14,7 @@ import {
 import { useMemo } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
 import { type FlowNode, researchFlow, type TaskStatus } from "./flow-model";
+import { activeTask } from "./task-data";
 import "./flow.css";
 
 const states = {
@@ -99,8 +100,8 @@ function Branch({ nodes, citations, status, onEvidence }: BranchProps) {
         const evidence = result?.evidence;
         const number = evidence ? citations.get(evidence) : undefined;
         const state =
-          node.status === "running" && status !== "running"
-            ? status === "failed"
+          node.status === "running" && !activeTask(status)
+            ? status !== "succeeded"
               ? "interrupted"
               : "unconfirmed"
             : node.status;
@@ -208,7 +209,7 @@ export function ResearchFlow({
         </>
       ) : (
         <p className="rf-empty">
-          {status === "running" ? "等待研究事件…" : "本次任务没有可展示的 Agent 执行记录。"}
+          {activeTask(status) ? "等待研究事件…" : "本次任务没有可展示的 Agent 执行记录。"}
         </p>
       )}
       {flow.answer && (

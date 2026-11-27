@@ -1,6 +1,7 @@
 import type { Event, EventEnvelope } from "../../src/contracts/events";
 import { type NodeStatus, researchFlow, type TaskStatus } from "./flow-model";
 import type { ProgressRow } from "./progress";
+import { activeTask } from "./task-data";
 
 export type PixelSeat = {
   run: string;
@@ -103,14 +104,14 @@ export function meetingExcerpt(text: string): string {
 }
 
 function visibleStatus(node: NodeStatus, task: TaskStatus): PixelSeat["status"] {
-  if (node !== "running" || task === "running") return node;
-  return task === "failed" ? "interrupted" : "unconfirmed";
+  if (node !== "running" || activeTask(task)) return node;
+  return task === "succeeded" ? "unconfirmed" : "interrupted";
 }
 
 function visibleTaskStatus(flow: Flow, taskStatus: TaskStatus): TaskStatus {
   if (taskStatus !== "running") return taskStatus;
-  if (flow.ordered.some(({ event }) => event.type === "turn.failed" || event.type === "turn.cancelled"))
-    return "failed";
+  if (flow.ordered.some(({ event }) => event.type === "turn.cancelled")) return "cancelled";
+  if (flow.ordered.some(({ event }) => event.type === "turn.failed")) return "failed";
   return flow.answer ? "succeeded" : "running";
 }
 
@@ -170,6 +171,9 @@ export function pixelMeeting(events: readonly EventEnvelope[], taskStatus: TaskS
     status: visibleStatus(agent.status, status),
   }));
   const entries = meetingEntries(flow);
-  const speech = status === "failed" ? {} : currentSpeech(entries.at(-1), seats, flow.answer?.answer);
+  const speech =
+    status === "failed" || status === "cancelled"
+      ? {}
+      : currentSpeech(entries.at(-1), seats, flow.answer?.answer);
   return { status, seats, entries, ...speech };
 }

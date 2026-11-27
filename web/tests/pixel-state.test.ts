@@ -91,7 +91,7 @@ test("private deltas never enter the scene, and failure or cancellation freezes 
   assert.equal(frame.entries.at(-1)?.text, "中断");
   assert.equal(frame.entries.at(-1)?.kind, "error");
   assert.equal(JSON.stringify(frame).includes("PRIVATE"), false);
-  assert.equal(pixelMeeting([begin, row(2, { type: "turn.cancelled" })], "running").status, "failed");
+  assert.equal(pixelMeeting([begin, row(2, { type: "turn.cancelled" })], "running").status, "cancelled");
   assert.equal(pixelMeeting([begin], "failed").seats[0]?.status, "interrupted");
   const disconnected = pixelMeeting([begin, second, question], "failed");
   assert.equal(disconnected.speakerRun, undefined);

@@ -67,22 +67,29 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 本项目兼容网关在 2026-11-26 的联调中，28 项里有 27 项在至少一组查询条件下返回了记录。`000001.SZ` 在 2026-09-30 的日线收盘为 11.57 元，成交量为 104,535,745 股，估值表的 `pe` 为 5.2665、`pb` 为 0.4795。上市公司公告 `anns_d` 多个样例均收到成功空表，账号能否取得公告正文或标题未获证实。Tushare 将该数据集列为单独授权。[上市公司公告权限说明](https://tushare.pro/document/2?doc_id=176)
 
-## 任务与存储
+## 任务、配置与研究记录
 
-本地运行使用单个 Uvicorn worker，每次研究启动独立的 Bun 子进程，最多同时运行两项。默认数据库为 `.research/console.sqlite3`。也可安装 `psycopg[binary]` 并将 `RESEARCH_DATABASE_URL` 设置为 SQLAlchemy 的 `postgresql+psycopg` 连接串。每个数据库供一个控制台服务使用。
+「研究设置」可以保存默认行情来源、在线模型、研究深度和主 Agent 步数上限。发起 Tushare 研究时可以单独选择模型和深度。模型列表由服务端配置提供，实际步数同时受深度、工作台设置和服务端预算约束。离线样本固定使用两步的确定性模型。每个新任务的「提交时的研究配置」可以查看这次实际采用的参数。[打开研究设置](http://127.0.0.1:8000/#view=settings)
 
-页面 URL 中的任务 ID 可用于重新打开任务。数据库保存输入、实际进度、终态及报告。服务重启后可读取已完成的报告，运行中断的任务会标为失败。REST 和 SSE 均使用同源路径。
+提交后任务先写入数据库。同一数据库最多同时执行两项，其他任务按入队顺序等待。在任务页点「取消排队」可立即取消，点「停止研究」会在执行进程停止后显示「已取消」。失败或取消的任务可点「重试研究」。每次重试生成独立记录，可往返查看前后两次尝试。重试沿用原任务的配置快照。旧版本任务没有快照，首次重试会按当时的工作台设置生成快照。如需修改问题或换参数，可用「复用研究条件」另开一项。
+
+「研究记录」支持按股票代码、任务状态或两者组合查询。代码可填 `600519` 或 `600519.SH`。筛选和页码会保存在页面地址中，复制链接或刷新可回到同一组结果。[打开研究记录](http://127.0.0.1:8000/#view=history)
+
+默认数据库为 `.research/console.sqlite3`，本地启动会同时运行任务执行器。API 与执行器也可拆分部署，共用 SQLite 文件或 PostgreSQL 数据库。仅重启 API 时，排队任务仍在库中，独立执行器可以继续工作。执行器失联且租约到期的任务标为失败，由用户决定是否重试，以避免重复消耗在线模型用量。[独立执行器与 Docker Compose 部署](console-deployment.md)
 
 | 请求                                    | 返回                                                                                                                             |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/research/tasks`              | 接收 `mode, symbol, date, question`，返回 HTTP 202 和包含 `id` 的任务                                                            |
-| `GET /api/research/tasks`               | 按创建时间倒序返回任务列表，支持 `limit` 与 `offset`                                                                             |
+| `POST /api/research/tasks` | 接收 `mode, symbol, date, question`，在线任务可传 `modelProfile, depth`。返回 HTTP 202 和任务 ID。携带相同 `Idempotency-Key` 重发同一提交可取回原任务，复用该键提交不同请求返回 409 |
+| `POST /api/research/tasks/{id}/cancel` | 取消排队任务，或请求停止运行中任务。返回实际状态 |
+| `POST /api/research/tasks/{id}/retry` | 从失败或已取消的任务创建关联重试。支持 `Idempotency-Key` |
+| `GET /api/research/tasks` | 按创建时间倒序返回任务。支持 `symbol`、`status`、`limit` 与 `offset`，数据库先筛选再分页 |
+| `GET /api/settings`、`PATCH /api/settings` | 查询服务端支持的模型与默认值，更新新任务的默认参数 |
 | `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照，有投研表格时另附 `tables`，按证据编号对应报告引用 |
 | `GET /api/data/tushare/datasets` | 可查询的数据集、适用标的、字段与口径 |
 | `GET /api/data/tushare/instruments` | 通过 `kind=stock/index/industry` 选择目录，`q` 搜索，`offset` 和 `limit` 分页。返回条目、匹配数、目录总数、同步时间和缓存状态 |
 | `GET /api/data/tushare/query` | 输入 `dataset`、`asOf`，按需提供 `symbol`、`from`、`limit`，读取一次表格 |
-| `GET /api/research/tasks/{id}`          | 任务输入、运行状态和错误信息                                                                                                     |
-| `GET /api/research/tasks/{id}/events`   | `progress` 携带引擎事件，SSE ID 为原生 `seq`。重连支持 `Last-Event-ID`，读完后以 `terminal` 通知任务终态。模型内部推理增量不存储 |
+| `GET /api/research/tasks/{id}` | 任务输入、状态、错误信息、配置快照、前次尝试与直接重试的 ID |
+| `GET /api/research/tasks/{id}/events` | `status` 通知排队、执行和停止状态。`progress` 携带引擎事件，SSE ID 为原生 `seq`。重连支持 `Last-Event-ID`，读完后以 `terminal` 通知终态。模型内部推理增量不存储 |
 | `GET /api/research/tasks/{id}/report`   | 原生 `Report` 结构，未就绪或失败返回 HTTP 409                                                                                    |
 
 ## 回归验证
@@ -90,7 +97,7 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 在项目虚拟环境中执行以下命令。Python 用例启动真正的本地 HTTP 服务和研究子进程，覆盖成功、失败、游标续读与服务重启。Bun 用例覆盖数据适配和模型工具循环。
 
 ```powershell
-.\.venv\Scripts\python -m unittest discover -s tests -p test_console.py -v
+.\.venv\Scripts\python -m unittest discover -s tests -p "test*.py" -v
 .\node_modules\.bin\bun test tests/ashares-data.test.ts tests/web-research.test.ts
 .\node_modules\.bin\bun test web/tests
 ```

@@ -2,24 +2,25 @@ import {
   AppstoreOutlined,
   BranchesOutlined,
   DatabaseOutlined,
-  FolderOpenOutlined,
   HistoryOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   PlusOutlined,
   RightOutlined,
   SearchOutlined,
+  SettingOutlined,
 } from "@ant-design/icons";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { HistoryPage } from "./HistoryPage";
 import { ResearchForm } from "./ResearchForm";
+import { SettingsPage } from "./ResearchSettings";
 import { TaskWorkspace } from "./TaskWorkspace";
 import {
+  activeTask,
   api,
-  modeText,
   type ResearchInput,
   request,
-  statusText,
   type Task,
   taskHref,
   taskView,
@@ -30,7 +31,13 @@ import "./style.css";
 const DatasetExplorer = lazy(() =>
   import("./DatasetExplorer").then(({ DatasetExplorer }) => ({ default: DatasetExplorer })),
 );
-const pageTitles = { data: "投研数据", new: "发起研究", history: "研究记录", task: "研究工作台" };
+const pageTitles = {
+  settings: "研究设置",
+  data: "投研数据",
+  new: "发起研究",
+  history: "研究记录",
+  task: "研究工作台",
+};
 
 const localTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -40,69 +47,11 @@ const localTime = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
   hour12: false,
 });
-function History({
-  items,
-  more,
-  onMore,
-  pending,
-}: {
-  items: Task[];
-  more: boolean;
-  onMore: () => void;
-  pending: boolean;
-}) {
-  return (
-    <>
-      <header className="page-title">
-        <span className="tile-icon">
-          <HistoryOutlined />
-        </span>
-        <h1>研究记录</h1>
-      </header>
-      <div className="paper history-list">
-        {items.map((t) => (
-          <a href={taskHref(t.id)} key={t.id}>
-            <span className="tile-icon">
-              <FolderOpenOutlined />
-            </span>
-            <span className="history-name">
-              <strong>{t.input.symbol}</strong>
-              <span>{t.input.question}</span>
-            </span>
-            <span className="history-meta">
-              {modeText(t.input.mode)}
-              <small>截至 {t.input.date}</small>
-            </span>
-            {t.createdAt && (
-              <time dateTime={t.createdAt} className="history-created" title="上海时间">
-                发起 {localTime.format(new Date(t.createdAt))}
-              </time>
-            )}
-            <span className={`state state-${t.status}`}>
-              <span />
-              {statusText[t.status]}
-            </span>
-            <RightOutlined />
-          </a>
-        ))}
-        {!items.length && <p className="blank-state">当前没有研究记录。</p>}
-        {more && (
-          <button type="button" className="plain-button more" disabled={pending} onClick={onMore}>
-            {pending ? "正在读取…" : "读取更早的记录"}
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
 function App() {
   const [hash, setHash] = useState(window.location.hash);
   const [items, setItems] = useState<Task[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [listError, setListError] = useState("");
-  const [more, setMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [seed, setSeed] = useState<ResearchInput>();
   const [showMenu, setShowMenu] = useState(false);
@@ -124,7 +73,6 @@ function App() {
       .then((data) => {
         if (ctrl.signal.aborted) return;
         setItems(data.tasks);
-        setMore(data.tasks.length === 30);
         setListError("");
       })
       .catch((err) => {
@@ -135,50 +83,18 @@ function App() {
       });
     return () => ctrl.abort();
   }, [refresh]);
-  async function loadMore() {
-    setLoadingMore(true);
-    try {
-      const { tasks } = await request<{ tasks: Task[] }>(`${api}?limit=30&offset=${items.length}`);
-      setItems((prev) => [...prev, ...tasks.filter((t) => !prev.some((p) => p.id === t.id))]);
-      setMore(tasks.length === 30);
-      setListError("");
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : "读取失败");
-    } finally {
-      setLoadingMore(false);
-    }
-  }
   const params = new URLSearchParams(hash.slice(1));
   const view = params.get("view");
   const id = params.get("task") || items[0]?.id || "";
   const page = workspacePage(view, !id && loaded && !listError);
   const tab = taskView(view);
   const currentTitle = pageTitles[page];
-  const activeIds = items
-    .filter((t) => t.status === "running" && (page !== "task" || t.id !== id))
-    .map((t) => t.id)
-    .join(",");
+  const hasActiveTasks = items.some((task) => activeTask(task.status));
   useEffect(() => {
-    if (!activeIds) return;
-    const controller = new AbortController();
-    const timer = window.setInterval(async () => {
-      try {
-        const updated = await Promise.all(
-          activeIds
-            .split(",")
-            .map((taskId) => request<Task>(`${api}/${taskId}`, { signal: controller.signal })),
-        );
-        if (!controller.signal.aborted)
-          setItems((list) => list.map((task) => updated.find((t) => t.id === task.id) ?? task));
-      } catch {
-        /* The next poll retries transient connection failures. */
-      }
-    }, 3000);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [activeIds]);
+    if (!hasActiveTasks) return;
+    const timer = window.setInterval(refreshList, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveTasks, refreshList]);
   function newTask(input?: ResearchInput) {
     setSeed(input);
     window.location.hash = "view=new";
@@ -238,6 +154,10 @@ function App() {
               <DatabaseOutlined />
               投研数据
             </a>
+            <a href="#view=settings" aria-current={page === "settings" ? "page" : undefined}>
+              <SettingOutlined />
+              研究设置
+            </a>
           </nav>
           {items.length > 0 && (
             <section className="recent">
@@ -288,9 +208,8 @@ function App() {
               </button>
             </div>
           )}
-          {page === "history" && (
-            <History items={items} more={more} pending={loadingMore} onMore={loadMore} />
-          )}
+          {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
+          {page === "settings" && <SettingsPage />}
           {page === "data" && (
             <Suspense fallback={<p role="status">正在打开投研数据…</p>}>
               <DatasetExplorer onResearch={newTask} />
@@ -309,7 +228,14 @@ function App() {
           )}
           {page === "task" &&
             (id ? (
-              <TaskWorkspace key={id} id={id} view={tab} refreshList={refreshList} onRepeat={newTask} />
+              <TaskWorkspace
+                key={id}
+                id={id}
+                view={tab}
+                refreshList={refreshList}
+                onRepeat={newTask}
+                onCreate={created}
+              />
             ) : (
               !loaded && <p role="status">正在打开工作台…</p>
             ))}

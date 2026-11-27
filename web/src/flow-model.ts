@@ -1,7 +1,7 @@
 import type { Event, EventEnvelope } from "../../src/contracts/events";
 import { progressRow } from "./progress";
 
-export type TaskStatus = "running" | "failed" | "succeeded";
+export type { TaskStatus } from "./task-data";
 export type NodeStatus = "running" | "completed" | "failed" | "capped";
 type ToolResult = Extract<Event, { type: "tool.completed" }>;
 type TurnResult = Extract<Event, { type: "turn.completed" }>;

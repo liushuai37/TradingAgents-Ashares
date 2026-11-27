@@ -1,11 +1,32 @@
 import type { Source } from "../../src/contracts/citations";
 import type { EventEnvelope } from "../../src/contracts/events";
+import type { Depth, ResearchConfigSnapshot } from "./research-config";
 
-export type ResearchInput = { symbol: string; date: string; question: string; mode: "offline" | "tushare" };
+export type ResearchInput = {
+  symbol: string;
+  date: string;
+  question: string;
+  mode: "offline" | "tushare";
+  modelProfile?: string;
+  depth?: Depth;
+};
+export const statusText = {
+  queued: "排队中",
+  running: "研究中",
+  cancelling: "正在停止",
+  cancelled: "已取消",
+  succeeded: "已完成",
+  failed: "失败",
+} as const;
+export type TaskStatus = keyof typeof statusText;
 export type Task = {
   id: string;
   input: ResearchInput;
-  status: "running" | "succeeded" | "failed";
+  status: TaskStatus;
+  retryOf?: string | null;
+  rootId?: string | null;
+  retryIds?: string[];
+  config?: ResearchConfigSnapshot | null;
   error?: string | null;
   createdAt?: string | null;
 };
@@ -13,7 +34,26 @@ export type TaskView = "overview" | "studio" | "flow" | "report";
 export function taskView(view: string | null): TaskView {
   return view === "studio" || view === "flow" || view === "report" ? view : "overview";
 }
-export const statusText = { running: "研究中", succeeded: "已完成", failed: "失败" } as const;
+export function activeTask(status: TaskStatus) {
+  return status === "queued" || status === "running" || status === "cancelling";
+}
+const statusOrder: Record<TaskStatus, number> = {
+  queued: 0,
+  running: 1,
+  cancelling: 2,
+  cancelled: 3,
+  succeeded: 3,
+  failed: 3,
+};
+/** Status events and the response to a stop request may arrive in either order. */
+export function advanceTask(task: Task, patch: Partial<Task> & { status: TaskStatus }): Task {
+  if (
+    task.status !== patch.status &&
+    (!activeTask(task.status) || statusOrder[patch.status] < statusOrder[task.status])
+  )
+    return task;
+  return { ...task, ...patch };
+}
 export const api = "/api/research/tasks";
 export const sample: ResearchInput = {
   symbol: "600519.SH",
@@ -59,7 +99,7 @@ export function taskHref(id: string, view: TaskView = "overview") {
 }
 
 export function workspacePage(view: string | null, emptyDesk: boolean) {
-  if (view === "data" || view === "history" || view === "new") return view;
+  if (view === "data" || view === "history" || view === "new" || view === "settings") return view;
   return emptyDesk ? "new" : "task";
 }
 
