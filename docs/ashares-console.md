@@ -77,6 +77,8 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 默认数据库为 `.research/console.sqlite3`，本地启动会同时运行任务执行器。API 与执行器也可拆分部署，共用 SQLite 文件或 PostgreSQL 数据库。仅重启 API 时，排队任务仍在库中，独立执行器可以继续工作。执行器失联且租约到期的任务标为失败，由用户决定是否重试，以避免重复消耗在线模型用量。[独立执行器与 Docker Compose 部署](console-deployment.md)
 
+本机可以将一行 SQLAlchemy 连接地址保存到 Git 忽略的 `.research/database-url`，API 和独立执行器都会在启动时读取。显式设置的 `RESEARCH_DATABASE_URL` 优先。连接 PostgreSQL 需在项目 Python 环境中安装 `psycopg[binary]`。密码可由 libpq 的 `passfile` 提供。通过 SSH 转发数据库端口时，先连接隧道，再启动控制台。
+
 | 请求                                    | 返回                                                                                                                             |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/research/tasks` | 接收 `mode, symbol, date, question`，在线任务可传 `modelProfile, depth`。返回 HTTP 202 和任务 ID。携带相同 `Idempotency-Key` 重发同一提交可取回原任务，复用该键提交不同请求返回 409 |

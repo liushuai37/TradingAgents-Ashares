@@ -14,7 +14,24 @@ from fastapi import HTTPException
 from sqlalchemy import update
 
 from server.store import Store, tasks
-from server.worker import Workers, main, worker_command
+from server.worker import Workers, database_url, main, worker_command
+
+
+class LocalDatabaseConfigTest(unittest.TestCase):
+    def test_api_and_worker_resolve_the_project_database_and_allow_an_explicit_override(self):
+        with tempfile.TemporaryDirectory() as folder, patch("server.worker.ROOT", Path(folder)), patch.dict(os.environ):
+            os.environ.pop("RESEARCH_DATABASE_URL", None)
+            directory = Path(folder) / ".research"
+            self.assertEqual(database_url(), f"sqlite:///{(directory / 'console.sqlite3').as_posix()}")
+            config = directory / "database-url"
+            cloud = "postgresql+psycopg://research@localhost:15432/research"
+            config.write_text(cloud + "\n", encoding="utf-8")
+            self.assertEqual(database_url(), cloud)
+            config.write_text("\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                database_url()
+            os.environ["RESEARCH_DATABASE_URL"] = "sqlite:///:memory:"
+            self.assertEqual(database_url(), "sqlite:///:memory:")
 
 
 class DurableTasksTest(unittest.TestCase):

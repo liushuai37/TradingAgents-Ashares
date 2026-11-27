@@ -23,7 +23,13 @@ def database_url():
         return url
     directory = ROOT / ".research"
     directory.mkdir(exist_ok=True)
-    return f"sqlite:///{(directory / 'console.sqlite3').as_posix()}"
+    try:
+        url = (directory / "database-url").read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return f"sqlite:///{(directory / 'console.sqlite3').as_posix()}"
+    if not url:
+        raise ValueError(".research/database-url 为空，请填写数据库连接地址。")
+    return url
 
 
 def worker_command(script="src/web/worker.ts"):
