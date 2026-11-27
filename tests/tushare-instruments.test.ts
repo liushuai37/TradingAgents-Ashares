@@ -22,10 +22,11 @@ test("invalid fields and inconsistent market, status or level never produce a se
     ["industry", { ...sector, level: "L3" }],
     ["industry", { ...sector, is_pub: "unknown" }],
   ] as const) {
+    const firstPage = [record];
     await assert.rejects(
       loadInstruments(
         kind,
-        gateway(() => ({ rows: [record] })),
+        gateway(() => ({ rows: firstPage.splice(0) })),
       ),
       { kind: "unavailable" },
     );

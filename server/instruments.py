@@ -12,6 +12,8 @@ from unicodedata import normalize
 
 from fastapi import HTTPException
 
+MAX_CACHE_BYTES = 17 * 1024 * 1024  # 16 MiB directory plus its persisted envelope.
+
 
 def search_text(value):
     return "".join(normalize("NFKC", value).casefold().split())
@@ -79,13 +81,14 @@ def save_snapshot(cache_dir, snapshot):
             json.dump({"version": 1, "updatedAt": snapshot.updated_at, "directory": raw}, stream,
                       ensure_ascii=False, separators=(",", ":"))
         os.replace(temporary, target)
+        temporary = None
         return True
     except OSError:
         return False
     finally:
         if temporary is not None:
             try:
-                temporary.unlink(missing_ok=True)
+                temporary.unlink()
             except OSError:
                 pass
 
@@ -95,7 +98,9 @@ def read_snapshot(cache_dir, kind, now):
         return None
     try:
         with (Path(cache_dir) / (kind + ".json")).open("rb") as stream:
-            data = json.loads(stream.read(16 * 1024 * 1024 + 1024))
+            if os.fstat(stream.fileno()).st_size > MAX_CACHE_BYTES:
+                return None
+            data = json.load(stream)
         if data["version"] != 1:
             return None
         updated = datetime.fromisoformat(data["updatedAt"])

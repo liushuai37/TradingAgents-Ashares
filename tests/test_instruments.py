@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
-from server.instruments import InstrumentDirectory
+from server.instruments import InstrumentDirectory, Snapshot, read_snapshot, save_snapshot
 
 
 def listed(symbol, name, **details):
@@ -98,9 +98,9 @@ class DirectoryTest(unittest.TestCase):
         now = [0]
         load = Mock(return_value={"kind": "index", "items": [listed("000300.SH", "沪深300")]})
         directory = InstrumentDirectory(load, clock=lambda: now[0])
-        directory.search("index", "", 5, 0)
+        self.assertFalse(directory.search("index", "", 5, 0)["stale"])
         now[0] += 3600
-        directory.search("index", "", 5, 0)
+        self.assertFalse(directory.search("index", "", 5, 0)["stale"])
         load.assert_called_once()
 
     def test_failed_cold_load_does_not_publish_an_empty_directory(self):
@@ -175,6 +175,22 @@ class DirectoryTest(unittest.TestCase):
             stored = json.loads((root / "stock.json").read_text(encoding="utf-8"))
             self.assertEqual(stored["directory"], old)
             self.assertEqual(stored["updatedAt"], first["updatedAt"])
+
+    def test_preloading_a_snapshot_returns_whether_it_was_saved_and_enforces_disk_size_bound(self):
+        raw = {"kind": "stock", "items": [listed("000001.SZ", "平安银行")]}
+        snapshot = Snapshot.from_result("stock", raw, "2020-01-01T00:00:00+00:00")
+        with TemporaryDirectory() as folder:
+            nested = Path(folder) / "research" / "instruments"
+            self.assertTrue(save_snapshot(nested, snapshot))
+            path = nested / "stock.json"
+            self.assertIn("平安银行", path.read_text(encoding="utf-8"))
+            self.assertFalse(save_snapshot(None, snapshot))
+            self.assertFalse(save_snapshot(path, snapshot))
+            size = path.stat().st_size
+            with patch("server.instruments.MAX_CACHE_BYTES", size):
+                self.assertEqual(read_snapshot(nested, "stock", 2_000_000_000).updated_at, snapshot.updated_at)
+            with patch("server.instruments.MAX_CACHE_BYTES", size - 1):
+                self.assertIsNone(read_snapshot(nested, "stock", 2_000_000_000))
 
     def test_invalid_file_format_or_timestamp_falls_back_to_the_gateway(self):
         raw = {"kind": "stock", "items": [listed("000001.SZ", "平安银行")]}
