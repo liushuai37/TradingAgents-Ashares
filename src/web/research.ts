@@ -3,15 +3,25 @@ import { lastReport, type Report } from "../cli/report/report.js";
 import { emptyTranscript, reduceTranscript } from "../cli/transcript-state.js";
 import { loadSettings, resolvePaths } from "../config/index.js";
 import { type EventEnvelope, type ModelChunk, type ModelClient, VERSION } from "../contracts/index.js";
+import type { ComparisonResult } from "../data/ashares/comparison.js";
+import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import { aShareProviders } from "../data/ashares/provider.js";
 import { type Providers, route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
+import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
 import { tushareDatasetTool } from "../tools/tushare-dataset.js";
 import type { ResearchConfigSnapshot } from "./config-contract.js";
-import { type DatasetSnapshot, datasetSnapshot, type PriceSeries, priceSeries } from "./evidence.js";
+import {
+  type ComparisonSnapshot,
+  comparisonSnapshot,
+  type DatasetSnapshot,
+  datasetSnapshot,
+  type PriceSeries,
+  priceSeries,
+} from "./evidence.js";
 import { relativeCloses } from "./relative-closes.js";
 import { routeBindings } from "./runtime-settings.js";
 
@@ -21,31 +31,43 @@ export type ResearchInput = {
   question: string;
   mode: "offline" | "tushare";
   config?: ResearchConfigSnapshot | null;
+  comparisonId?: string;
+  comparison?: ComparisonResult;
 };
 
-/** The offline model asks the normal price_history tool, then summarizes the evidence it recorded. */
-function offlineEngine(
-  { symbol, date }: ResearchInput,
-  providers: Providers,
-  evidence: EvidenceStore,
-): Engine {
+/** The offline model exercises the same research tools and evidence stream as a model-backed task. */
+function offlineEngine(input: ResearchInput, providers: Providers, evidence: EvidenceStore): Engine {
+  const { symbol, date } = input;
+  const performance = comparisonTool(input);
+  const compare =
+    input.comparison !== undefined ||
+    /相对表现|相对强弱|超额|跑[赢输]|(?:相对|对比|比较).*(?:行业|市场|指数|大盘)|(?:行业|市场|指数|大盘).*(?:对比|比较)|relative performance|outperform|underperform/i.test(
+      input.question,
+    );
+  const toolCall = compare
+    ? { name: performance.name, callId: "relative-performance", args: {} }
+    : { name: "price_history", callId: "daily-bars", args: { symbol, period: "5d", end: date } };
   const client: ModelClient = {
     model: "offline-fixture",
     async *stream(request): AsyncGenerator<ModelChunk> {
       const last = request.messages.at(-1);
       const usage = { inputTokens: 0, outputTokens: 0 };
       if (last?.role !== "tool") {
-        yield {
-          type: "tool-call",
-          name: "price_history",
-          callId: "daily-bars",
-          args: { symbol, period: "5d", end: date },
-        };
+        yield { type: "tool-call", ...toolCall };
         yield { type: "finish", reason: "tool-calls", usage };
         return;
       }
       const result = last.results[0];
       const record = result?.evidence ? evidence.get(result.evidence) : undefined;
+      if (record?.tool === performance.name) {
+        const saved = COMPARISON.parse(record.payload);
+        yield {
+          type: "text",
+          text: `# ${symbol} 离线相对表现\n\n${comparisonObservation(saved)}[${record.id}]\n\n数据来源：${saved.source}。${saved.notes.join(" ")} [${record.id}]`,
+        };
+        yield { type: "finish", reason: "stop", usage };
+        return;
+      }
       const bars = BARS.safeParse(record?.payload);
       if (!record || !bars.success || !bars.data.dates.length) {
         const message = result?.isError ? result.output : "指定区间没有可用的离线日线数据。";
@@ -74,8 +96,13 @@ function offlineEngine(
     evidence,
     version: VERSION,
     signUpNudge: false,
-    registry: new ToolRegistry([history]),
-    main: { name: "main", system: "离线日线样本摘要", tools: [history.name], caps: { steps: 2 } },
+    registry: new ToolRegistry([history, performance]),
+    main: {
+      name: "main",
+      system: "离线投研样本摘要",
+      tools: [history.name, performance.name],
+      caps: { steps: 2 },
+    },
   });
 }
 
@@ -94,9 +121,10 @@ export function closeObservation(dates: string[], closes: (number | null)[]): st
 
 async function liveEngine(
   providers: Providers,
-  { date, symbol, config }: ResearchInput,
+  input: ResearchInput,
   evidence: EvidenceStore,
 ): Promise<Engine> {
+  const { date, symbol, config } = input;
   const paths = resolvePaths();
   const options = config?.source === "tushare" ? config : undefined;
   const settings = await loadSettings(process.env, {
@@ -120,12 +148,13 @@ async function liveEngine(
   const { createEngine, resolveContextWindow } = await import("../engine/factory.js");
   const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
   const dataset = tushareDatasetTool(symbol, date);
+  const performance = comparisonTool(input);
   const catalog = builtinCatalog();
   catalog.agents.push({
     name: "ashare_analyst",
     label: "A 股研究员",
     description: "查询 A 股财务、估值、股东、资金流和指数数据，并按公告日及交易日核对证据。",
-    tools: ["quote", "price_history", dataset.name],
+    tools: ["quote", "price_history", dataset.name, performance.name],
     skills: [],
     tier: "quick",
     steps: 12,
@@ -137,7 +166,7 @@ async function liveEngine(
     model,
     evidence,
     providers,
-    sourceTools: [dataset],
+    sourceTools: [dataset, performance],
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
@@ -155,9 +184,23 @@ async function liveEngine(
 /** One isolated session; the caller owns storage and forwards the engine's envelopes to subscribers. */
 export async function runResearch(
   input: ResearchInput,
-  onEvent: (envelope: EventEnvelope, snapshot?: PriceSeries, table?: DatasetSnapshot) => void,
+  onEvent: (
+    envelope: EventEnvelope,
+    snapshot?: PriceSeries,
+    table?: DatasetSnapshot,
+    comparison?: ComparisonSnapshot,
+  ) => void,
   signal?: AbortSignal,
 ): Promise<Report> {
+  if (
+    input.comparisonId &&
+    (!input.comparison ||
+      input.comparison.query.symbol !== input.symbol ||
+      input.comparison.query.mode !== input.mode ||
+      input.comparison.query.asOf !== input.date)
+  ) {
+    throw new Error("相对表现快照缺失或与任务的标的、日期、来源不一致。");
+  }
   const providers = aShareProviders(input.mode, input.date);
   const evidence = new EvidenceStore();
   const engine =
@@ -167,16 +210,32 @@ export async function runResearch(
   const question = [
     input.question,
     `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
+    ...(input.comparison
+      ? [
+          `用户选定的相对表现快照：${comparisonObservation(input.comparison)} 请调用 ashare_comparison({}) 取得该快照的证据编号；用它解释差额并在报告中引用。`,
+        ]
+      : []),
   ].join("\n\n");
   const turn = engine.ask(question, signal ? { signal } : {});
   let transcript = emptyTranscript;
+  let citedComparison = false;
   for await (const envelope of turn.events) {
     transcript = reduceTranscript(transcript, envelope);
-    onEvent(envelope, priceSeries(envelope, evidence), datasetSnapshot(envelope, evidence));
+    if (envelope.event.type === "turn.completed") {
+      citedComparison =
+        envelope.event.sources?.some((source) => source.tool === "ashare_comparison") ?? false;
+    }
+    onEvent(
+      envelope,
+      priceSeries(envelope, evidence),
+      datasetSnapshot(envelope, evidence),
+      comparisonSnapshot(envelope, evidence),
+    );
   }
   const outcome = await turn.outcome;
   if (outcome.status === "failed") throw new Error(outcome.error?.message ?? "研究失败。");
   if (outcome.status === "cancelled") throw new Error("研究已取消。");
+  if (input.comparisonId && !citedComparison) throw new Error("模型报告未引用用户选定的相对表现快照。");
   const report = lastReport(transcript.done, {
     session: engine.session,
     model: engine.model,

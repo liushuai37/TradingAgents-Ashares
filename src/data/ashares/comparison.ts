@@ -1,47 +1,23 @@
 import { daysBetween } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
 import { planDataset } from "./catalog.js";
+import type {
+  ComparisonIndustry,
+  ComparisonQuery,
+  ComparisonRawPoint,
+  ComparisonResult,
+} from "./comparison-contract.js";
 import { loadComparisonMarket, syntheticComparison } from "./comparison-data.js";
 import type { TushareOptions } from "./tushare.js";
 
-export type ComparisonQuery = {
-  mode: "offline" | "tushare";
-  symbol: string;
-  from: string;
-  asOf: string;
-  benchmark: string;
-  industry?: string;
-};
+export type {
+  ComparisonIndustry,
+  ComparisonPoint,
+  ComparisonQuery,
+  ComparisonRawPoint,
+  ComparisonResult,
+} from "./comparison-contract.js";
 
-export type ComparisonIndustry = { code: string; name: string; selection: "historical" | "manual" };
-export type ComparisonRawPoint = {
-  date: string;
-  stockClose: number | null;
-  adjFactor: number | null;
-  industryClose: number | null;
-  benchmarkClose: number | null;
-};
-export type ComparisonPoint = ComparisonRawPoint & {
-  stockPct: number | null;
-  industryPct: number | null;
-  benchmarkPct: number | null;
-};
-export type ComparisonResult = {
-  query: ComparisonQuery;
-  source: string;
-  industry: ComparisonIndustry;
-  baseDate: string;
-  endDate: string;
-  points: ComparisonPoint[];
-  summary: {
-    stockPct: number;
-    industryPct: number;
-    benchmarkPct: number;
-    excessIndustryPp: number;
-    excessBenchmarkPp: number;
-  };
-  notes: string[];
-};
 export type ComparisonMarket = { source: string; industry: ComparisonIndustry; raw: ComparisonRawPoint[] };
 
 function normalize(input: ComparisonQuery): ComparisonQuery {

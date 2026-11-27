@@ -12,6 +12,7 @@ import time
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from .comparisons import load_comparison
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,6 +109,8 @@ class Workers:
             if self.closing.is_set() or self.store.heartbeat(job["id"], job["lease"]) != "running":
                 raise RuntimeError("研究执行已停止。")
             payload = {**job["input"], "config": job["config"]}
+            if comparison_id := payload.get("comparisonId"):
+                payload["comparison"] = load_comparison(self.store, comparison_id)
             child.stdin.write(json.dumps(payload, ensure_ascii=False).encode() + b"\n")
             child.stdin.flush()  # EOF lets the Bun child detect a crashed supervisor.
             yield child
@@ -129,7 +132,8 @@ class Workers:
             if envelope is not None:
                 if envelope["event"]["type"] in ("turn.completed", "turn.failed", "turn.cancelled"):
                     final_event = envelope
-                elif not self.store.event(job["id"], job["lease"], envelope, frame.get("series"), frame.get("table")):
+                elif not self.store.event(job["id"], job["lease"], envelope,
+                                          frame.get("series"), frame.get("table"), frame.get("comparison")):
                     raise RuntimeError("执行已取消或租约已失效。")
         if child.wait() or report is None or error:
             return {"error": public_error(error or "研究进程中断，未生成完整报告。"), "final_event": final_event}

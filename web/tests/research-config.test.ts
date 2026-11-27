@@ -31,3 +31,10 @@ test("network retries keep the same key, changed requests get a new key", () => 
   const offline = submissionIntent({ ...sample, modelProfile: "openai/demo", depth: "quick" }, live);
   assert.deepEqual(JSON.parse(offline.body), sample);
 });
+
+test("research submits the selected comparison ID and retains its idempotency scope", () => {
+  const first = submissionIntent({ ...sample, comparisonId: "snapshot-one" });
+  assert.equal(JSON.parse(first.body).comparisonId, "snapshot-one");
+  assert.notEqual(submissionIntent({ ...sample, comparisonId: "snapshot-two" }, first).key, first.key);
+  assert.equal(submissionIntent({ ...sample, comparisonId: "snapshot-one" }, first).key, first.key);
+});

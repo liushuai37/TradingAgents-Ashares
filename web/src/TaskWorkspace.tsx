@@ -16,7 +16,7 @@ import {
 } from "@ant-design/icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
-import type { DatasetSnapshot } from "../../src/web/evidence";
+import type { ComparisonSnapshot, DatasetSnapshot } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -40,17 +40,22 @@ const ResearchStudio = lazy(() =>
 const SnapshotTable = lazy(() =>
   import("./DatasetResults").then(({ DatasetTable }) => ({ default: DatasetTable })),
 );
+const ComparisonDetail = lazy(() =>
+  import("./ComparisonResultView").then(({ ComparisonResultView }) => ({ default: ComparisonResultView })),
+);
 
 function EvidenceDetail({
   id,
   events,
   table,
+  comparison,
   close,
   showChart,
 }: {
   id: string;
   events: EventEnvelope[];
   table?: DatasetSnapshot;
+  comparison?: ComparisonSnapshot;
   close: () => void;
   showChart?: (id: string) => void;
 }) {
@@ -116,6 +121,11 @@ function EvidenceDetail({
         )}
       </dl>
       {tool?.summary && <p>{tool.summary}</p>}
+      {comparison && (
+        <Suspense fallback={<p role="status">正在打开相对表现快照…</p>}>
+          <ComparisonDetail comparison={comparison.comparison} />
+        </Suspense>
+      )}
       {table ? (
         <>
           <p>{table.description}</p>
@@ -129,7 +139,7 @@ function EvidenceDetail({
             <DatabaseOutlined /> 按此条件查询
           </a>
         </>
-      ) : rows?.length ? (
+      ) : !comparison && rows?.length ? (
         <div className="preview-scroll">
           <table>
             <caption>工具返回预览</caption>
@@ -176,6 +186,7 @@ export function TaskWorkspace({
     events,
     series,
     tables,
+    comparisons,
     report,
     connection,
     error,
@@ -437,6 +448,7 @@ export function TaskWorkspace({
           id={detail}
           events={events}
           table={tables.find((t) => t.evidence === detail)}
+          comparison={comparisons.find((c) => c.evidence === detail)}
           close={() => setDetail("")}
           showChart={series.some((s) => s.evidence === detail) ? showChart : undefined}
         />

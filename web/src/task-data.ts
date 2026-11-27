@@ -8,6 +8,7 @@ export type ResearchInput = {
   question: string;
   mode: "offline" | "tushare";
   modelProfile?: string;
+  comparisonId?: string;
   depth?: Depth;
 };
 export const statusText = {
@@ -99,7 +100,7 @@ export function taskHref(id: string, view: TaskView = "overview") {
 }
 
 export function workspacePage(view: string | null, emptyDesk: boolean) {
-  if (view === "data" || view === "history" || view === "new" || view === "settings") return view;
+  if (view === "comparison" || view === "data" || view === "history" || view === "new" || view === "settings") return view;
   return emptyDesk ? "new" : "task";
 }
 

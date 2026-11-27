@@ -83,7 +83,7 @@ export function ResearchForm({
             onChange={(e) => setInput({ ...input, question: e.target.value })}
           />
           <div className="form-pair">
-            {input.mode === "tushare" ? (
+            {input.mode === "tushare" && !input.comparisonId ? (
               <InstrumentPicker
                 id="research-symbol"
                 label="研究股票"
@@ -100,6 +100,7 @@ export function ResearchForm({
                 证券代码
                 <input
                   required
+                  readOnly={Boolean(input.comparisonId)}
                   pattern={String.raw`[0-9]{6}\.(SH|SZ|BJ)`}
                   title="六位证券代码及交易所后缀，例如 600519.SH"
                   value={input.symbol}
@@ -115,13 +116,14 @@ export function ResearchForm({
               数据截止日
               <input
                 type="date"
+                readOnly={Boolean(input.comparisonId)}
                 required
                 value={input.date}
                 onChange={(e) => setInput({ ...input, date: e.target.value })}
               />
             </label>
           </div>
-          <fieldset>
+          <fieldset disabled={Boolean(input.comparisonId)}>
             <legend>行情来源</legend>
             <div className="source-options">
               {(["offline", "tushare"] as const).map((mode) => (
@@ -151,9 +153,24 @@ export function ResearchForm({
               ))}
             </div>
           </fieldset>
+          {input.comparisonId && (
+            <p className="muted">
+              此任务引用已保存的相对表现快照，标的、截止日和来源已固定。{" "}
+              <button
+                type="button"
+                className="plain-button"
+                onClick={() => {
+                  const { comparisonId: _id, ...remaining } = input;
+                  setInput(remaining);
+                }}
+              >
+                解除快照绑定
+              </button>
+            </p>
+          )}
           <p className="muted">
             {input.mode === "offline"
-              ? "合成样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。离线模型按固定方法汇总日线。"
+              ? "离线样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。可查看日线，也可提问“个股跑赢食品饮料行业和沪深300了吗？”"
               : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
           </p>
           {input.mode === "tushare" &&

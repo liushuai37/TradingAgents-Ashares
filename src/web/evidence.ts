@@ -1,10 +1,23 @@
 import type { EventEnvelope } from "../contracts/index.js";
+import type { ComparisonResult } from "../data/ashares/comparison.js";
+import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import type { DatasetResult } from "../data/ashares/datasets.js";
 import type { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS } from "../tools/price-history.js";
 import { TUSHARE_TABLE } from "../tools/tushare-dataset.js";
 
 export type DatasetSnapshot = DatasetResult & { evidence: string };
+export type ComparisonSnapshot = { evidence: string; comparison: ComparisonResult };
+
+export function comparisonSnapshot(
+  { event, run }: EventEnvelope,
+  store: EvidenceStore,
+): ComparisonSnapshot | undefined {
+  if (event.type !== "tool.completed" || !event.evidence) return;
+  const record = store.get(event.evidence);
+  if (record?.tool !== "ashare_comparison" || record.call !== event.call || record.run !== run) return;
+  return { evidence: record.id, comparison: COMPARISON.parse(record.payload) };
+}
 
 export function datasetSnapshot(
   { event, run }: EventEnvelope,

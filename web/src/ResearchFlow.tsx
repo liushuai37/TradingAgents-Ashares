@@ -26,6 +26,7 @@ const states = {
   unconfirmed: "未记录结束",
 };
 const toolTitles: Record<string, string> = {
+  ashare_comparison: "个股、行业与市场对比",
   price_history: "行情日线",
   quote: "收盘报价",
   run_agent: "委派研究",

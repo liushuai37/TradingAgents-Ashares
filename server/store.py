@@ -43,6 +43,12 @@ dataset_tables = Table(
     Column("seq", Integer, primary_key=True),
     Column("snapshot", JSON, nullable=False),
 )
+comparison_evidence = Table(
+    "research_comparison_evidence", schema,
+    Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
+    Column("seq", Integer, primary_key=True),
+    Column("snapshot", JSON, nullable=False),
+)
 
 
 ACTIVE = ("running", "cancelling")
@@ -161,12 +167,13 @@ class Store:
                 conn.execute(update(tasks).where(tasks.c.id == task_id).values(expires=self._now(conn) + LEASE_SECONDS))
             return status
 
-    def event(self, task_id, lease, envelope, series=None, table=None):
+    def event(self, task_id, lease, envelope, series=None, table=None, comparison=None):
         with self._write() as conn:
             if conn.scalar(self._owner(conn, task_id, lease)) != "running":
                 return False
             self._append(conn, task_id, envelope)
-            for destination, snapshot in ((price_series, series), (dataset_tables, table)):
+            for destination, snapshot in ((price_series, series), (dataset_tables, table),
+                                          (comparison_evidence, comparison)):
                 if snapshot is not None:
                     conn.execute(insert(destination).values(task=task_id, seq=envelope["seq"], snapshot=snapshot))
             return True
@@ -250,6 +257,9 @@ class Store:
 
     def tables(self, task_id):
         return self._snapshots(task_id, dataset_tables)
+
+    def comparisons(self, task_id):
+        return self._snapshots(task_id, comparison_evidence)
 
     def since(self, task_id, cursor):
         with self.db.connect() as conn:
