@@ -3,6 +3,7 @@ import {
   BranchesOutlined,
   DatabaseOutlined,
   HistoryOutlined,
+  LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   PlusOutlined,
@@ -31,7 +32,11 @@ import "./style.css";
 const DatasetExplorer = lazy(() =>
   import("./DatasetExplorer").then(({ DatasetExplorer }) => ({ default: DatasetExplorer })),
 );
+const ComparisonPage = lazy(() =>
+  import("./ComparisonPage").then(({ ComparisonPage }) => ({ default: ComparisonPage })),
+);
 const pageTitles = {
+  comparison: "相对表现",
   settings: "研究设置",
   data: "投研数据",
   new: "发起研究",
@@ -154,6 +159,10 @@ function App() {
               <DatabaseOutlined />
               投研数据
             </a>
+            <a href="#view=comparison" aria-current={page === "comparison" ? "page" : undefined}>
+              <LineChartOutlined aria-hidden="true" />
+              相对表现
+            </a>
             <a href="#view=settings" aria-current={page === "settings" ? "page" : undefined}>
               <SettingOutlined />
               研究设置
@@ -210,6 +219,11 @@ function App() {
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
           {page === "settings" && <SettingsPage />}
+          {page === "comparison" && (
+            <Suspense fallback={<p role="status">正在打开相对表现…</p>}>
+              <ComparisonPage key={hash} hash={hash} onResearch={newTask} />
+            </Suspense>
+          )}
           {page === "data" && (
             <Suspense fallback={<p role="status">正在打开投研数据…</p>}>
               <DatasetExplorer onResearch={newTask} />

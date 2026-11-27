@@ -337,6 +337,20 @@ function QueryPanel({
               >
                 带入研究 <ArrowRightOutlined />
               </button>
+              {item.scope === "stock" && load.value.symbol && (
+                <a
+                  className="text-action"
+                  href={`#${new URLSearchParams({
+                    view: "comparison",
+                    mode: "tushare",
+                    symbol: load.value.symbol,
+                    from: load.value.from,
+                    asOf: load.value.asOf,
+                  })}`}
+                >
+                  对比行业与市场
+                </a>
+              )}
               {item.scope !== "stock" && <small>可在研究表单中选择要分析的股票。</small>}
             </div>
           )}

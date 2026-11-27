@@ -6,11 +6,17 @@ import { formatChange } from "./evidence-bars";
 
 use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
-export function mountTrendLine(
+export type TrendSeries = {
+  label: string;
+  values: (number | null)[];
+  color: string;
+  stroke?: "solid" | "dashed" | "dotted";
+};
+
+export function mountTrendLines(
   node: HTMLElement,
   dates: string[],
-  values: (number | null)[],
-  label: string,
+  series: TrendSeries[],
   percentage = false,
 ) {
   const chart = init(node, undefined, { renderer: "canvas" });
@@ -43,20 +49,19 @@ export function mountTrendLine(
       axisLabel: { color: "#617164", formatter: percentage ? "{value}%" : "{value}", fontSize: 10 },
       splitLine: { lineStyle: { type: "dashed", color: "#dce3d9" } },
     },
-    series: [
-      {
-        name: label,
-        type: "line",
-        data: values,
-        connectNulls: false,
-        smooth: false,
-        symbol: "circle",
-        symbolSize: 6,
-        itemStyle: { color: "#386d51" },
-        lineStyle: { width: 2.5, color: "#386d51" },
-        areaStyle: { color: "#a3bc9b", opacity: 0.16 },
-      },
-    ],
+    series: series.map(({ label, values, color, stroke }) => ({
+      name: label,
+      type: "line",
+      data: values,
+      connectNulls: false,
+      smooth: false,
+      symbol: "circle",
+      showSymbol: dates.length <= 40,
+      symbolSize: 6,
+      itemStyle: { color },
+      lineStyle: { width: 2.5, color, type: stroke ?? "solid" },
+      areaStyle: series.length === 1 ? { color: "#a3bc9b", opacity: 0.16 } : undefined,
+    })),
   });
   const observer = new ResizeObserver(() => chart.resize());
   observer.observe(node);

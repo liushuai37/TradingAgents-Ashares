@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Bar, relativeCloses } from "./evidence-bars";
+import type { TrendSeries } from "./return-line";
 
 export function ReturnChart({
   bars,
@@ -40,6 +41,21 @@ export function TrendChart({
   label: string;
   percentage?: boolean;
 }) {
+  const series = useMemo(() => [{ label, values, color: "#386d51" }], [label, values]);
+  return <TrendLines dates={dates} series={series} label={label} percentage={percentage} />;
+}
+
+export function TrendLines({
+  dates,
+  series,
+  label,
+  percentage = false,
+}: {
+  dates: string[];
+  series: TrendSeries[];
+  label: string;
+  percentage?: boolean;
+}) {
   const node = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -49,8 +65,8 @@ export function TrendChart({
     let cleanup: (() => void) | undefined;
     setError(false);
     import("./return-line")
-      .then(({ mountTrendLine }) => {
-        if (!cancelled) cleanup = mountTrendLine(element, dates, values, label, percentage);
+      .then(({ mountTrendLines }) => {
+        if (!cancelled) cleanup = mountTrendLines(element, dates, series, percentage);
       })
       .catch(() => {
         if (!cancelled) setError(true);
@@ -59,7 +75,7 @@ export function TrendChart({
       cancelled = true;
       cleanup?.();
     };
-  }, [dates, values, label, percentage]);
+  }, [dates, series, percentage]);
   return (
     <>
       <div
