@@ -1,19 +1,23 @@
 import { ArrowRightOutlined, DatabaseOutlined, ExportOutlined, SearchOutlined } from "@ant-design/icons";
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { DatasetQuery, DatasetResult } from "../../src/data/ashares/datasets";
 import { CALENDAR_EXCHANGES } from "../../src/data/ashares/exchanges";
 import { DatasetResults } from "./DatasetResults";
 import { fieldLabel } from "./dataset-display";
 import {
   type CatalogItem,
+  carryQueryWindow,
   dataApi,
   type QueryDraft,
+  type QueryWindow,
   queryDraft,
   queryParams,
   researchSeed,
   shanghaiToday,
   symbolInputs,
 } from "./dataset-query";
+import { InstrumentPicker } from "./InstrumentPicker";
+import { lastSymbol, rememberSymbol } from "./instrument-selection";
 import { datasetHref, type ResearchInput, request } from "./task-data";
 import "./dataset-explorer.css";
 
@@ -134,33 +138,31 @@ function QueryFields({
   return (
     <div className="dataset-inputs">
       <div className="dataset-field">
-        <label htmlFor="ds-symbol">{symbol.label}</label>
         {item.scope === "market" ? (
-          <select
-            id="ds-symbol"
-            required
-            value={draft.symbol}
-            onChange={(e) => onEdit("symbol", e.target.value)}
-          >
-            {!draft.symbol && <option value="">请选择交易所</option>}
-            {Object.entries(CALENDAR_EXCHANGES).map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}（{code}）
-              </option>
-            ))}
-          </select>
+          <>
+            <label htmlFor="ds-symbol">{symbol.label}</label>
+            <select
+              id="ds-symbol"
+              required
+              value={draft.symbol}
+              onChange={(e) => onEdit("symbol", e.target.value)}
+            >
+              {!draft.symbol && <option value="">请选择交易所</option>}
+              {Object.entries(CALENDAR_EXCHANGES).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}（{code}）
+                </option>
+              ))}
+            </select>
+          </>
         ) : (
-          <input
+          <InstrumentPicker
             id="ds-symbol"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
+            label={symbol.label}
+            kind={item.scope}
             required
-            pattern={symbol.pattern}
-            title={symbol.hint}
-            placeholder={symbol.example}
             value={draft.symbol}
-            onChange={(e) => onEdit("symbol", e.target.value.toUpperCase())}
+            onChange={(code) => onEdit("symbol", code)}
           />
         )}
       </div>
@@ -217,18 +219,27 @@ function queryPath(query: DatasetQuery) {
 function QueryPanel({
   item,
   hash,
+  queryWindow,
   onResearch,
 }: {
   item: CatalogItem;
   hash: string;
+  queryWindow: RefObject<QueryWindow>;
   onResearch: StartResearch;
 }) {
   const route = new URLSearchParams(hash.slice(1));
   const today = shanghaiToday();
-  const [draft, setDraft] = useState(() => queryDraft(item, route, today));
+  const [draft, setDraft] = useState(() => queryDraft(item, route, today, lastSymbol(item.scope)));
   const [load, setLoad] = useState<Load<DatasetResult>>({ state: "idle" });
   const [attempt, setAttempt] = useState(0);
   const active = useRef<AbortController | null>(null);
+  useEffect(() => {
+    queryWindow.current = carryQueryWindow(queryWindow.current, item.window, draft, today);
+  }, [queryWindow, item.window, draft, today]);
+  useEffect(() => {
+    const linked = new URLSearchParams(hash.slice(1)).get("symbol");
+    if (linked) rememberSymbol(item.scope, linked.toUpperCase());
+  }, [hash, item.scope]);
   // The enclosing panel remounts for a new route. Only a submitted query is replayed.
   useEffect(() => {
     const saved = new URLSearchParams(hash.slice(1));
@@ -256,6 +267,7 @@ function QueryPanel({
   }, [item, hash, today, attempt]);
 
   function edit(key: keyof QueryDraft, value: string) {
+    if (key === "symbol") rememberSymbol(item.scope, value);
     active.current?.abort();
     setLoad({ state: "idle" });
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -325,7 +337,7 @@ function QueryPanel({
               >
                 带入研究 <ArrowRightOutlined />
               </button>
-              {item.scope !== "stock" && <small>在研究表单中补充要分析的股票代码。</small>}
+              {item.scope !== "stock" && <small>可在研究表单中选择要分析的股票。</small>}
             </div>
           )}
         </DatasetResults>
@@ -341,6 +353,7 @@ export function DatasetExplorer({ onResearch }: { onResearch: StartResearch }) {
     () => "",
   );
   const route = new URLSearchParams(hash.slice(1));
+  const queryWindow = useRef<QueryWindow>({});
   const [catalog, setCatalog] = useState<Load<CatalogItem[]>>({ state: "loading" });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -364,12 +377,14 @@ export function DatasetExplorer({ onResearch }: { onResearch: StartResearch }) {
   const current = items.find((i) => i.id === (id ?? "daily")) ?? items[0];
   function pick(item: CatalogItem) {
     if (item.id === id) return;
-    const asOf = route.get("asOf");
-    const symbol = current?.scope === item.scope ? route.get("symbol") : null;
+    const { asOf, from, limit } = queryWindow.current;
+    const symbol = lastSymbol(item.scope);
     window.location.hash = datasetHref({
       dataset: item.id,
       ...(symbol ? { symbol } : {}),
       ...(asOf && item.window !== "current" ? { asOf } : {}),
+      ...(from && item.window !== "current" && item.window !== "single" ? { from } : {}),
+      ...(limit && limit !== 50 ? { limit } : {}),
     });
   }
   return (
@@ -402,7 +417,13 @@ export function DatasetExplorer({ onResearch }: { onResearch: StartResearch }) {
               此接口不在当前数据目录中，请重新选择。
             </p>
           ) : (
-            <QueryPanel key={hash} item={current} hash={hash} onResearch={onResearch} />
+            <QueryPanel
+              key={hash}
+              item={current}
+              hash={hash}
+              queryWindow={queryWindow}
+              onResearch={onResearch}
+            />
           )}
         </div>
       )}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TUSHARE_DATASETS } from "../../src/data/ashares/catalog";
-import { queryDraft, queryParams, researchSeed, shanghaiToday } from "../src/dataset-query";
+import { carryQueryWindow, queryDraft, queryParams, researchSeed, shanghaiToday } from "../src/dataset-query";
 
 const today = "2026-11-27";
 const current = { id: "stock_basic", ...TUSHARE_DATASETS.stock_basic };
@@ -9,6 +9,48 @@ const single = { id: "top_list", ...TUSHARE_DATASETS.top_list };
 const daily = { id: "daily", ...TUSHARE_DATASETS.daily };
 const industry = { id: "sw_daily", ...TUSHARE_DATASETS.sw_daily };
 const market = { id: "trade_cal", ...TUSHARE_DATASETS.trade_cal };
+
+test("switching through today's company profile retains the analyst's historical date range", () => {
+  const historical = queryDraft(
+    daily,
+    new URLSearchParams("asOf=2026-09-30&from=2026-09-01&limit=12"),
+    today,
+  );
+  const window = carryQueryWindow({}, daily.window, historical, today);
+  assert.deepEqual(window, { asOf: "2026-09-30", from: "2026-09-01", limit: 12 });
+  assert.deepEqual(
+    carryQueryWindow(window, current.window, { ...historical, asOf: today, from: "" }, today),
+    window,
+  );
+  assert.deepEqual(carryQueryWindow(window, single.window, { ...historical, asOf: "2026-08-01" }, today), {
+    asOf: "2026-08-01",
+    limit: 12,
+  });
+});
+
+test("a remembered selection fills a fresh form while an explicit link or replay retains its own scope", () => {
+  const draft = (query: string) => queryDraft(daily, new URLSearchParams(query), today, "300750.SZ");
+  assert.equal(draft("").symbol, "300750.SZ");
+  assert.equal(draft("symbol=600519.SH").symbol, "600519.SH");
+  assert.equal(draft("symbol=").symbol, "");
+  assert.equal(draft("run=1").symbol, "000001.SZ");
+});
+
+test("indices from the Tushare master list can be used for index data queries", () => {
+  const item = { id: "index_daily", ...TUSHARE_DATASETS.index_daily };
+  for (const symbol of ["000012CNY030.CSI", "39926401.CNI", "899050.BJ"]) {
+    assert.equal(
+      queryParams(item, queryDraft(item, new URLSearchParams({ symbol }), today), today).symbol,
+      symbol,
+    );
+  }
+});
+
+test("historical listings keep the original identifier from the Tushare master list", () => {
+  const form = queryDraft(daily, new URLSearchParams("symbol=T600018.SH"), today);
+  assert.equal(queryParams(daily, form, today).symbol, "T600018.SH");
+  assert.throws(() => queryParams(daily, { ...form, symbol: "T600018.SZ" }, today));
+});
 
 test("the catalogue gives different instruments and windows a valid first request", () => {
   const link = new URLSearchParams("asOf=2026-09-30&from=2010-01-01");

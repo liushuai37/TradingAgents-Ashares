@@ -2,29 +2,48 @@ import { dayOf, isCalendarDate } from "../../src/contracts/dates";
 import type { TUSHARE_DATASETS } from "../../src/data/ashares/catalog";
 import type { DatasetQuery, DatasetResult } from "../../src/data/ashares/datasets";
 import { CALENDAR_EXCHANGES, calendarExchange } from "../../src/data/ashares/exchanges";
+import { instrumentCodes } from "../../src/data/ashares/symbols";
 import type { ResearchInput } from "./task-data";
 
 export type CatalogItem = (typeof TUSHARE_DATASETS)[keyof typeof TUSHARE_DATASETS] & { id: string };
 export type QueryDraft = { symbol: string; asOf: string; from: string; limit: string };
+export type QueryWindow = { asOf?: string; from?: string; limit?: number };
+
+export function carryQueryWindow(
+  previous: QueryWindow,
+  kind: CatalogItem["window"],
+  draft: QueryDraft,
+  today: string,
+): QueryWindow {
+  const next = { ...previous };
+  const limit = Number(draft.limit);
+  if (Number.isInteger(limit) && limit > 0 && limit <= 200) next.limit = limit;
+  if (kind === "current" || !isCalendarDate(draft.asOf) || draft.asOf > today) return next;
+  next.asOf = draft.asOf;
+  const from = kind === "single" ? previous.from : draft.from;
+  if (from && isCalendarDate(from) && from <= draft.asOf) next.from = from;
+  else delete next.from;
+  return next;
+}
 export const dataApi = "/api/data/tushare";
 export const symbolInputs = {
   stock: {
-    label: "股票代码",
+    label: "股票名称或代码",
     example: "000001.SZ",
-    pattern: String.raw`[0-9]{6}\.(SH|SZ|BJ)`,
-    hint: "六位股票代码，后接 .SH、.SZ 或 .BJ",
+    pattern: instrumentCodes.stock.source,
+    hint: "请输入完整的 Tushare 沪深北股票代码，例如 000001.SZ",
   },
   index: {
-    label: "指数代码",
+    label: "指数名称或代码",
     example: "000300.SH",
-    pattern: String.raw`[0-9]{6}\.(SH|SZ|CSI|CNI)`,
-    hint: "六位指数代码，后接 .SH、.SZ、.CSI 或 .CNI",
+    pattern: instrumentCodes.index.source,
+    hint: "请输入完整的 Tushare 指数代码，例如 000300.SH 或 000012CNY030.CSI",
   },
   industry: {
-    label: "行业指数代码",
+    label: "申万指数名称或代码",
     example: "801780.SI",
-    pattern: String.raw`[0-9]{6}\.SI`,
-    hint: "六位申万行业指数代码，后接 .SI",
+    pattern: instrumentCodes.industry.source,
+    hint: "六位申万指数代码，后接 .SI",
   },
   market: {
     label: "交易所",
@@ -38,9 +57,15 @@ export function shanghaiToday(now = Date.now()) {
   return dayOf(new Date(now + 8 * 3600_000));
 }
 
-export function queryDraft(item: CatalogItem, params: URLSearchParams, today: string): QueryDraft {
+export function queryDraft(
+  item: CatalogItem,
+  params: URLSearchParams,
+  today: string,
+  lastSymbol?: string,
+): QueryDraft {
   const asOf = item.window === "current" ? today : (params.get("asOf") ?? today);
-  const symbol = (params.get("symbol") ?? symbolInputs[item.scope].example).trim().toUpperCase();
+  const preferred = params.get("run") === "1" ? undefined : lastSymbol;
+  const symbol = (params.get("symbol") ?? preferred ?? symbolInputs[item.scope].example).trim().toUpperCase();
   return {
     symbol: item.scope === "market" ? (calendarExchange(symbol) ?? "") : symbol,
     asOf,

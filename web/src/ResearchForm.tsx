@@ -5,7 +5,9 @@ import {
   FundOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
+import { InstrumentPicker } from "./InstrumentPicker";
+import { lastSymbol, rememberSymbol } from "./instrument-selection";
 import { api, modeText, type ResearchInput, request, sample, type Task } from "./task-data";
 
 export function ResearchForm({
@@ -16,6 +18,7 @@ export function ResearchForm({
   onCreate: (task: Task) => void;
 }) {
   const [input, setInput] = useState(initial ?? sample);
+  const offlineSymbol = useRef(initial?.mode === "offline" ? initial.symbol : sample.symbol);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function submit(e: FormEvent) {
@@ -60,16 +63,30 @@ export function ResearchForm({
             onChange={(e) => setInput({ ...input, question: e.target.value })}
           />
           <div className="form-pair">
-            <label>
-              证券代码
-              <input
+            {input.mode === "tushare" ? (
+              <InstrumentPicker
+                id="research-symbol"
+                label="研究股票"
+                kind="stock"
                 required
-                pattern={String.raw`[0-9]{6}\.(SH|SZ|BJ)`}
-                title="六位证券代码及交易所后缀，例如 600519.SH"
                 value={input.symbol}
-                onChange={(e) => setInput({ ...input, symbol: e.target.value.toUpperCase() })}
+                onChange={(symbol) => {
+                  rememberSymbol("stock", symbol);
+                  setInput({ ...input, symbol });
+                }}
               />
-            </label>
+            ) : (
+              <label>
+                证券代码
+                <input
+                  required
+                  pattern={String.raw`[0-9]{6}\.(SH|SZ|BJ)`}
+                  title="六位证券代码及交易所后缀，例如 600519.SH"
+                  value={input.symbol}
+                  onChange={(e) => setInput({ ...input, symbol: e.target.value.toUpperCase() })}
+                />
+              </label>
+            )}
             <label>
               数据截止日
               <input
@@ -90,7 +107,16 @@ export function ResearchForm({
                     name="mode"
                     value={mode}
                     checked={input.mode === mode}
-                    onChange={() => setInput({ ...input, mode })}
+                    onChange={() => {
+                      if (input.mode === "offline") offlineSymbol.current = input.symbol;
+                      else rememberSymbol("stock", input.symbol);
+                      setInput({
+                        ...input,
+                        mode,
+                        symbol:
+                          mode === "offline" ? offlineSymbol.current : (lastSymbol("stock") ?? input.symbol),
+                      });
+                    }}
                   />
                   {mode === "offline" ? <ExperimentOutlined /> : <FundOutlined />} {modeText(mode)}
                 </label>
