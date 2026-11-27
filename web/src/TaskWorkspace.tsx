@@ -16,7 +16,12 @@ import {
 } from "@ant-design/icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
-import type { ComparisonSnapshot, DatasetSnapshot, MarketSnapshot } from "../../src/web/evidence";
+import type {
+  ComparisonSnapshot,
+  DatasetSnapshot,
+  ExtensionSnapshot,
+  MarketSnapshot,
+} from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -33,6 +38,7 @@ import {
   taskHref,
 } from "./task-data";
 import { useResearch } from "./useResearch";
+import { ExtensionEvidence, WorkflowProgress } from "./WorkflowDetails";
 
 const ResearchStudio = lazy(() =>
   import("./ResearchStudio").then(({ ResearchStudio }) => ({ default: ResearchStudio })),
@@ -53,6 +59,8 @@ function EvidenceDetail({
   table,
   comparison,
   market,
+  extension,
+  onEvidence,
   close,
   showChart,
 }: {
@@ -61,6 +69,8 @@ function EvidenceDetail({
   table?: DatasetSnapshot;
   comparison?: ComparisonSnapshot;
   market?: MarketSnapshot;
+  extension?: ExtensionSnapshot;
+  onEvidence: (id: string) => void;
   close: () => void;
   showChart?: (id: string) => void;
 }) {
@@ -112,20 +122,24 @@ function EvidenceDetail({
             </dd>
           </div>
         )}
-        {tool?.source && (
+        {(tool?.source || extension?.source) && (
           <div>
             <dt>数据来源</dt>
-            <dd>{tool.source}</dd>
+            <dd>{tool?.source ?? extension?.source}</dd>
           </div>
         )}
-        {tool?.asOf && (
+        {(tool?.asOf || extension?.asOf) && (
           <div>
             <dt>截至</dt>
-            <dd>{tool.asOf}</dd>
+            <dd>{tool?.asOf ?? extension?.asOf}</dd>
           </div>
         )}
       </dl>
-      {tool?.summary && <p>{tool.summary}</p>}
+      {extension ? (
+        <ExtensionEvidence item={extension} onEvidence={onEvidence} />
+      ) : (
+        tool?.summary && <p>{tool.summary}</p>
+      )}
       {market && (
         <Suspense fallback={<p role="status">正在打开市场证据…</p>}>
           <MarketDetail market={market.market} />
@@ -149,7 +163,7 @@ function EvidenceDetail({
             <DatabaseOutlined /> 按此条件查询
           </a>
         </>
-      ) : !market && !comparison && rows?.length ? (
+      ) : !market && !comparison && !extension && rows?.length ? (
         <div className="preview-scroll">
           <table>
             <caption>工具返回预览</caption>
@@ -165,7 +179,7 @@ function EvidenceDetail({
           </table>
         </div>
       ) : (
-        !tool && <p className="muted">该引用在已保存的事件中没有工具返回预览。</p>
+        !tool && !extension && <p className="muted">该引用在已保存的事件中没有工具返回预览。</p>
       )}
       {showChart && (
         <button className="primary" type="button" onClick={() => showChart(id)}>
@@ -198,6 +212,7 @@ export function TaskWorkspace({
     tables,
     comparisons,
     markets,
+    extensions,
     report,
     connection,
     error,
@@ -264,6 +279,11 @@ export function TaskWorkspace({
           </span>
           <b>{info.symbol}</b>
           <span>{modeText(info.mode)}</span>
+          {task.config?.workflow && (
+            <span>
+              {task.config.workflow.label} · v{task.config.workflow.version}
+            </span>
+          )}
         </div>
         <div className="banner-title">
           <h1>{info.question.length > 100 ? `${info.question.slice(0, 100)}…` : info.question}</h1>
@@ -283,7 +303,11 @@ export function TaskWorkspace({
               <RobotOutlined /> {report.model}
             </span>
           )}
-          <button type="button" className="repeat-button" onClick={() => onRepeat(info)}>
+          <button
+            type="button"
+            className="repeat-button"
+            onClick={() => onRepeat({ ...info, workflowId: info.workflowId ?? task.config?.workflow?.id })}
+          >
             <ReloadOutlined />
             复用研究条件
           </button>
@@ -449,6 +473,14 @@ export function TaskWorkspace({
           <ResearchStudio task={task} events={events} reportReady={Boolean(report)} onEvidence={setDetail} />
         </Suspense>
       )}
+      {view === "flow" && task.config?.workflow && (
+        <WorkflowProgress
+          workflow={task.config.workflow}
+          status={task.status}
+          events={events}
+          onEvidence={setDetail}
+        />
+      )}
       {(view === "overview" || view === "flow") && (
         <ResearchFlow events={events} status={task.status} onEvidence={setDetail} />
       )}
@@ -483,6 +515,8 @@ export function TaskWorkspace({
           table={tables.find((t) => t.evidence === detail)}
           comparison={comparisons.find((c) => c.evidence === detail)}
           market={markets.find((item) => item.evidence === detail)}
+          extension={extensions.find((item) => item.evidence === detail)}
+          onEvidence={setDetail}
           close={() => setDetail("")}
           showChart={series.some((s) => s.evidence === detail) ? showChart : undefined}
         />

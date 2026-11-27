@@ -1,4 +1,5 @@
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   BarChartOutlined,
   BranchesOutlined,
@@ -38,7 +39,11 @@ const ComparisonPage = lazy(() =>
   import("./ComparisonPage").then(({ ComparisonPage }) => ({ default: ComparisonPage })),
 );
 const MarketPage = lazy(() => import("./MarketPage").then(({ MarketPage }) => ({ default: MarketPage })));
+const WorkflowsPage = lazy(() =>
+  import("./WorkflowsPage").then(({ WorkflowsPage }) => ({ default: WorkflowsPage })),
+);
 const pageTitles = {
+  workflows: "研究工作流",
   breadth: "市场广度",
   rotation: "行业轮动",
   comparison: "相对表现",
@@ -176,6 +181,10 @@ function App() {
               <HeatMapOutlined />
               行业轮动
             </a>
+            <a href="#view=workflows" aria-current={page === "workflows" ? "page" : undefined}>
+              <ApartmentOutlined />
+              研究工作流
+            </a>
             <a href="#view=settings" aria-current={page === "settings" ? "page" : undefined}>
               <SettingOutlined />
               研究设置
@@ -232,6 +241,16 @@ function App() {
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
           {page === "settings" && <SettingsPage />}
+          {page === "workflows" && (
+            <Suspense fallback={<p role="status">正在打开工作流目录…</p>}>
+              <WorkflowsPage
+                onWorkflow={(workflow) => {
+                  setSeed(undefined);
+                  window.location.hash = String(new URLSearchParams({ view: "new", workflow }));
+                }}
+              />
+            </Suspense>
+          )}
           {(page === "breadth" || page === "rotation") && (
             <Suspense fallback={<p role="status">正在打开市场研究…</p>}>
               <MarketPage key={hash} kind={page} hash={hash} onResearch={newTask} />
@@ -255,7 +274,12 @@ function App() {
                 </span>
                 <h1>发起研究</h1>
               </header>
-              <ResearchForm key={JSON.stringify(seed)} initial={seed} onCreate={created} />
+              <ResearchForm
+                key={JSON.stringify([seed, params.get("workflow")])}
+                initial={seed}
+                initialWorkflowId={params.get("workflow") ?? undefined}
+                onCreate={created}
+              />
             </>
           )}
           {page === "task" &&

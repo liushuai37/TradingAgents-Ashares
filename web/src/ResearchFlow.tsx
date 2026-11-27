@@ -28,6 +28,8 @@ const states = {
 const toolTitles: Record<string, string> = {
   ashare_comparison: "个股、行业与市场对比",
   ashare_market: "市场广度与行业轮动",
+  audit_price_series: "核验行情证据",
+  mcp_price_method: "读取复核方法（MCP）",
   price_history: "行情日线",
   quote: "收盘报价",
   run_agent: "委派研究",

@@ -11,8 +11,8 @@ import {
 import { modeText, type ResearchInput, request } from "./task-data";
 import "./research-settings.css";
 
-export function useConsoleSettings() {
-  const [settings, setSettings] = useState<ConsoleSettings>();
+export function useConsoleResource<T>(path: string) {
+  const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const active = useRef<AbortController>(undefined);
   const retry = useCallback(() => {
@@ -20,18 +20,23 @@ export function useConsoleSettings() {
     const controller = new AbortController();
     active.current = controller;
     setError("");
-    request<ConsoleSettings>("/api/settings", { signal: controller.signal, cache: "no-store" })
+    request<T>(path, { signal: controller.signal, cache: "no-store" })
       .then((result) => {
-        if (!controller.signal.aborted) setSettings(result);
+        if (!controller.signal.aborted) setData(result);
       })
       .catch((err: Error) => {
         if (!controller.signal.aborted) setError(err.message);
       });
-  }, []);
+  }, [path]);
   useEffect(() => {
     retry();
     return () => active.current?.abort();
   }, [retry]);
+  return { data, error, retry };
+}
+
+export function useConsoleSettings() {
+  const { data: settings, error, retry } = useConsoleResource<ConsoleSettings>("/api/settings");
   return { settings, error, retry };
 }
 
@@ -119,6 +124,14 @@ export function TaskConfigSummary({ config }: { config?: ResearchConfigSnapshot 
       <summary>提交时的研究配置</summary>
       {config ? (
         <dl className="fact-list">
+          <div>
+            <dt>工作流版本</dt>
+            <dd>
+              {config.workflow
+                ? `${config.workflow.label} · v${config.workflow.version}`
+                : "此任务未记录工作流版本"}
+            </dd>
+          </div>
           <div>
             <dt>模型</dt>
             <dd>{config.modelProfile}</dd>

@@ -134,6 +134,7 @@ export function researchFlow(events: readonly EventEnvelope[]) {
     ordered,
     agents: [...runs.values()],
     roots,
+    tools: nodes.filter((node): node is ToolNode => node.kind === "tool"),
     agentCount: runs.size,
     callCount,
     answer,

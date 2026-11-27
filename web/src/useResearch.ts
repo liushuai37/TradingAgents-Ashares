@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Report } from "../../src/cli/report/report";
 import type { EventEnvelope } from "../../src/contracts/events";
-import type { ComparisonSnapshot, DatasetSnapshot, MarketSnapshot } from "../../src/web/evidence";
+import type {
+  ComparisonSnapshot,
+  DatasetSnapshot,
+  ExtensionSnapshot,
+  MarketSnapshot,
+} from "../../src/web/evidence";
 import type { EvidenceSeries } from "./EvidencePanel";
 import { activeTask, advanceTask, api, request, type Task, type TaskStatus } from "./task-data";
 
@@ -13,6 +18,7 @@ export function useResearch(id: string, refreshList: () => void) {
   const [tables, setTables] = useState<DatasetSnapshot[]>([]);
   const [comparisons, setComparisons] = useState<ComparisonSnapshot[]>([]);
   const [markets, setMarkets] = useState<MarketSnapshot[]>([]);
+  const [extensions, setExtensions] = useState<ExtensionSnapshot[]>([]);
   const [report, setReport] = useState<Report>();
   const [connection, setConnection] = useState("");
   const [error, setError] = useState("");
@@ -75,6 +81,7 @@ export function useResearch(id: string, refreshList: () => void) {
       tables?: DatasetSnapshot[];
       comparisons?: ComparisonSnapshot[];
       markets?: MarketSnapshot[];
+      extensions?: ExtensionSnapshot[];
     }>(`${path}/evidence`, {
       signal: controller.signal,
       cache: snapVersion || attempt ? "reload" : "default",
@@ -85,6 +92,7 @@ export function useResearch(id: string, refreshList: () => void) {
           setTables(data.tables ?? []);
           setComparisons(data.comparisons ?? []);
           setMarkets(data.markets ?? []);
+          setExtensions(data.extensions ?? []);
           setSeriesError("");
         }
       })
@@ -120,6 +128,7 @@ export function useResearch(id: string, refreshList: () => void) {
     tables,
     comparisons,
     markets,
+    extensions,
     report,
     connection,
     error,

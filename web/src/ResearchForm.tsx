@@ -9,20 +9,39 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { lastSymbol, rememberSymbol } from "./instrument-selection";
 import { ResearchParameters, useConsoleSettings } from "./ResearchSettings";
-import { submissionIntent } from "./research-config";
+import { depthSteps, submissionIntent } from "./research-config";
 import { api, modeText, type ResearchInput, request, sample, type Task } from "./task-data";
+import { useWorkflows, WorkflowExtensions } from "./WorkflowExtensions";
+import { workflowRestriction } from "./workflow-data";
 
 export function ResearchForm({
   initial,
+  initialWorkflowId,
   onCreate,
 }: {
   initial?: ResearchInput;
+  initialWorkflowId?: string;
   onCreate: (task: Task) => void;
 }) {
-  const [input, setInput] = useState(initial ?? sample);
+  const [input, setInput] = useState<ResearchInput>(() =>
+    initialWorkflowId ? { ...sample, workflowId: initialWorkflowId } : (initial ?? sample),
+  );
   const marketScope = input.symbol === "A股市场";
   const pinned = Boolean(input.comparisonId || input.marketId);
   const { settings, error: settingsError, retry } = useConsoleSettings();
+  const { data: catalog, error: catalogError, retry: loadCatalog } = useWorkflows();
+  const selectedId = input.workflowId ?? "general";
+  const workflow = catalog?.workflows.find((flow) => flow.id === selectedId);
+  const steps =
+    input.mode === "tushare" && settings
+      ? depthSteps(settings, input.depth ?? settings.defaults.defaultDepth)
+      : undefined;
+  const workflowIssue = workflow
+    ? workflowRestriction(workflow, input, steps)
+    : selectedId !== "general" && (catalog || catalogError)
+      ? "此工作流暂不可用。请重新读取目录或选择通用研究。"
+      : "";
+  const validating = selectedId !== "general" && !catalog && !catalogError;
   const choseMode = useRef(false);
   const editedSymbol = useRef(false);
   const lastIntent = useRef<ReturnType<typeof submissionIntent>>(undefined);
@@ -48,7 +67,7 @@ export function ResearchForm({
   const unavailable = input.mode === "tushare" && (!settings?.tushareConfigured || missingModel);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (pending) return;
+    if (pending || validating || workflowIssue) return;
     choseMode.current = true;
     setPending(true);
     setError("");
@@ -115,6 +134,34 @@ export function ResearchForm({
             <option value="stock">个股</option>
             <option value="market">A 股市场</option>
           </select>
+          <label htmlFor="research-workflow">研究工作流</label>
+          <select
+            id="research-workflow"
+            value={selectedId}
+            aria-describedby="workflow-help"
+            onChange={(e) => setInput({ ...input, workflowId: e.target.value })}
+          >
+            {!catalog && <option value="general">通用研究</option>}
+            {!workflow && selectedId !== "general" && <option value={selectedId}>{selectedId}</option>}
+            {catalog?.workflows.map((flow) => (
+              <option key={flow.id} value={flow.id}>
+                {flow.label}
+              </option>
+            ))}
+          </select>
+          <p id="workflow-help" className={workflowIssue ? "error-note" : "muted"} aria-live="polite">
+            {workflowIssue ||
+              workflow?.description ||
+              (catalogError ? "可继续使用通用研究。" : "正在读取工作流…")}{" "}
+          </p>
+          {catalogError && (
+            <p role="status" className="error-note">
+              工作流目录读取失败 · {catalogError}{" "}
+              <button type="button" onClick={loadCatalog}>
+                重新读取
+              </button>
+            </p>
+          )}
           <div className="form-pair">
             {marketScope ? null : input.mode === "tushare" && !input.comparisonId ? (
               <InstrumentPicker
@@ -240,7 +287,9 @@ export function ResearchForm({
           <button
             type="submit"
             className="primary"
-            disabled={pending || unavailable || !input.question.trim()}
+            disabled={
+              pending || validating || unavailable || Boolean(workflowIssue) || !input.question.trim()
+            }
           >
             {pending ? "正在发起…" : "发起研究"}
             <ArrowRightOutlined />
@@ -266,7 +315,19 @@ export function ResearchForm({
             <dd>{modeText(input.mode)}</dd>
           </div>
         </dl>
-        <p>运行后可沿 Agent 的工具调用查看原始行情，并从报告引用回到对应证据。</p>
+        {workflow && (
+          <>
+            <h3>
+              {workflow.label} <small>v{workflow.version}</small>
+            </h3>
+            <ol className="workflow-sidebar-nodes">
+              {workflow.nodes.map((node) => (
+                <li key={node.id}>{node.label}</li>
+              ))}
+            </ol>
+            {catalog && <WorkflowExtensions workflow={workflow} catalog={catalog} />}
+          </>
+        )}
       </aside>
     </div>
   );
