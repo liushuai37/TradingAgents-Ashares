@@ -6,6 +6,7 @@ from pathlib import Path
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 import time
@@ -156,8 +157,8 @@ class ConsoleTest(unittest.TestCase):
         self.launch()
         self.assertEqual(self.request(path + "/report"), report)
         self.assertEqual(self.request(path + "/evidence"), {"series": series})
-        self.assertEqual(self.request(path + "/events", headers={"Last-Event-ID": str(events[2]["seq"])}),
-                         frames[3:])
+        resumed = self.request(path + "/events", headers={"Last-Event-ID": str(events[2]["seq"])})
+        self.assertEqual(resumed, [("progress", e) for e in events[3:]] + [frames[-1]])
 
     def test_instrument_directory_validates_pages_and_searches_one_gateway_snapshot(self):
         base = self.url.split("/api/research")[0] + "/api/data/tushare/instruments?"
@@ -184,25 +185,56 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(provider.call_args.args, (["--instruments", "stock"],))
 
     def test_failed_tasks_and_invalid_input(self):
-        ids = []
-        for data in [dict(SAMPLE, date="2020-01-02"), dict(SAMPLE, mode="tushare")]:
-            with self.subTest(mode=data["mode"]):
-                path = "/" + self.request("", data)["id"]
-                ids.insert(0, path[1:])
-                frames = self.request(path + "/events")
-                self.assertEqual(frames[-1][1]["status"], "failed")
-                self.assertTrue(self.request(path)["error"])
-                self.assertEqual(self.request(path + "/evidence"), {"series": []})
-                with self.assertRaises(HTTPError) as caught:
-                    self.request(path + "/report")
-                self.assertEqual(caught.exception.code, 409)
+        path = "/" + self.request("", dict(SAMPLE, date="2020-01-02"))["id"]
+        frames = self.request(path + "/events")
+        self.assertEqual(frames[-1][1]["status"], "failed")
+        self.assertTrue(self.request(path)["error"])
+        self.assertEqual(self.request(path + "/evidence"), {"series": []})
+        with self.assertRaises(HTTPError) as caught:
+            self.request(path + "/report")
+        self.assertEqual(caught.exception.code, 409)
+        with patch("server.settings.read_runtime", return_value={"tushareConfigured": False, "defaultProfile": None}), \
+                self.assertRaises(HTTPError) as unconfigured:
+            self.request("", dict(SAMPLE, mode="tushare"))
+        self.assertEqual(unconfigured.exception.code, 422)
         history = self.request("")["tasks"]
-        self.assertEqual([job["id"] for job in history], ids)
+        self.assertEqual([job["id"] for job in history], [path[1:]])
         self.assertTrue(all(job["createdAt"] for job in history))
         self.assertEqual(self.request("?limit=1&offset=1")["tasks"], history[1:])
         with self.assertRaises(HTTPError) as caught:
             self.request("", dict(SAMPLE, symbol="AAPL"))
         self.assertEqual(caught.exception.code, 422)
+
+    def test_queue_survives_api_restart_and_external_worker_runs_retry(self):
+        self.stop()
+        with patch.dict(os.environ, RESEARCH_EMBEDDED_WORKER="0"):
+            self.launch()
+            headers = {"Idempotency-Key": "submit-once"}
+            original = self.request("", SAMPLE, headers)
+            self.assertEqual(original["status"], "queued")
+            self.assertEqual(self.request("", SAMPLE, headers)["id"], original["id"])
+            with self.assertRaises(HTTPError) as conflict:
+                self.request("", dict(SAMPLE, question="different"), headers)
+            self.assertEqual(conflict.exception.code, 409)
+            path = "/" + original["id"]
+            self.assertEqual(self.request(path + "/cancel", {})["status"], "cancelled")
+            retried = self.request(path + "/retry", {}, {"Idempotency-Key":"try-again"})
+            self.assertEqual(self.request(path + "/retry", {}, {"Idempotency-Key":"try-again"})["id"], retried["id"])
+            self.assertEqual(retried["config"], original["config"])
+            self.assertEqual(self.request(path)["retryIds"], [retried["id"]])
+            self.assertEqual(self.request("?symbol=600519&status=queued")["tasks"][0]["id"], retried["id"])
+            self.stop()
+            self.launch()
+            child = subprocess.Popen([sys.executable, "-m", "server.worker"], stdout=subprocess.DEVNULL,
+                                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                frames = self.request("/" + retried["id"] + "/events")
+                self.assertEqual(frames[-1][1]["status"], "succeeded", frames[-1][1]["error"])
+                self.assertEqual(self.request("/" + retried["id"] + "/report")["model"], "offline-fixture")
+                self.assertEqual(self.request(path)["status"], "cancelled")
+            finally:
+                child.terminate()
+                child.wait(timeout=10)
 
     def test_tushare_data_without_a_model(self):
         base = self.url.removesuffix("/api/research/tasks") + "/api/data/tushare"

@@ -1,26 +1,27 @@
-"""Single-worker FastAPI host for the v1 A-share console."""
+"""FastAPI host for the v1 A-share research console."""
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore
 from typing import Literal
-from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.exc import SQLAlchemyError
 
 from .instruments import InstrumentDirectory
-from .store import Store
+from .settings import settings_router, resolve_task_config
+from .store import Store, TERMINAL
+from .worker import Workers, database_url, worker_command
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = "/api/research/tasks"
@@ -35,6 +36,8 @@ class ResearchInput(BaseModel):
     date: Date
     question: str = Field(min_length=1, max_length=2000)
     mode: Literal["offline", "tushare"]
+    modelProfile: str | None = Field(None, min_length=1, max_length=200)
+    depth: Literal["quick", "standard", "deep"] | None = None
 
     @field_validator("date")
     @classmethod
@@ -42,14 +45,6 @@ class ResearchInput(BaseModel):
         if value > datetime.now(timezone(timedelta(hours=8))).date():
             raise ValueError("研究日期不能晚于上海当地日期")
         return value
-
-
-def database_url():
-    if url := os.getenv("RESEARCH_DATABASE_URL"):
-        return url
-    directory = ROOT / ".research"
-    directory.mkdir(exist_ok=True)
-    return f"sqlite:///{(directory / 'console.sqlite3').as_posix()}"
 
 
 def instrument_cache_dir(database):
@@ -62,103 +57,38 @@ def instrument_cache_dir(database):
     return ROOT / ".research" / "instruments"
 
 
-def worker_command(script="src/web/worker.ts"):
-    # npm ci installs the same Bun runtime the release uses for tests and compilation.
-    # The npm package names its native binary bun.exe on every supported OS.
-    local = ROOT / "node_modules" / "bun" / "bin" / "bun.exe"
-    runtime = str(local) if local.is_file() else shutil.which("bun")
-    if not runtime:
-        raise RuntimeError("找不到 Bun。请在仓库根目录执行 npm ci。")
-    return [runtime, str(ROOT / script)]
-
-
-def public_error(message):
-    for key, secret in os.environ.items():
-        if secret and (key.endswith(("_TOKEN", "_API_KEY", "_PASSWORD")) or key == "RESEARCH_DATABASE_URL"):
-            message = message.replace(secret, "***")
-    return message[:1000]
-
-
-class Workers:
-    def __init__(self, store):
-        self.store = store
-        self.pool = ThreadPoolExecutor(max_workers=2)
-        self.slots = BoundedSemaphore(2)
-        self.lock = Lock()
-        self.children = set()
-        self.closing = False
-
-    def start(self, data):
-        if not self.slots.acquire(blocking=False):
-            raise HTTPException(429, "已有两项研究在执行，请稍后再试。")
+async def expire_abandoned_jobs(store, stop):
+    while not stop.is_set():
         try:
-            job = dict(id=str(uuid4()), status="running", input=data, error=None)
-            job = self.store.create(job)
-            self.pool.submit(self.run, job)
-            return job
-        except Exception:
-            self.slots.release()
-            raise
-
-    def run(self, job):
-        child = None
-        try:
-            with self.lock:
-                if self.closing:
-                    raise RuntimeError("研究服务已关闭")
-                child = subprocess.Popen(worker_command(), cwd=ROOT, stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                self.children.add(child)
-            child.stdin.write(json.dumps(job["input"], ensure_ascii=False).encode())
-            child.stdin.close()
-            report = error = None
-            with child.stdout:
-                for line in child.stdout:
-                    frame = json.loads(line)
-                    if "event" in frame:
-                        self.store.event(job["id"], frame["event"], frame.get("series"), frame.get("table"))
-                    elif "report" in frame:
-                        report = frame["report"]
-                    elif "error" in frame:
-                        error = frame["error"]
-            if child.wait() or error or report is None:
-                raise RuntimeError(error or "研究进程结束，未生成完整报告。")
-            self.store.finish(job["id"], "succeeded", report=report)
-        except Exception as exc:
-            self.store.finish(job["id"], "failed", error=public_error(str(exc)))
-        finally:
-            if child is not None:
-                if child.poll() is None:
-                    child.kill()
-                child.wait()
-                with self.lock:
-                    self.children.discard(child)
-            self.slots.release()
-
-    def close(self):
-        with self.lock:
-            self.closing = True
-            for child in self.children:
-                if child.poll() is None:
-                    child.terminate()
-        self.pool.shutdown(wait=True)
+            await asyncio.wait_for(stop.wait(), timeout=5)
+        except TimeoutError:
+            try:
+                await asyncio.to_thread(store.reap_expired)
+            except SQLAlchemyError:
+                logging.warning("任务租约检查暂不可用，稍后重试")
 
 
 @asynccontextmanager
 async def lifespan(app):
     store = Store(database_url())
     app.state.store = store
-    app.state.workers = Workers(store)
+    app.state.workers = Workers(store, worker_command) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
     app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
+    stop = asyncio.Event()
+    reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
     try:
         yield
     finally:
+        stop.set()
+        await reaper
         app.state.instruments.close()
-        app.state.workers.close()
+        if app.state.workers is not None:
+            app.state.workers.close()
         store.db.dispose()
 
 
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
+app.include_router(settings_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
@@ -215,8 +145,32 @@ def data_query(dataset: str = Query(pattern=r"^[a-z][a-z0-9_]{0,49}$"), asOf: Da
 
 
 @app.post(TASKS, status_code=202)
-def start(data: ResearchInput):
-    return app.state.workers.start(data.model_dump(mode="json"))
+def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
+    store = app.state.store
+    payload = data.model_dump(mode="json", exclude_none=True)
+    existing = store.existing_request(payload, idempotency_key)
+    if existing:
+        return existing
+    return store.enqueue(payload, resolve_task_config(store, payload), idempotency_key)
+
+
+@app.post(TASKS + "/{task_id}/cancel")
+def cancel_task(task_id: str):
+    return app.state.store.cancel(task_id)
+
+
+@app.post(TASKS + "/{task_id}/retry", status_code=202)
+def retry_task(task_id: str, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
+    store = app.state.store
+    original = get_task(task_id)
+    if original["status"] not in ("failed", "cancelled"):
+        raise HTTPException(409, "仅失败或已取消的任务可以重试。")
+    payload = original["input"]
+    existing = store.existing_request(payload, idempotency_key, task_id)
+    if existing:
+        return existing
+    config = original["config"] if original["config"] is not None else resolve_task_config(store, payload)
+    return store.enqueue(payload, config, idempotency_key, task_id)
 
 
 @app.get(TASKS + "/{task_id}")
@@ -228,8 +182,10 @@ def get_task(task_id: str):
 
 
 @app.get(TASKS)
-def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
-    return {"tasks": app.state.store.history(limit, offset)}
+def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+               status: Literal["queued", "running", "cancelling", "cancelled", "succeeded", "failed"] | None = None,
+               symbol: str | None = Query(None, pattern=r"(?i)^(?:[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)$")):
+    return {"tasks": app.state.store.history(limit, offset, status, symbol.upper() if symbol else None)}
 
 
 @app.get(TASKS + "/{task_id}/evidence")
@@ -247,6 +203,33 @@ def get_report(task_id: str):
     return app.state.store.report(task_id)
 
 
+async def research_stream(task_id, after):
+    cursor = after
+    idle = 0
+    last_status = None
+    while True:
+        # Read status first so completion can never overtake its final events.
+        job = await asyncio.to_thread(get_task, task_id)
+        if job["status"] != last_status and job["status"] not in TERMINAL:
+            last_status = job["status"]
+            yield f"event: status\ndata: {json.dumps({'status': last_status})}\n\n"
+        envelopes = await asyncio.to_thread(app.state.store.since, task_id, cursor)
+        for envelope in envelopes:
+            cursor = envelope["seq"]
+            yield f"id: {cursor}\nevent: progress\ndata: {json.dumps(envelope, ensure_ascii=False)}\n\n"
+        if len(envelopes) == 100:
+            continue
+        if job["status"] in TERMINAL:
+            payload = {"status": job["status"], "error": job["error"]}
+            yield f"event: terminal\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            return
+        idle = 0 if envelopes else idle + 1
+        if idle == 60:
+            yield ": heartbeat\n\n"
+            idle = 0
+        await asyncio.sleep(0.15)
+
+
 @app.get(TASKS + "/{task_id}/events")
 def stream_events(task_id: str, after: int = Query(-1, ge=-1, le=10**15 - 1),
                   last_event_id: str | None = Header(None)):
@@ -256,29 +239,7 @@ def stream_events(task_id: str, after: int = Query(-1, ge=-1, le=10**15 - 1),
             raise HTTPException(400, "事件游标无效")
         after = max(after, int(last_event_id))
 
-    async def stream():
-        cursor = after
-        idle = 0
-        while True:
-            # Read status first so completion can never overtake its final events.
-            job = await asyncio.to_thread(get_task, task_id)
-            envelopes = await asyncio.to_thread(app.state.store.since, task_id, cursor)
-            for envelope in envelopes:
-                cursor = envelope["seq"]
-                yield f"id: {cursor}\nevent: progress\ndata: {json.dumps(envelope, ensure_ascii=False)}\n\n"
-            if len(envelopes) == 100:
-                continue
-            if job["status"] != "running":
-                payload = {"status": job["status"], "error": job["error"]}
-                yield f"event: terminal\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                return
-            idle = 0 if envelopes else idle + 1
-            if idle == 60:
-                yield ": heartbeat\n\n"
-                idle = 0
-            await asyncio.sleep(0.15)
-
-    return StreamingResponse(stream(), media_type="text/event-stream",
+    return StreamingResponse(research_stream(task_id, after), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
