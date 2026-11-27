@@ -130,5 +130,16 @@ export function researchFlow(events: readonly EventEnvelope[]) {
     const end = Date.parse(node.ended);
     return end >= start ? [{ node, start, end }] : [];
   });
-  return { roots, agentCount: runs.size, callCount, answer, stopReason, citations, milestones, intervals };
+  return {
+    ordered,
+    agents: [...runs.values()],
+    roots,
+    agentCount: runs.size,
+    callCount,
+    answer,
+    stopReason,
+    citations,
+    milestones,
+    intervals,
+  };
 }
