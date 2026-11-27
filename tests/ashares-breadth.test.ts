@@ -9,16 +9,16 @@ const calendar = [
   ["20260920", 0],
 ];
 type Page = { rows: unknown[][]; more?: boolean };
-function provider(pages: Page[], days = calendar) {
+function provider(pages: Page[], days = calendar, exchange = "SSE") {
   const calls: { api_name: string; params: Record<string, string | number> }[] = [];
   const fetcher: typeof fetch = Object.assign(
     async (_url: unknown, init?: RequestInit) => {
       const call = JSON.parse(String(init?.body));
       calls.push(call);
       const cal = call.api_name === "trade_cal";
-      const page: Page = cal ? { rows: days } : (pages.shift() ?? { rows: [] });
+      const page: Page = cal ? { rows: days.map((d) => [exchange, ...d]) } : (pages.shift() ?? { rows: [] });
       const data = {
-        fields: cal ? ["cal_date", "is_open"] : ["ts_code", "trade_date", "pct_chg", "amount"],
+        fields: cal ? ["exchange", "cal_date", "is_open"] : ["ts_code", "trade_date", "pct_chg", "amount"],
         items: page.rows,
         has_more: page.more,
       };
@@ -125,4 +125,10 @@ test("sample uses fixed observations and respects source, period, and trading ca
 test("refuses a provider that promises another page but returns none", async () => {
   const p = provider([{ rows: [bar("600010.SH", 1, 5)], more: true }, { rows: [] }]);
   await expect(queryBreadth(query, p.options)).rejects.toMatchObject({ kind: "unavailable" });
+});
+
+test("validates the calendar exchange before counting quotes", async () => {
+  const p = provider([{ rows: [bar("600010.SH", 1, 5)] }], calendar, "SZSE");
+  await expect(queryBreadth(query, p.options)).rejects.toMatchObject({ kind: "unavailable" });
+  expect(p.calls.map((c) => c.api_name)).toEqual(["trade_cal"]);
 });

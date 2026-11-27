@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { addDays, daysBetween, isCalendarDate } from "../../contracts/dates.js";
+import { daysBetween, isCalendarDate } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
-import { planDataset, TUSHARE_DATASETS } from "./catalog.js";
+import { planDataset } from "./catalog.js";
 import { type Cell, readTushareTable } from "./datasets.js";
+import { marketTradingDays } from "./market-calendar.js";
 import { SAMPLE } from "./sample.js";
 import { instrumentCodes } from "./symbols.js";
 import { requestTushareTable, type TushareOptions } from "./tushare.js";
@@ -106,28 +107,8 @@ async function tradingDay(date: string, options: Options) {
   }
   throw unavailable("日线分页不完整，无法统计市场广度。");
 }
-async function openDates(query: BreadthQuery, params: Record<string, string>, options: Options) {
-  const columns = ["cal_date", "is_open"];
-  const raw = await requestTushareTable(
-    "trade_cal",
-    params,
-    TUSHARE_DATASETS.trade_cal.fields,
-    options,
-    options.signal,
-  );
-  const { records, more } = readTushareTable(raw, columns);
-  const byDay = new Map(records.map(({ cal_date, is_open }) => [cal_date, is_open]));
-  if (more || byDay.size !== records.length) throw unavailable("交易日历含重复或未取完的日期。");
-  const dates: string[] = [];
-  for (let date = query.from; date <= query.asOf; date = addDays(date, 1)) {
-    const open = byDay.get(date.replaceAll("-", ""));
-    if (open === 1 || open === "1") dates.push(date);
-    else if (open !== 0 && open !== "0") throw unavailable("交易日历缺少日期或开市状态。");
-  }
-  return dates;
-}
-async function livePoints(query: BreadthQuery, params: Record<string, string>, options: Options) {
-  const dates = await openDates(query, params, options);
+async function livePoints(query: BreadthQuery, options: Options) {
+  const dates = await marketTradingDays(query, options);
   const points: Point[] = [];
   // A stock cross-section is thousands of rows. Bound concurrent downloads and release each day after aggregation.
   for (let i = 0; i < dates.length; i += 3)
@@ -157,7 +138,7 @@ export async function queryBreadth(query: BreadthQuery, options: Options = {}): 
     throw new DataError("invalid", "请选择有效来源和日期，市场广度每次最多查询 31 个自然日。", {
       source: "市场广度",
     });
-  const plan = planDataset("trade_cal", {
+  planDataset("trade_cal", {
     from: query.from,
     to: query.asOf,
     asOf: query.asOf,
@@ -165,7 +146,7 @@ export async function queryBreadth(query: BreadthQuery, options: Options = {}): 
   });
   const offline = query.mode === "offline";
   const source = offline ? "离线合成样本" : "Tushare";
-  const points = offline ? samplePoints(query) : await livePoints(query, plan.params, options);
+  const points = offline ? samplePoints(query) : await livePoints(query, options);
   if (!points.length)
     throw new DataError("no_data", offline ? "所选区间没有离线市场广度样本。" : "所选区间没有开市日。", {
       source,
