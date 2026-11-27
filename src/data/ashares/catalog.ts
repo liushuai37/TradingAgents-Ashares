@@ -1,5 +1,6 @@
 import { addDays, dayOf, earlierDate, isCalendarDate } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
+import { calendarExchange } from "./exchanges.js";
 
 type Scope = "stock" | "market" | "index" | "industry";
 type WindowKind =
@@ -50,7 +51,7 @@ export const TUSHARE_DATASETS = {
     "calendar",
     "cal_date",
     "exchange cal_date is_open pretrade_date",
-    "按自然日查询；is_open 为 0/1，上个交易日允许为空。默认上交所，深市标的使用深交所。",
+    "按自然日查询上交所（SSE）或深交所（SZSE）交易日历。is_open 为 0/1，上个交易日允许为空。",
   ),
   daily: dataset(
     "个股未复权日线",
@@ -343,9 +344,9 @@ export function defaultDatasetFrom(dataset: string, asOf: string): string {
 
 function requestScope(def: Definition, symbol: string | undefined): Record<string, string> {
   if (def.scope === "market") {
-    if (symbol === undefined) return { exchange: "SSE" };
-    if (!/^\d{6}\.(SH|SZ)$/.test(symbol)) invalid("沪深交易日历仅接受 .SH 或 .SZ 标的，也可留空查询上交所。");
-    return { exchange: symbol.endsWith(".SZ") ? "SZSE" : "SSE" };
+    const exchange = calendarExchange(symbol);
+    if (!exchange) invalid("沪深交易日历支持 SSE、SZSE 或沪深股票代码。");
+    return { exchange };
   }
   const patterns = {
     stock: /^\d{6}\.(SH|SZ|BJ)$/,

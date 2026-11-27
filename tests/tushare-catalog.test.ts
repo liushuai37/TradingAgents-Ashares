@@ -62,6 +62,13 @@ test("current metadata, exchange calendars, industry and one-day leaderboards ob
   assert.deepEqual(planDataset("top_list", day).params, { ts_code: window.symbol, trade_date: "20260930" });
   const cal = planDataset("trade_cal", window);
   assert.equal(cal.params.exchange, "SZSE");
+  for (const exchange of ["SSE", "SZSE"]) {
+    const plan = planDataset("trade_cal", { ...window, symbol: exchange });
+    assert.equal(plan.params.exchange, exchange);
+    assert.equal(plan.select([{ exchange, cal_date: "20260930" }]).length, 1);
+  }
+  assert.equal(planDataset("trade_cal", { ...window, symbol: "" }).params.exchange, "SSE");
+  assert.throws(() => planDataset("trade_cal", { ...window, symbol: "BSE" }), { kind: "invalid" });
   assert.equal(cal.select([{ exchange: "SSE", cal_date: "20260930" }]).length, 0);
   assert.throws(() => planDataset("sw_daily", window), { kind: "invalid" });
   assert.throws(() => planDataset("daily", { ...window, symbol: "000001.SZ,000002.SZ" }), {
