@@ -132,4 +132,3 @@ def get_chart(task: str, evidence: str, period: Period, request: Request, adjust
 @router.put(PATH)
 def put_chart(task: str, evidence: str, period: Period, settings: ChartSettings, request: Request, adjustment: Basis = "raw"):
     return write_view(request.app.state.store, task, evidence, period, adjustment, settings)
-

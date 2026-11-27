@@ -42,4 +42,3 @@ class ChartLayersTest(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 write_view(self.store, *args, self.view)
             self.assertEqual(caught.exception.status_code, status)
-
