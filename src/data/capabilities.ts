@@ -16,7 +16,7 @@ import type { DataErrorKind } from "../contracts/index.js";
  */
 export type Sourced<T> = { data: T; source: string; notes: string[]; after: string[]; syncs?: true };
 
-export type Call = { signal?: AbortSignal };
+export type Call = { signal?: AbortSignal; includeAdjustmentFactors?: boolean };
 
 /** The listing a result is about, as its provider describes it. */
 export type Instrument = {
@@ -88,6 +88,8 @@ export interface Quotes {
 // Price history --------------------------------------------------------------------------------
 
 export type DailyBar = {
+  /** Tushare's cumulative adjustment factor for this trading date, when requested. */
+  adj_factor?: number | null;
   /** The session's exchange-local date. */
   date: string;
   open?: number | null;

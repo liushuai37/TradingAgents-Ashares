@@ -3,11 +3,20 @@ import type { ComparisonResult } from "../data/ashares/comparison.js";
 import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import type { DatasetResult } from "../data/ashares/datasets.js";
 import type { EvidenceStore } from "../tools/evidence-store.js";
+import { MARKET, type MarketStudy } from "../data/ashares/market.js";
 import { BARS } from "../tools/price-history.js";
 import { TUSHARE_TABLE } from "../tools/tushare-dataset.js";
 
 export type DatasetSnapshot = DatasetResult & { evidence: string };
 export type ComparisonSnapshot = { evidence: string; comparison: ComparisonResult };
+export type MarketSnapshot = { evidence: string; market: MarketStudy };
+
+export function marketSnapshot({ event, run }: EventEnvelope, store: EvidenceStore): MarketSnapshot | undefined {
+  if (event.type !== "tool.completed" || !event.evidence) return;
+  const record = store.get(event.evidence);
+  if (record?.tool !== "ashare_market" || record.call !== event.call || record.run !== run) return;
+  return { evidence: record.id, market: MARKET.parse(record.payload) };
+}
 
 export function comparisonSnapshot(
   { event, run }: EventEnvelope,
@@ -46,6 +55,7 @@ export type PriceSeries = {
     low: number | null;
     close: number | null;
     volume: number | null;
+    adjFactor?: number | null;
   }[];
 };
 
@@ -71,6 +81,7 @@ export function priceSeries({ event, run }: EventEnvelope, store: EvidenceStore)
       low: data.lows[i] ?? null,
       close: data.closes[i] ?? null,
       volume: data.volumes[i] ?? null,
+      ...(data.adj_factors ? { adjFactor: data.adj_factors[i] ?? null } : {}),
     })),
   };
 }

@@ -35,6 +35,7 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
   const originalValues = Object.keys(env).map((key) => [key, process.env[key]] as const);
   const originalFetch = globalThis.fetch;
   const urls: string[] = [];
+  const dataMethods: string[] = [];
   let modelCalls = 0;
   let expectedModel = model;
   try {
@@ -46,10 +47,16 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
         return Response.json({ data: [{ id: expectedModel, max_model_len: 64000 }] });
       const body = JSON.parse(String(init?.body));
       if (target === dataURL) {
-        assert.equal(body.api_name, "daily");
+        dataMethods.push(body.api_name);
         assert.equal(body.params.ts_code, symbol);
         assert.match(body.params.start_date, /^202011/);
         assert.equal(body.params.end_date, "20201120");
+        if (body.api_name === "adj_factor") {
+          assert.equal(body.fields, "ts_code,trade_date,adj_factor");
+          const items = expectedModel === model ? [] : [[symbol, "20201120", 2.5]];
+          return Response.json({ code: 0, data: { fields: body.fields.split(","), items } });
+        }
+        assert.equal(body.api_name, "daily");
         return Response.json({
           code: 0,
           data: { fields: body.fields.split(","), items: [[symbol, "20201120", 20, 21, 19, 20.5, 4]] },
@@ -100,9 +107,11 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
         bars: [{ date, open: 20, high: 21, low: 19, close: 20.5, volume: 400 }],
       },
     ]);
+    assert.deepEqual(dataMethods, ["daily", "adj_factor"]);
     assert.deepEqual(urls, [
       `${modelURL}/models`,
       `${modelURL}/chat/completions`,
+      dataURL,
       dataURL,
       `${modelURL}/chat/completions`,
     ]);
@@ -125,7 +134,12 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
       },
     };
     const input = { mode: "tushare", symbol, date, question: "Show the closes.", config } as const;
-    const alternate = await runResearch(input, () => {});
+    const alternateSeries: PriceSeries[] = [];
+    const alternate = await runResearch(input, (_event, snapshot) => {
+      if (snapshot) alternateSeries.push(snapshot);
+    });
+    assert.deepEqual(dataMethods, ["daily", "adj_factor", "daily", "adj_factor"]);
+    assert.deepEqual(alternateSeries[0]?.bars, [{ ...series[0]!.bars[0], adjFactor: 2.5 }]);
     assert.equal(alternate.model, expectedModel);
     const before = urls.length;
     await assert.rejects(

@@ -28,6 +28,7 @@ export const BARS = z.object({
   complete: z.boolean().nullable(),
   incomplete_because: z.string().optional(),
   notes: z.array(z.string()),
+  adj_factors: z.array(z.number().positive().nullable()).optional(),
   /** Whether the values are prices or rates (a yield, whose changes are differences, not returns). */
   quoted_as: z.enum(["price", "rate"]),
   earlier: z.string().optional(),
@@ -128,7 +129,10 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
         return intradayBars(history, symbol, interval, period, windowOf(period, to).from, end, signal);
       }
       if (kind === "fx") return referenceRates(history, symbol, period, windowOf(period, to), signal);
-      const answer = await history.daily(symbol, windowOf(period, to), { signal });
+      const answer = await history.daily(symbol, windowOf(period, to), {
+        signal,
+        includeAdjustmentFactors: true,
+      });
       const { coverage, bars } = answer.data;
       const notes: string[] = [];
       // A continuous futures series follows the front month: a change across a roll compares two contracts.
@@ -163,6 +167,9 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
           ? { earlier: `price_history with end=${answer.data.earlier_end}, period=${period}` }
           : {}),
         ...columnsOf(bars),
+        ...(bars.some((bar) => bar.adj_factor != null)
+          ? { adj_factors: bars.map((bar) => bar.adj_factor ?? null) }
+          : {}),
       };
       return {
         payload,

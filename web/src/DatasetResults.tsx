@@ -8,6 +8,10 @@ import "./dataset-results.css";
 
 function MarketChart({ result }: { result: DatasetResult }) {
   const bars = useMemo(() => datasetCandles(result), [result]);
+  const chartKey = useMemo(
+    () => JSON.stringify([result.dataset, result.symbol, bars]),
+    [result.dataset, result.symbol, bars],
+  );
   const units = chartUnits[result.dataset];
   const skipped = result.rows.length - bars.length;
   return (
@@ -20,6 +24,7 @@ function MarketChart({ result }: { result: DatasetResult }) {
       </div>
       {bars.length > 0 && (
         <CandleChart
+          key={chartKey}
           data={bars}
           symbol={result.symbol ?? result.label}
           period="day"

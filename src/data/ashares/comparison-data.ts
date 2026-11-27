@@ -132,10 +132,10 @@ async function industryFor(query: ComparisonQuery, options: Options): Promise<Co
   }
 }
 
-async function daySeries(
+export async function daySeries(
   method: "daily" | "sw_daily" | "index_daily" | "adj_factor",
   symbol: string,
-  query: ComparisonQuery,
+  query: Pick<ComparisonQuery, "from" | "asOf">,
   options: Options,
 ) {
   const plan = planDataset(method, { symbol, from: query.from, to: query.asOf, asOf: query.asOf });

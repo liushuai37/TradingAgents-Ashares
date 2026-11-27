@@ -3,6 +3,7 @@ import type { Call, DailyBar, DailyBars, DataProvider, Quote, QuoteBatch } from 
 import { DataError } from "../errors.js";
 import { parseInstrument } from "../instrument-key.js";
 import type { Providers } from "../router.js";
+import { daySeries } from "./comparison-data.js";
 import { SAMPLE } from "./sample.js";
 import { instrumentCodes } from "./symbols.js";
 import { type TushareOptions, tushareDaily } from "./tushare.js";
@@ -52,6 +53,20 @@ export function aShareProviders(
     const last = bars.at(-1);
     if (!first || !last)
       throw new DataError("no_data", `No daily bars for ${symbol} from ${from} to ${to}`, { source });
+    if (call?.includeAdjustmentFactors) {
+      if (mode === "offline") bars = bars.map((bar) => ({ ...bar, adj_factor: 1 }));
+      else {
+        // Factor access is optional. A provider permission or rate limit must not discard valid raw bars.
+        const fetchOptions = call.signal ? { ...options, signal: call.signal } : options;
+        const factors = await daySeries("adj_factor", symbol, { from, asOf: to }, fetchOptions).catch(
+          (error) => {
+            if (!(error instanceof DataError)) throw error;
+            return new Map<string, number | null>();
+          },
+        );
+        bars = bars.map((bar) => ({ ...bar, adj_factor: factors.get(bar.date) ?? null }));
+      }
+    }
     return {
       instrument: {
         key: symbol,

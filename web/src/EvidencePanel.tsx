@@ -1,6 +1,10 @@
 import { BarChartOutlined } from "@ant-design/icons";
-import type { Chart, KLineData } from "klinecharts";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CandleChart } from "./CandleChart";
+
+export { CandleChart } from "./CandleChart";
+
+import { useId, useMemo, useState } from "react";
+import { adjustBars, availableBases, type Basis, basisLabels } from "./chart-adjustment";
 import {
   aggregateBars,
   type Bar,
@@ -16,10 +20,6 @@ import "./evidence.css";
 
 export type { EvidenceSeries } from "./evidence-bars";
 
-const upColor = "#ba5c4b";
-const downColor = "#32775e";
-const noChangeColor = "#78847b";
-const changeColors = { upColor, downColor, noChangeColor };
 const prices = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const volumes = new Intl.NumberFormat("zh-CN");
 const labels = { open: "开盘", high: "最高", low: "最低", close: "收盘", volume: "成交量（股）" } as const;
@@ -27,117 +27,6 @@ const priceFields = ["open", "high", "low", "close", "volume"] as const;
 
 function display(value: number | null | undefined, field: "price" | "volume" = "price") {
   return value == null ? "缺失" : (field === "volume" ? volumes : prices).format(value);
-}
-
-export function CandleChart({
-  data,
-  symbol,
-  period,
-  pricePrecision = 2,
-  volumePrecision = 0,
-}: {
-  data: KLineData[];
-  symbol: string;
-  period: Period;
-  pricePrecision?: number;
-  volumePrecision?: number;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const element = host.current;
-    if (!element || !data.length) return;
-    let cancelled = false;
-    let cleanup: (() => void) | undefined;
-    setError(false);
-    import("klinecharts")
-      .then(({ init, dispose }) => {
-        if (cancelled) return;
-        const chart = init(element, {
-          locale: "zh-CN",
-          timezone: "Asia/Shanghai",
-          layout: { barSpaceLimit: { max: 240 }, pane: { dragEnabled: false } },
-          hotkey: { enabled: false },
-          styles: {
-            grid: { horizontal: { color: "#e0e6de", style: "dashed" }, vertical: { show: false } },
-            candle: {
-              bar: {
-                ...changeColors,
-                upBorderColor: upColor,
-                upWickColor: upColor,
-                downBorderColor: downColor,
-                downWickColor: downColor,
-                noChangeBorderColor: noChangeColor,
-                noChangeWickColor: noChangeColor,
-              },
-              priceMark: { high: { show: false }, low: { show: false }, last: changeColors },
-              tooltip: { showRule: "follow_cross", showType: "rect" },
-            },
-            indicator: { tooltip: { showRule: "none" } },
-            xAxis: { axisLine: { show: false }, tickText: { color: "#616e63", size: 10 } },
-            yAxis: { axisLine: { show: false }, tickText: { color: "#616e63", size: 10 } },
-            separator: { color: "#dbe2d9" },
-          },
-        });
-        if (!chart) throw new Error("图表初始化失败");
-        let observer: ResizeObserver | undefined;
-        cleanup = () => {
-          observer?.disconnect();
-          dispose(element);
-        };
-        chart.setDataLoader({
-          getBars: ({ type, callback }) => callback(type === "init" ? data : [], false),
-        });
-        chart.setSymbol({ ticker: symbol, pricePrecision, volumePrecision });
-        chart.setPeriod({ type: period, span: 1 });
-        chart.createIndicator({
-          name: "VOL",
-          paneId: "volume",
-          shortName: "成交量",
-          calcParams: [],
-          styles: { bars: [{ ...changeColors, style: "fill" }] },
-          // The built-in VOL replaces absent values with zero, which changes an incomplete snapshot.
-          calc: (bars) => bars.map(({ open, close, volume }) => ({ open, close, volume })),
-        });
-        chart.setPaneOptions({ id: "volume", height: 58, minHeight: 45, dragEnabled: false });
-        const fit = () => fitChart(chart, element, data.length);
-        observer = new ResizeObserver(fit);
-        observer.observe(element);
-        fit();
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
-    return () => {
-      cancelled = true;
-      cleanup?.();
-    };
-  }, [data, symbol, period, pricePrecision, volumePrecision]);
-  return (
-    <>
-      <div
-        ref={host}
-        className="ev-chart"
-        hidden={error}
-        role="img"
-        aria-label={`${symbol} ${periods[period]}与成交量，数值见下方数据明细`}
-      />
-      {error && (
-        <p className="ev-note" role="status">
-          无法绘制图表，可展开数据明细查看数值。
-        </p>
-      )}
-    </>
-  );
-}
-
-function fitChart(chart: Chart, element: HTMLElement, count: number) {
-  chart.resize();
-  const width = chart.getSize("candle_pane", "main")?.width || element.clientWidth - 64;
-  const space = Math.max(3, Math.min(240, width / (Math.min(count, 60) + 0.8)));
-  chart.setBarSpace(space);
-  chart.setOffsetRightDistance(Math.max(8, space * 0.35));
-  chart.scrollToRealTime();
 }
 
 function BarTable({
@@ -151,6 +40,7 @@ function BarTable({
   period: Period;
   changes?: (number | null)[];
 }) {
+  const factors = period === "day" && bars.some((bar) => bar.adjFactor !== undefined);
   return (
     <details className="ev-details">
       <summary>
@@ -170,6 +60,7 @@ function BarTable({
                   {labels[field]}
                 </th>
               ))}
+              {factors && <th scope="col">当日复权因子</th>}
               {changes && <th scope="col">相对基准</th>}
             </tr>
           </thead>
@@ -180,6 +71,7 @@ function BarTable({
                 {priceFields.map((field) => (
                   <td key={field}>{display(bar[field], field === "volume" ? "volume" : "price")}</td>
                 ))}
+                {factors && <td>{bar.adjFactor ?? "缺失"}</td>}
                 {changes && <td>{formatChange(changes[i])}</td>}
               </tr>
             ))}
@@ -190,16 +82,19 @@ function BarTable({
   );
 }
 
-function Snapshot({ series }: { series: EvidenceSeries }) {
+function Snapshot({ series, researchId }: { series: EvidenceSeries; researchId?: string }) {
   const [period, setPeriod] = useState<Period>("day");
   const [returns, setReturns] = useState(false);
+  const [basis, setBasis] = useState<Basis>("raw");
+  const choices = availableBases(series.bars, series.priceBasis);
+  const adjusted = useMemo(() => adjustBars(series.bars, basis), [series.bars, basis]);
   const displayedPeriod = returns ? "day" : period;
-  const bars = useMemo(() => aggregateBars(series.bars, displayedPeriod), [series.bars, displayedPeriod]);
+  const bars = useMemo(() => aggregateBars(adjusted, displayedPeriod), [adjusted, displayedPeriod]);
   const data = useMemo(() => candlesFor(bars), [bars]);
-  const performance = useMemo(() => relativeCloses(series.bars), [series.bars]);
+  const performance = useMemo(() => relativeCloses(adjusted), [adjusted]);
   const latest = bars.at(-1);
   const source = series.source === "Offline synthetic A-share sample" ? "离线合成样本" : series.source;
-  const basis = series.priceBasis === "unadjusted" ? "未复权" : series.priceBasis || "口径未知";
+  const rawLabel = series.priceBasis === "unadjusted" ? "未复权" : series.priceBasis || "口径未知";
   return (
     <>
       <div className="ev-toolbar">
@@ -228,23 +123,59 @@ function Snapshot({ series }: { series: EvidenceSeries }) {
       </div>
       <div className="ev-provenance">
         <span>{source}</span>
-        <span>{basis}</span>
+        {choices.length > 1 ? (
+          <label>
+            价格口径{" "}
+            <select value={basis} onChange={(e) => setBasis(e.target.value as Basis)}>
+              {choices.map((b) => (
+                <option key={b} value={b}>
+                  {b === "raw" ? rawLabel : basisLabels[b]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span>{rawLabel}</span>
+        )}
         <span>截至 {series.asOf || "未知"}</span>
         <span>证据 {series.evidence}</span>
       </div>
+      {basis !== "raw" && (
+        <p className="ev-note">
+          {basis === "qfq"
+            ? "前复权以快照最后交易日的因子为基准。"
+            : "后复权价为原价乘当日 Tushare 累计因子。"}
+          缺因子的日线留空，成交量保留原值。
+        </p>
+      )}
+      {choices.length === 1 && series.priceBasis === "unadjusted" && (
+        <p className="ev-note">这份快照没有可用的复权因子。</p>
+      )}
       {returns ? (
         <ReturnChart bars={bars} performance={performance} />
       ) : (
         <>
           {period !== "day" && <p className="ev-note">仅聚合快照内的交易日，末期截至最后一条记录。</p>}
-          {data.length > 0 && <CandleChart data={data} symbol={series.symbol} period={period} />}
+          {data.length > 0 && (
+            <CandleChart
+              key={[researchId, series.evidence, period, basis].join("/")}
+              data={data}
+              symbol={series.symbol}
+              period={period}
+              viewPath={
+                researchId
+                  ? `/api/research/tasks/${encodeURIComponent(researchId)}/evidence/${encodeURIComponent(series.evidence)}/chart/${period}?adjustment=${basis}`
+                  : undefined
+              }
+            />
+          )}
           {data.length < bars.length && (
             <p className="ev-note">有 {bars.length - data.length} 条开高低收不全，保留在明细中。</p>
           )}
           {bars.length === 0 && <p className="ev-note">这份快照没有日线记录。</p>}
           {data.length > 0 && (
             <div className="ev-axis-note">
-              <span>下栏 · 成交量（股）</span>
+              <span>成交量单位 · 股</span>
               <span className="ev-legend">
                 <i className="ev-up" />
                 收高 <i className="ev-down" />
@@ -270,9 +201,11 @@ function Snapshot({ series }: { series: EvidenceSeries }) {
 export function EvidencePanel({
   series,
   selectedEvidence,
+  researchId,
   onSelect,
 }: {
   series: EvidenceSeries[];
+  researchId?: string;
   selectedEvidence?: string;
   onSelect?: (id: string) => void;
 }) {
@@ -304,7 +237,7 @@ export function EvidencePanel({
         )}
       </div>
       {active ? (
-        <Snapshot key={active.evidence} series={active} />
+        <Snapshot key={`${researchId}-${active.evidence}`} series={active} researchId={researchId} />
       ) : (
         <div className="ev-empty">
           <strong>暂无行情证据</strong>
