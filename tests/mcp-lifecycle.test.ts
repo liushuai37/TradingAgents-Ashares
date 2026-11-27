@@ -74,6 +74,7 @@ test("discovery is paged and allowlisted; cancellation reaches the handler while
     );
     const [read] = session.tools;
     assert.ok(read?.kind === "data");
+    assert.equal(read.parallelSafe, true);
     assert.equal(read.input.safeParse({ key: 12 }).success, false);
     await assert.rejects(() => read.run({ key: 12 }, ctx), /输入与目录声明不符/);
     const controller = new AbortController();
@@ -109,6 +110,19 @@ test("missing or mutable MCP tools and cyclic discovery close the connection on 
     await endpoint.connect(serverSide);
     await assert.rejects(connectReadOnlyMcp(clientSide, [binding]), /工作流所需|只读|游标|重名|直接返回/);
     assert.equal(closed, true);
+  }
+});
+
+test("a descriptor without annotations reports the missing read-only contract", async () => {
+  const [clientSide, serverSide] = pair();
+  const endpoint = server();
+  const { annotations: _annotations, ...unannotated } = tool;
+  endpoint.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [unannotated] }));
+  await endpoint.connect(serverSide);
+  try {
+    await assert.rejects(connectReadOnlyMcp(clientSide, [binding]), /需要声明只读/);
+  } finally {
+    await endpoint.close();
   }
 });
 
