@@ -1,0 +1,73 @@
+name: ashare-research
+
+x-app: &app
+  image: ashare-research-console:local
+  init: true
+  restart: unless-stopped
+  env_file:
+    - path: ${RESEARCH_RUNTIME_ENV_FILE:-.env}
+      required: false
+  environment:
+    RESEARCH_EMBEDDED_WORKER: "0"
+    RESEARCH_DATABASE_PASSWORD_FILE: /run/research-db/password
+    TRADINGAGENTS_HOME: /app/.research/engine
+    TRADINGAGENTS_NO_UPDATE_CHECK: "1"
+    RESEARCH_WORKER_HEARTBEAT_FILE: /tmp/research-worker-heartbeat
+  volumes:
+    - research-state:/app/.research
+    - db-credential:/run/research-db:ro
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: research
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    entrypoint: ["/bin/sh", "/opt/research-entrypoint"]
+    command: ["postgres"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - db-credential:/run/research-db
+      - ./deploy/entrypoint.sh:/opt/research-entrypoint:ro
+      - ./deploy/init-database.sql:/docker-entrypoint-initdb.d/10-research.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "research"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *app
+    build: .
+    pull_policy: build
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${RESEARCH_WEB_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/research/tasks?limit=1', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  worker:
+    <<: *app
+    pull_policy: never
+    command: ["python", "-m", "server.worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; from time import time; import sys; sys.exit(time() - Path('/tmp/research-worker-heartbeat').stat().st_mtime >= 30)"]
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+volumes:
+  postgres-data:
+  db-credential:
+  research-state:
