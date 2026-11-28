@@ -173,6 +173,7 @@ export function CandleChart({
       cleanup?.();
     };
   }, [data, symbol, period, pricePrecision, volumePrecision, view]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new chart view replaces the chart instance and must restore its computed overlays.
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !ready) return;

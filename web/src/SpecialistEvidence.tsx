@@ -1,7 +1,7 @@
 import { MARKET_METHOD } from "../../src/methods/market-observations";
 import type { ExtensionSnapshot } from "../../src/web/evidence";
-import { methodResult } from "./method-overlays";
 import { MarketMethodReadout, MethodReadout } from "./MethodReadout";
+import { methodResult } from "./method-overlays";
 
 export function SpecialistEvidence({
   item,

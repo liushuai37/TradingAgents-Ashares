@@ -1,0 +1,97 @@
+.weight-chart {
+  margin: 1rem 0;
+}
+.weight-chart figcaption {
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+.weight-chart label {
+  display: grid;
+  grid-template-columns: 6rem 1fr 5rem;
+  gap: 0.65rem;
+  align-items: center;
+  font-size: 0.85rem;
+  padding-block: 0.35rem;
+}
+.weight-chart meter {
+  width: 100%;
+}
+.review-page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.review-section {
+  min-width: 0;
+  padding: clamp(1rem, 2.4vw, 1.8rem);
+}
+.review-section h2 {
+  margin: 0 0 1rem;
+  font-size: 1.17rem;
+}
+.review-section h3 {
+  font-size: 1.02rem;
+}
+.review-field,
+.review-form label {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  color: #394d40;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.review-field {
+  margin: 0.8rem 0;
+  max-width: 48rem;
+}
+.review-page :is(select, input:not([type="checkbox"]), textarea) {
+  background: #fff;
+  color: #233a2e;
+  border: 1px solid #c3d0c4;
+  border-radius: 6px;
+  padding: 0.55rem;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.review-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+.review-form button {
+  justify-self: start;
+}
+.review-wide {
+  grid-column: 1 / -1;
+}
+.review-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr));
+  gap: 0.65rem;
+}
+.review-metrics > div {
+  background: #f2f5ee;
+  padding: 0.7rem 0.85rem;
+  border-radius: 6px;
+}
+.review-metrics dt {
+  font-size: 0.8rem;
+  color: #536452;
+}
+.review-metrics dd {
+  margin: 0.45rem 0 0;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.review-check {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-height: 44px;
+}
+.review-result {
+  margin-block: 1rem;
+}

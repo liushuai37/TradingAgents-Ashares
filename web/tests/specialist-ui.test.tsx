@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { methodOverlay, methodForSeries } from "../src/method-overlays";
-import { MethodReadout } from "../src/MethodReadout";
-import { workflowRestriction, selectWorkflow } from "../src/workflow-data";
-import { sample } from "../src/task-data";
 import manifest from "../../src/extensions/catalog.json";
+import { MethodReadout } from "../src/MethodReadout";
+import { methodForSeries, methodOverlay } from "../src/method-overlays";
+import { sample } from "../src/task-data";
+import { selectWorkflow, workflowRestriction } from "../src/workflow-data";
+
 const result = {
   method: "chan-theory",
   version: "1.0.0",

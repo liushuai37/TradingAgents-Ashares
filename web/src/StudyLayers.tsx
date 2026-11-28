@@ -1,6 +1,6 @@
 import type { MethodResult } from "../../src/methods/contract";
-import type { Study } from "./method-overlays";
 import { EvidenceLinks, MethodTable } from "./MethodReadout";
+import type { Study } from "./method-overlays";
 
 export type LayerKind = MethodResult["overlays"][number]["kind"];
 export const kindLabels = { point: "标记", line: "线段", zone: "区间" } as const;
@@ -53,8 +53,9 @@ export function StudyLayers({
                 l.label,
                 l.points.map((p) => p.date + " · " + p.price).join(" / "),
                 l.confirmedAt,
-                <EvidenceLinks ids={l.evidenceIds} open={open} />,
+                <EvidenceLinks key="sources" ids={l.evidenceIds} open={open} />,
                 <button
+                  key="locate"
                   type="button"
                   disabled={!enabled || hidden.includes(l.kind)}
                   aria-label={`定位 ${l.label} ${l.confirmedAt}`}

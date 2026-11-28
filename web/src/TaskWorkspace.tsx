@@ -23,9 +23,12 @@ import type {
   MarketSnapshot,
 } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
+import { methodForSeries } from "./method-overlays";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
 import { TaskConfigSummary } from "./ResearchSettings";
+import { reviewLink } from "./review-data";
+import { SpecialistEvidence } from "./SpecialistEvidence";
 import { TaskActions } from "./TaskActions";
 import {
   datasetHref,
@@ -39,8 +42,6 @@ import {
 } from "./task-data";
 import { useResearch } from "./useResearch";
 import { ExtensionEvidence, WorkflowProgress } from "./WorkflowDetails";
-import { methodForSeries } from "./method-overlays";
-import { SpecialistEvidence } from "./SpecialistEvidence";
 
 const ResearchStudio = lazy(() =>
   import("./ResearchStudio").then(({ ResearchStudio }) => ({ default: ResearchStudio })),
@@ -318,6 +319,16 @@ export function TaskWorkspace({
             复用研究条件
           </button>
           <TaskActions task={task} onCreate={onCreate} onUpdate={updateTask} />
+          {task.status === "succeeded" && (
+            <a className="repeat-button" href={reviewLink("replay", { task: task.id })}>
+              回放与评估
+            </a>
+          )}
+          {task.status === "succeeded" && info.symbol !== "A股市场" && (
+            <a className="repeat-button" href={reviewLink("portfolio", { task: task.id, mode: info.mode })}>
+              记录人工成交
+            </a>
+          )}
           {info.mode === "tushare" && (
             <a
               className="repeat-button"

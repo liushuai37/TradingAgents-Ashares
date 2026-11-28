@@ -1,8 +1,8 @@
 import { BarChartOutlined } from "@ant-design/icons";
-import { CandleChart } from "./CandleChart";
 import type { ExtensionSnapshot } from "../../src/web/evidence";
+import { CandleChart } from "./CandleChart";
 import { methodForSeries, methodOverlay, type Study } from "./method-overlays";
-import { StudyLayers, type LayerKind } from "./StudyLayers";
+import { type LayerKind, StudyLayers } from "./StudyLayers";
 
 export { CandleChart } from "./CandleChart";
 

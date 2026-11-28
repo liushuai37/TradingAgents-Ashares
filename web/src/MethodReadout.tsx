@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { z } from "zod";
 import type { MethodResult } from "../../src/methods/contract";
 import type { MarketMethod } from "../../src/methods/market-observations";
@@ -19,7 +19,8 @@ export function MethodTable({
   const id = useId();
   if (!rows.length) return null;
   return (
-    <div className="method-table" role="region" aria-labelledby={id} tabIndex={0}>
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can scroll wide evidence tables.
+    <section className="method-table" aria-labelledby={id} tabIndex={0}>
       <table>
         <caption id={id}>{caption}</caption>
         <thead>
@@ -33,21 +34,22 @@ export function MethodTable({
         </thead>
         <tbody>
           {rows.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: snapshot rows are immutable and may repeat all values.
             <tr key={i}>
               {row.map((cell, j) =>
                 j === 0 ? (
-                  <th key={j} scope="row">
+                  <th key={headings[j]} scope="row">
                     {cell}
                   </th>
                 ) : (
-                  <td key={j}>{cell}</td>
+                  <td key={headings[j]}>{cell}</td>
                 ),
               )}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 export function EvidenceLinks({ ids, open }: { ids: string[]; open?: (id: string) => void }) {
@@ -75,7 +77,7 @@ export function SignalRows({ signals, open }: { signals: Signal[]; open?: (id: s
         s.date,
         s.confirmedAt,
         s.invalidation,
-        <EvidenceLinks ids={s.evidenceIds} open={open} />,
+        <EvidenceLinks key="sources" ids={s.evidenceIds} open={open} />,
       ])}
     />
   );

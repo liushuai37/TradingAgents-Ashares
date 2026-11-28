@@ -42,7 +42,11 @@ const MarketPage = lazy(() => import("./MarketPage").then(({ MarketPage }) => ({
 const WorkflowsPage = lazy(() =>
   import("./WorkflowsPage").then(({ WorkflowsPage }) => ({ default: WorkflowsPage })),
 );
+const ReplayPage = lazy(() => import("./ReplayPage").then((m) => ({ default: m.ReplayPage })));
+const PortfolioPage = lazy(() => import("./PortfolioPage").then((m) => ({ default: m.PortfolioPage })));
 const pageTitles = {
+  replay: "历史回放与评估",
+  portfolio: "交易复盘与组合",
   workflows: "研究工作流",
   breadth: "市场广度",
   rotation: "行业轮动",
@@ -185,6 +189,14 @@ function App() {
               <ApartmentOutlined />
               研究工作流
             </a>
+            <a href="#view=replay" aria-current={page === "replay" ? "page" : undefined}>
+              <HistoryOutlined />
+              历史回放与评估
+            </a>
+            <a href="#view=portfolio" aria-current={page === "portfolio" ? "page" : undefined}>
+              <AppstoreOutlined />
+              交易复盘与组合
+            </a>
             <a href="#view=settings" aria-current={page === "settings" ? "page" : undefined}>
               <SettingOutlined />
               研究设置
@@ -240,6 +252,16 @@ function App() {
             </div>
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
+          {page === "replay" && (
+            <Suspense fallback={<p role="status">正在打开研究回放…</p>}>
+              <ReplayPage hash={hash} />
+            </Suspense>
+          )}
+          {page === "portfolio" && (
+            <Suspense fallback={<p role="status">正在打开交易复盘…</p>}>
+              <PortfolioPage hash={hash} />
+            </Suspense>
+          )}
           {page === "settings" && <SettingsPage />}
           {page === "workflows" && (
             <Suspense fallback={<p role="status">正在打开工作流目录…</p>}>
