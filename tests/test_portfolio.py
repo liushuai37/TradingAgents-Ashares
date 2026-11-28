@@ -1,10 +1,14 @@
 import tempfile
+import json
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import insert
 
 from server.store import Store, tasks, events, price_series
@@ -97,6 +101,62 @@ class PortfolioTest(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self.fill("sellnew",date="2026-11-17",time="10:06",side="sell",quantity=1)
         self.assertEqual(self.read("2026-11-17")["positions"][0]["quantity"],20)
+
+    def test_manual_fill_without_study_can_be_replayed_and_mixed_with_linked_fills(self):
+        data = dict(mode="offline", symbol=self.stock, date="2026-11-12", time="11:00",
+                    side="buy", quantity=100, price=92, fees=1, judgment="历史交割单补录")
+        fill = Fill.model_validate(data)
+        saved = record_fill(self.store, "independent", fill)
+        self.assertIsNone(saved["taskId"])
+        self.assertIsNone(saved["evidence"])
+        self.assertIsNone(saved["researchDate"])
+        self.assertIsNone(saved["researchAvailableAt"])
+        self.assertEqual(saved["researchTiming"], "unlinked")
+        explicit = Fill.model_validate({**data, "taskId": None, "evidence": None})
+        self.assertEqual(saved, record_fill(self.store, "independent", explicit))
+        self.fill("linked-sale", side="sell", date="2026-11-16", quantity=100)
+        replay = self.read("2026-11-16")
+        self.assertEqual(replay["trades"][0], saved)
+        self.assertEqual(replay["positions"][0]["quantity"], 0)
+        for half in ({"taskId":"a"}, {"evidence":"e1"}):
+            with self.assertRaises(ValidationError):
+                Fill.model_validate({**data, **half})
+
+    def test_upgrade_existing_required_foreign_key_preserves_rows_and_is_repeatable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy.db"
+            template = self.fill("original")
+            data = {k:v for k,v in template.items() if k not in ("id", "researchDate")}
+            data.update(price="100", fees="5")
+            with closing(sqlite3.connect(path)) as conn, conn:
+                conn.executescript("""
+                    CREATE TABLE research_portfolio_fills (
+                        seq INTEGER PRIMARY KEY, id VARCHAR(36) NOT NULL UNIQUE,
+                        request_key VARCHAR(160) NOT NULL UNIQUE, mode VARCHAR(8) NOT NULL,
+                        symbol VARCHAR(12) NOT NULL, date VARCHAR(10) NOT NULL, time VARCHAR(8) NOT NULL,
+                        task VARCHAR(36) NOT NULL REFERENCES research_tasks(id),
+                        research_date VARCHAR(10) NOT NULL, payload JSON NOT NULL);
+                    CREATE INDEX legacy_portfolio_symbol ON research_portfolio_fills(symbol);
+                """)
+                conn.execute("INSERT INTO research_portfolio_fills VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (47,template["id"],"original","offline",self.stock,template["date"],template["time"],
+                     "a",template["researchDate"],json.dumps(data)))
+            url = "sqlite:///" + path.as_posix()
+            for _ in range(2):
+                upgraded = Store(url)
+                try:
+                    report = portfolio(upgraded, "offline", date(2026,11,17))
+                    self.assertEqual(report["trades"][0],template)
+                    entry = {k:v for k,v in data.items() if k in Fill.model_fields}
+                    standalone = Fill.model_validate({**entry, "taskId":None,"evidence":None, "date":"2026-11-17",
+                        "time":"11:00","price":100,"fees":5})
+                    record_fill(upgraded,"new",standalone)
+                    with closing(sqlite3.connect(path)) as con:
+                        self.assertEqual(con.execute("SELECT seq FROM research_portfolio_fills ORDER BY seq").fetchall(),
+                                         [(47,), (48,)])
+                        self.assertIsNotNone(con.execute("SELECT name FROM sqlite_master WHERE name='legacy_portfolio_symbol'").fetchone())
+                finally:
+                    upgraded.db.dispose()
 
     def test_t1_concurrent_sales_backfill_and_invalid_observation(self):
         self.fill("buy")

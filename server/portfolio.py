@@ -6,8 +6,8 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import JSON, Column, ForeignKey, Integer, String, Table, insert, select
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import JSON, Column, ForeignKey, Integer, MetaData, String, Table, insert, inspect, select
 
 from .snapshots import retain_snapshot
 from .store import events, price_series, schema, tasks
@@ -19,8 +19,8 @@ fills = Table("research_portfolio_fills", schema,
     Column("request_key", String(160), unique=True, nullable=False),
     Column("mode", String(8), nullable=False), Column("symbol", String(12), nullable=False),
     Column("date", String(10), nullable=False), Column("time", String(8), nullable=False),
-    Column("task", String(36), ForeignKey("research_tasks.id"), nullable=False),
-    Column("research_date", String(10), nullable=False), Column("payload", JSON, nullable=False))
+    Column("task", String(36), ForeignKey("research_tasks.id")),
+    Column("research_date", String(10)), Column("payload", JSON, nullable=False))
 snapshots = Table("research_portfolio_snapshots", schema,
     Column("id", String(64), primary_key=True), Column("payload", JSON, nullable=False))
 
@@ -36,8 +36,40 @@ class Fill(BaseModel):
     price: Decimal = Field(gt=0, max_digits=13, decimal_places=4)
     fees: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     judgment: str = Field(min_length=1, max_length=2000)
-    taskId: str = Field(min_length=1, max_length=36)
-    evidence: str = Field(pattern=r"^e[1-9]\d{0,7}$")
+    taskId: str | None = Field(default=None, min_length=1, max_length=36)
+    evidence: str | None = Field(default=None, pattern=r"^e[1-9]\d{0,7}$")
+
+    @model_validator(mode="after")
+    def check_reference(self):
+        if (self.taskId is None) != (self.evidence is None):
+            raise ValueError("关联研究时请一并选择任务和证据。")
+        return self
+
+
+def allow_unlinked_fills(conn):
+    """Called under the Store startup transaction, so existing readers see an entire schema version."""
+    columns = inspect(conn).get_columns(fills.name)
+    required = [col["name"] for col in columns if col["name"] in ("task", "research_date") and not col["nullable"]]
+    if not required:
+        return
+    if conn.dialect.name == "postgresql":
+        for column in required:
+            conn.exec_driver_sql(f"ALTER TABLE research_portfolio_fills ALTER COLUMN {column} DROP NOT NULL")
+        return
+    # SQLite cannot relax column nullability in place. Preserve explicit indexes and triggers;
+    # unique auto-indexes and the foreign key are part of the declared table definition.
+    objects = list(conn.exec_driver_sql(
+        "SELECT sql FROM sqlite_master WHERE tbl_name = 'research_portfolio_fills' "
+        "AND type IN ('index', 'trigger') AND sql IS NOT NULL").scalars())
+    temporary = MetaData()
+    tasks.to_metadata(temporary)
+    new = fills.to_metadata(temporary, name="research_portfolio_fills_upgrade")
+    new.create(conn)
+    conn.execute(insert(new).from_select(fills.c.keys(), select(*fills.c)))
+    fills.drop(conn)
+    conn.exec_driver_sql("ALTER TABLE research_portfolio_fills_upgrade RENAME TO research_portfolio_fills")
+    for ddl in objects:
+        conn.exec_driver_sql(ddl)
 
 
 def check_day(day):
@@ -49,6 +81,8 @@ def check_observation(conn, fill):
     check_day(fill.date)
     if fill.date.weekday() >= 5:
         raise HTTPException(422, "普通 A 股成交日不能是周末。")
+    if fill.taskId is None:
+        return None, None
     row = conn.execute(select(tasks.c.status, tasks.c.input).where(tasks.c.id == fill.taskId)).first()
     if row is None:
         raise HTTPException(404, "找不到绑定的研究任务。")
@@ -141,7 +175,8 @@ def record_fill(store, key, fill):
         execution = datetime.fromisoformat(f"{data['date']}T{data['time']}+08:00")
         if execution > datetime.now(timezone.utc):
             raise HTTPException(422, "人工成交时间不得晚于当前时间。")
-        data.update(researchAvailableAt=completed_at, researchTiming=research_timing(completed_at, execution))
+        timing = research_timing(completed_at, execution) if fill.taskId else "unlinked"
+        data.update(researchAvailableAt=completed_at, researchTiming=timing)
         row = dict(id=str(uuid4()), request_key=key, mode=fill.mode, symbol=fill.symbol, date=data["date"],
                    time=data["time"], task=fill.taskId, research_date=research_date, payload=data)
         conn.execute(insert(fills).values(**row))

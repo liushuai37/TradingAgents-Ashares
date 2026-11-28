@@ -82,9 +82,12 @@ def request_hash(data, retry_of):
 
 class Store:
     def __init__(self, url):
+        from .portfolio import allow_unlinked_fills
+
         self.db = create_engine(url)
         with self._write() as conn:
             schema.create_all(conn)
+            allow_unlinked_fills(conn)
             existing = {c["name"] for c in inspect(conn).get_columns(tasks.name)}
             for column in tasks.columns:
                 if column.name not in existing:
