@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import type { ExtensionSnapshot, PriceSeries } from "../src/web/evidence.js";
+import { runResearch } from "../src/web/research.js";
+
+for (const [id, compute] of [
+  ["chan-theory", "analyze_chan"],
+  ["dragon-tiger", "analyze_dragon"],
+] as const) {
+  test(id + " saves raw evidence and computes only what was observable by the cutoff", async () => {
+    const retained: ExtensionSnapshot[] = [];
+    const prices: PriceSeries[] = [];
+    const report = await runResearch(
+      {
+        workflowId: id,
+        mode: "offline",
+        date: "2026-11-20",
+        symbol: "600519.SH",
+        question: "请解释这段行情。",
+      },
+      (_event, price, _t, _c, _m, ext) => {
+        if (price) prices.push(price);
+        if (ext) retained.push(ext);
+      },
+    );
+    expect(prices[0]?.bars.length).toBeGreaterThan(20);
+    expect(prices[0]?.source).toMatch(/synthetic/i);
+    expect(prices[0]?.bars.at(-1)?.date).toBe("2026-11-20");
+    const result = retained.find((item) => item.tool === compute)!;
+    expect(result.inputs).toContain(prices[0]!.evidence);
+    expect(result.payload).toMatchObject({ asOf: "2026-11-20", symbol: "600519.SH" });
+    expect(report.sources.length).toBe(id === "chan-theory" ? 2 : 3);
+    if (id === "dragon-tiger") {
+      const raw = retained.find((item) => item.tool === "dragon_disclosures")!;
+      expect(result.inputs).toContain(raw.evidence);
+      expect(raw.payload).toMatchObject({ symbol: "600519.SH" });
+    }
+  });
+}

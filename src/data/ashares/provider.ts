@@ -15,8 +15,9 @@ type Window = { from: string; to: string };
 export function aShareProviders(
   mode: "offline" | "tushare",
   asOf: string,
-  options: TushareOptions = {},
+  options: TushareOptions & { offlineBars?: readonly DailyBar[] } = {},
 ): Providers {
+  const offlineBars = options.offlineBars ?? SAMPLE.bars;
   const source = mode === "offline" ? "Offline synthetic A-share sample" : "Tushare";
   if (!isCalendarDate(asOf)) throw new DataError("invalid", "Invalid research date", { source });
   const token = (options.token ?? process.env.TUSHARE_TOKEN)?.trim();
@@ -45,7 +46,7 @@ export function aShareProviders(
     if (mode === "offline") {
       if (symbol !== SAMPLE.symbol)
         throw new DataError("no_data", `The offline sample covers ${SAMPLE.symbol} only`, { source });
-      bars = SAMPLE.bars.filter((bar) => bar.date >= from && bar.date <= to);
+      bars = offlineBars.filter((bar) => bar.date >= from && bar.date <= to);
     } else {
       bars = await tushareDaily({ ...options, token: token ?? "" }, symbol, from, to, call?.signal);
     }
@@ -78,7 +79,8 @@ export function aShareProviders(
       bars,
       // daily does not report suspension dates or account for every exchange session.
       coverage: { from: first.date, through: last.date, complete: null, missing_sessions: 0 },
-      earlier_end: mode === "offline" && SAMPLE.bars[0].date < from ? addDays(from, -1) : null,
+      earlier_end:
+        mode === "offline" && offlineBars.some((bar) => bar.date < from) ? addDays(from, -1) : null,
     };
   }
   async function quote(key: string, call?: Call): Promise<Quote> {

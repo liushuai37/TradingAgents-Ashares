@@ -56,6 +56,69 @@
         }
       ],
       "hooks": ["task_scope", "observed_tools", "cited_evidence", "close_session"]
+    },
+    {
+      "id": "chan-theory",
+      "label": "缠论结构研究",
+      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
+      "version": "1.0.0",
+      "scope": "stock",
+      "minSteps": 3,
+      "supportsAttachments": false,
+      "roles": ["chan_researcher"],
+      "skills": ["chan-theory"],
+      "tools": ["price_history", "analyze_chan"],
+      "nodes": [
+        {
+          "id": "price_history",
+          "label": "取得日线",
+          "tool": "price_history"
+        },
+        {
+          "id": "analyze_chan",
+          "label": "计算已确认结构",
+          "tool": "analyze_chan"
+        },
+        {
+          "id": "report",
+          "label": "撰写专项研究报告"
+        }
+      ],
+      "hooks": ["task_scope", "observed_tools", "cited_evidence"]
+    },
+    {
+      "id": "dragon-tiger",
+      "label": "龙虎榜席位研究",
+      "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。",
+      "version": "1.0.0",
+      "scope": "stock",
+      "minSteps": 4,
+      "supportsAttachments": false,
+      "roles": ["dragon_researcher"],
+      "skills": ["dragon-tiger"],
+      "tools": ["price_history", "dragon_disclosures", "analyze_dragon"],
+      "nodes": [
+        {
+          "id": "price_history",
+          "label": "取得日线",
+          "tool": "price_history"
+        },
+        {
+          "id": "dragon_disclosures",
+          "label": "读取龙虎榜披露",
+          "tool": "dragon_disclosures"
+        },
+        {
+          "id": "analyze_dragon",
+          "label": "分析已披露席位",
+          "tool": "analyze_dragon"
+        },
+        {
+          "id": "report",
+          "label": "撰写专项研究报告"
+        }
+      ],
+      "hooks": ["task_scope", "observed_tools", "cited_evidence"]
     }
   ],
   "vendors": [
@@ -80,6 +143,16 @@
       "id": "price_reviewer",
       "label": "行情证据复核员",
       "description": "依据已保存的日线核对区间表现和缺失记录。"
+    },
+    {
+      "id": "chan_researcher",
+      "label": "缠论结构研究员",
+      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。"
+    },
+    {
+      "id": "dragon_researcher",
+      "label": "龙虎榜研究员",
+      "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。"
     }
   ],
   "skills": [
@@ -87,6 +160,18 @@
       "id": "price-evidence-review",
       "label": "行情复核方法",
       "description": "基于数据截止日、有效观测和价格口径复核日线。",
+      "version": "1.0.0"
+    },
+    {
+      "id": "chan-theory",
+      "label": "缠论结构研究",
+      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
+      "version": "1.0.0"
+    },
+    {
+      "id": "dragon-tiger",
+      "label": "龙虎榜席位研究",
+      "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。",
       "version": "1.0.0"
     }
   ],
@@ -131,6 +216,24 @@
       "id": "audit_price_series",
       "label": "核验行情证据",
       "description": "从已保存的原始证据核对日期、缺值和首末收盘变化。",
+      "kind": "local"
+    },
+    {
+      "id": "analyze_chan",
+      "label": "计算已确认结构",
+      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
+      "kind": "local"
+    },
+    {
+      "id": "analyze_dragon",
+      "label": "分析已披露席位",
+      "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。",
+      "kind": "local"
+    },
+    {
+      "id": "dragon_disclosures",
+      "label": "龙虎榜披露",
+      "description": "保留近十个报价日的龙虎榜汇总、上榜原因和营业部席位原始记录。",
       "kind": "local"
     }
   ],

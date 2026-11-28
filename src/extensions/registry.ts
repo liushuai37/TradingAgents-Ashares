@@ -8,6 +8,7 @@ import type { EvidenceStore } from "../tools/evidence-store.js";
 import type { ResearchInput } from "../web/research.js";
 import catalog from "./catalog.json" with { type: "json" };
 import { loadRole } from "./review-role.js";
+import { methodSampleBars } from "./special-sample.js";
 
 export type Workflow = (typeof catalog.workflows)[number];
 export const workflowCatalog = catalog;
@@ -50,14 +51,19 @@ export type RegisteredWorkflow = {
   hooks?: (input: ResearchInput) => WorkflowHook[];
 };
 export class ResearchExtensions {
-  readonly vendors = new Registry<(asOf: string) => Providers>();
+  readonly vendors = new Registry<(asOf: string, workflowId?: string) => Providers>();
   private readonly vendorIds = { offline: "offline", tushare: "tushare" };
   readonly roles = new Registry<() => AgentFile>();
   readonly workflows = new Registry<RegisteredWorkflow>();
   constructor() {
-    this.roles.register("ashare_analyst", () => loadRole("ashare_analyst"));
-    this.roles.register("price_reviewer", () => loadRole("price_reviewer"));
-    this.vendors.register("offline", (asOf) => aShareProviders("offline", asOf));
+    for (const { id } of workflowCatalog.roles) this.roles.register(id, () => loadRole(id));
+    this.vendors.register("offline", (asOf, id) =>
+      aShareProviders(
+        "offline",
+        asOf,
+        id === "chan-theory" || id === "dragon-tiger" ? { offlineBars: methodSampleBars } : {},
+      ),
+    );
     this.vendors.register("tushare", (asOf) => aShareProviders("tushare", asOf));
   }
   register(workflow: RegisteredWorkflow) {
@@ -67,8 +73,8 @@ export class ResearchExtensions {
     this.vendors.resolve(id);
     this.vendorIds[mode] = id;
   }
-  providersFor(mode: ResearchInput["mode"], asOf: string) {
-    return this.vendors.resolve(this.vendorIds[mode])(asOf);
+  providersFor(mode: ResearchInput["mode"], asOf: string, workflowId?: string) {
+    return this.vendors.resolve(this.vendorIds[mode])(asOf, workflowId);
   }
 }
 
@@ -93,15 +99,15 @@ export function reviewHook(workflow: Workflow): WorkflowHook {
   return {
     observe({ event }) {
       if (event.type === "turn.completed" && event.missingCitations?.length)
-        throw new Error("行情复核报告引用了未生成的证据。");
+        throw new Error(`${workflow.label}报告引用了未生成的证据。`);
       if (event.type === "tool.called" && event.name !== names[collected.length])
-        throw new Error("行情复核节点顺序与已保存的工作流不一致。");
+        throw new Error(`${workflow.label}节点顺序与已保存的工作流不一致。`);
       if (event.type === "tool.completed" && event.evidence) collected.push(event.evidence);
     },
     accept(sources) {
       const cited = new Set(sources.map((s) => s.id));
       if (collected.length !== names.length || collected.some((id) => !cited.has(id)))
-        throw new Error("行情复核报告必须引用方法清单、原始日线和核验证据。");
+        throw new Error(`${workflow.label}报告必须引用每一步生成的证据。`);
     },
   };
 }

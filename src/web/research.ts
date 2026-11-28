@@ -8,6 +8,7 @@ import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import { MARKET, type MarketStudy, marketObservation } from "../data/ashares/market.js";
 import { type Providers, route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
+import type { RemoteReview } from "../extensions/ordered-workflow.js";
 import { priceReview } from "../extensions/price-review.js";
 import {
   checkWorkflow,
@@ -19,6 +20,7 @@ import {
   type WorkflowHook,
   workflowCatalog,
 } from "../extensions/registry.js";
+import { specialWorkflow } from "../extensions/special-workflow.js";
 import { providerOf } from "../models/providers.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
@@ -220,23 +222,28 @@ type ResearchObserver = (
   extension?: ExtensionSnapshot,
 ) => void;
 
-async function prepareReview(ctx: WorkflowContext, workflow: Workflow) {
-  if (ctx.input.mode === "offline") return priceReview(ctx, workflow);
-  const { model, settings, options, paths, context } = await liveSettings(ctx.input);
+async function prepareOrdered(ctx: WorkflowContext, workflow: Workflow) {
+  const make = workflow.id === "price-review" ? priceReview : specialWorkflow;
+  if (ctx.input.mode === "offline") return make(ctx, workflow);
+  return make(ctx, workflow, await remoteReview(ctx.input));
+}
+
+async function remoteReview(input: ResearchInput): Promise<RemoteReview> {
+  const { model, settings, options, paths, context } = await liveSettings(input);
   const limits = options?.limits ?? settings.limits;
   const client = providerOf(model).client({
     stallMs: limits.modelStallMs,
     chatgptAuthPath: paths.chatgptAuth,
     secrets: settings.keys,
   });
-  return priceReview(ctx, workflow, {
+  return {
     client,
     limits,
     contextWindow: context.window,
     ...(context.output
       ? { maxOutputTokens: Math.min(context.output, limits.output.stepTokens) }
       : { maxOutputTokens: limits.output.stepTokens }),
-  });
+  };
 }
 
 function generalHook(input: ResearchInput): WorkflowHook {
@@ -273,8 +280,8 @@ function generalHook(input: ResearchInput): WorkflowHook {
 export function researchExtensions() {
   const registry = new ResearchExtensions();
   for (const descriptor of workflowCatalog.workflows) {
-    if (descriptor.id === "price-review")
-      registry.register({ descriptor, prepare: prepareReview, hooks: () => [reviewHook(descriptor)] });
+    if (["price-review", "chan-theory", "dragon-tiger"].includes(descriptor.id))
+      registry.register({ descriptor, prepare: prepareOrdered, hooks: () => [reviewHook(descriptor)] });
     else if (descriptor.id === "general")
       registry.register({
         descriptor,
@@ -308,7 +315,7 @@ export async function runResearch(
     const ctx = {
       input,
       evidence: new EvidenceStore(),
-      providers: extensions.providersFor(input.mode, input.date),
+      providers: extensions.providersFor(input.mode, input.date, workflow.descriptor.id),
       roles: extensions.roles,
       ...(signal ? { signal } : {}),
     };
