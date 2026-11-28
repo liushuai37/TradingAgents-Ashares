@@ -135,11 +135,13 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 ## 服务运行日志
 
-在侧边栏点「运行日志」，可按时间范围、级别、来源和关键词查询。API 请求会显示请求方法、路由模板、HTTP 状态码和耗时。遇到任务执行失败，可用任务 ID 搜索同一次研究的请求和执行器记录，再打开关联任务，查看执行轨迹与报告。[打开运行日志](http://127.0.0.1:8000/#view=logs)
+在侧边栏点「运行日志」，默认的「服务输出」显示应用实际写出的日志。每条记录有时间、级别、logger 名称和消息。异常记录可以展开调用堆栈。可以按 logger 名称、错误文字或任务 ID 搜索，再打开关联的研究任务。切换到「请求记录」可以查看 API 方法、路由、状态码和耗时。[打开运行日志](http://127.0.0.1:8000/#view=logs)
 
-日志从启用此功能起写入。本机保留最近 14 天、最多 20,000 条，先达到的上限生效。连接云端研究数据库时，日志保存在本机 `.research/service-logs.sqlite3`。研究库若使用 SQLite 文件，日志默认与该文件同目录；可用 `RESEARCH_LOG_PATH` 指定位置。同一主机的独立执行器和 API 可以共用日志文件。日志只保存预定义消息和诊断字段，研究问题、报告正文、密钥和请求参数均不写入。
+Python 服务使用标准 `logging`。模块内调用 `logging.getLogger(__name__).info(...)` 即可记录带参数的消息，在 `except` 中调用 `logger.exception(...)` 可一起记录异常。项目的 `server` 记录器默认级别为 INFO，启动服务前设置 `RESEARCH_LOG_LEVEL=DEBUG` 可以查看其调试输出。Uvicorn 的服务日志、研究子进程（`research.engine`）和投研数据查询（`tushare.cli`）也进入同一页面。子进程标准错误与传递研究事件和报告的标准输出使用独立管道。
 
-接口 `GET /api/system/logs` 支持 `since`、`until`（含时区）、`level`、`source`、`query` 与 `limit`（1–100）。结果按新到旧排列，把响应中的 `nextCursor` 作为下一次请求的 `before` 可读取更早记录。
+本机保留最近 14 天、最多 20,000 条。连接云端研究库时，日志保存在本机 `.research/service-logs.sqlite3`。研究库使用 SQLite 文件时，日志默认与该文件同目录。`RESEARCH_LOG_PATH` 可指定 API 和同机独立执行器共用的路径。写入前会遮蔽已配置的凭据和敏感字段。新采集的应用输出从本版启动时开始，旧记录仍可查询。
+
+接口 `GET /api/system/logs` 支持 `kind=output|request|all`、`since`、`until`（含时区）、`level`、`source`、`query` 与 `limit`（1–100）。省略 `kind` 时兼容原有调用，返回所有类型。结果按新到旧排列，把 `nextCursor` 作为下一次的 `before` 可以继续翻页。
 
 ## 回归验证
 

@@ -1,5 +1,17 @@
-export const levelLabels = { INFO: "信息", WARNING: "警告", ERROR: "错误" } as const;
-export const sourceLabels = { api: "API 请求", worker: "研究执行", service: "服务进程" } as const;
+export const levelLabels = {
+  DEBUG: "调试",
+  INFO: "信息",
+  WARNING: "警告",
+  ERROR: "错误",
+  CRITICAL: "严重",
+} as const;
+export const sourceLabels = {
+  api: "Web API",
+  worker: "研究执行器",
+  service: "服务进程",
+  engine: "研究引擎",
+} as const;
+export const kindLabels = { output: "服务输出", request: "请求记录", all: "全部日志" } as const;
 const rangeHours = { hour: 1, day: 24, week: 168 };
 
 export type RuntimeLog = {
@@ -8,6 +20,8 @@ export type RuntimeLog = {
   level: keyof typeof levelLabels;
   source: keyof typeof sourceLabels;
   message: string;
+  logger?: string;
+  traceback?: string;
   method?: string;
   route?: string;
   status?: number;
@@ -16,6 +30,7 @@ export type RuntimeLog = {
 };
 
 export type LogFilters = {
+  kind: keyof typeof kindLabels;
   range: keyof typeof rangeHours | "custom";
   start: string;
   end: string;
@@ -24,6 +39,7 @@ export type LogFilters = {
   query: string;
 };
 export const defaultLogFilters: LogFilters = {
+  kind: "output",
   range: "day",
   start: "",
   end: "",
@@ -42,7 +58,7 @@ export function logWindow(filters: LogFilters, now = Date.now()) {
 }
 
 export function logRequest(filters: LogFilters, bounds: ReturnType<typeof logWindow>, before?: number) {
-  const params = new URLSearchParams({ ...bounds, limit: "50" });
+  const params = new URLSearchParams({ ...bounds, limit: "50", kind: filters.kind });
   for (const key of ["level", "source", "query"] as const) {
     const value = filters[key].trim();
     if (value) params.set(key, value);

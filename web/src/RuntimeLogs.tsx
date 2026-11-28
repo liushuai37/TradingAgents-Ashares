@@ -2,6 +2,7 @@ import { AuditOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons
 import { type FormEvent, useEffect, useState } from "react";
 import {
   defaultLogFilters,
+  kindLabels,
   type LogFilters,
   levelLabels,
   logRequest,
@@ -20,6 +21,7 @@ const shanghai = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
+  fractionalSecondDigits: 3,
   hourCycle: "h23",
 });
 type LogPage = { logs: RuntimeLog[]; nextCursor: number | null };
@@ -46,6 +48,20 @@ function LogFiltersForm({ onApply }: { onApply: (filters: LogFilters) => void })
   }
   return (
     <form className="paper history-filter logs-filters" onSubmit={submit}>
+      <div className="history-filter-field">
+        <label htmlFor="log-kind">日志类型</label>
+        <select
+          id="log-kind"
+          value={draft.kind}
+          onChange={(e) => change("kind", e.target.value as LogFilters["kind"])}
+        >
+          {Object.entries(kindLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="history-filter-field">
         <label htmlFor="log-range">时间范围</label>
         <select
@@ -121,7 +137,7 @@ function LogFiltersForm({ onApply }: { onApply: (filters: LogFilters) => void })
           type="search"
           maxLength={160}
           value={draft.query}
-          placeholder="消息、路由或任务 ID"
+          placeholder={draft.kind === "request" ? "消息、路由或任务 ID" : "消息、记录器、堆栈或任务 ID"}
           onChange={(e) => change("query", e.target.value)}
         />
       </div>
@@ -163,8 +179,15 @@ export function RuntimeLogTable({ logs }: { logs: RuntimeLog[] }) {
               </td>
               <td data-label="来源">{sourceLabels[log.source]}</td>
               <td data-label="日志详情">
-                <span className="log-message">{log.message}</span>
-                {log.source === "api" && (
+                {log.logger && <code className="log-logger">{log.logger}</code>}
+                <pre className="log-message">{log.message}</pre>
+                {log.traceback && (
+                  <details className="log-traceback">
+                    <summary>异常堆栈</summary>
+                    <pre>{log.traceback}</pre>
+                  </details>
+                )}
+                {log.source === "api" && !log.logger && (
                   <div className="log-http">
                     {log.method && <code>{log.method}</code>}
                     {log.route && <code>{log.route}</code>}
@@ -256,7 +279,7 @@ export default function RuntimeLogs() {
       <LogFiltersForm onApply={(filters) => setLookup(firstPage(filters))} />
       <section className="paper log-results">
         <div className="log-results-title">
-          <h2 id="log-table-title">日志记录</h2>
+          <h2 id="log-table-title">{kindLabels[lookup.filters.kind]}</h2>
           {page && (
             <span role="status">
               第 {lookup.cursors.length + 1} 页 · 本页 {page.logs.length} 条

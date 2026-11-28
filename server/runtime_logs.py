@@ -11,6 +11,8 @@ from weakref import finalize
 
 from sqlalchemy.engine import make_url
 
+from .log_redaction import configured_secrets, redact
+
 
 MAX_LOGS = 20_000
 RETENTION_DAYS = 14
@@ -50,7 +52,6 @@ CREATE TABLE IF NOT EXISTS runtime_logs (
 CREATE INDEX IF NOT EXISTS runtime_logs_time ON runtime_logs(timestamp);
 CREATE INDEX IF NOT EXISTS runtime_logs_level ON runtime_logs(level, id);
 CREATE INDEX IF NOT EXISTS runtime_logs_source ON runtime_logs(source, id);
-COMMIT;
 """
 
 
@@ -98,7 +99,7 @@ def _http_fields(method, route, status, duration_ms):
     )
 
 
-def _filters(since, until, level, source, query, before):
+def _filters(since, until, level, source, query, before, kind):
     floor = _utc_string(_now() - timedelta(days=RETENTION_DAYS))
     clauses = ["timestamp >= ?"]
     params = [max(floor, _utc_string(since)) if since is not None else floor]
@@ -107,10 +108,15 @@ def _filters(since, until, level, source, query, before):
         if value is not None:
             clauses.append(clause)
             params.append(value)
+    if kind == "output":
+        clauses.append("logger IS NOT NULL")
+    elif kind == "request":
+        clauses.append("logger IS NULL AND source = 'api' AND (method IS NOT NULL OR status IS NOT NULL)")
     if query:
         clauses.append("(instr(lower(message), lower(?)) > 0 OR instr(lower(taskId), lower(?)) > 0 "
-                       "OR instr(lower(route), lower(?)) > 0)")
-        params.extend((query,) * 3)
+                       "OR instr(lower(route), lower(?)) > 0 OR instr(lower(logger), lower(?)) > 0 "
+                       "OR instr(lower(traceback), lower(?)) > 0)")
+        params.extend((query,) * 5)
     return " AND ".join(clauses), params
 
 
@@ -136,8 +142,14 @@ class RuntimeLogs:
     @staticmethod
     def _prepare(db):
         db.row_factory = sqlite3.Row
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='runtime_logs' AND type='table'").fetchone() is None:
-            db.executescript(SCHEMA)
+        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            with db:
+                db.executescript(SCHEMA)  # BEGIN IMMEDIATE serializes concurrent migrations.
+                columns = {row["name"] for row in db.execute("PRAGMA table_info(runtime_logs)")}
+                for name in ("logger", "traceback"):
+                    if name not in columns:
+                        db.execute(f"ALTER TABLE runtime_logs ADD COLUMN {name} TEXT")
+                db.execute("PRAGMA user_version=1")
         return db
 
     def record(self, level, source, message, *, task_id=None, method=None, route=None,
@@ -145,14 +157,41 @@ class RuntimeLogs:
         """Only accept known event text. Callers pass the registered route template."""
         if level not in {"INFO", "WARNING", "ERROR"} or message not in MESSAGES.get(source, ()):
             return False
+        return self._append(level, source, message, task_id, _http_fields(method, route, status, duration_ms))
+
+    @staticmethod
+    def redact(text, limit=8192):
+        """Apply the same masking to a stream formatter without adding a journal entry."""
+        try:
+            return redact(text, configured_secrets(REPOSITORY), limit)
+        except (OSError, UnicodeError):
+            return "[日志脱敏配置暂不可用]"
+
+    def emit_log(self, level, source, logger, message, *, traceback=None, task_id=None):
+        """Persist an actual emitted log record, preserving newlines and optional exception output."""
+        if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            return False
+        if source not in {"service", "worker", "api", "engine"} or not isinstance(logger, str) or not logger:
+            return False
+        if not isinstance(message, str) or traceback is not None and not isinstance(traceback, str):
+            return False
+        try:
+            secrets = configured_secrets(REPOSITORY)
+        except (OSError, UnicodeError):
+            return False
+        return self._append(level, source, redact(message, secrets, 8192), task_id,
+                            logger=redact(logger, secrets, 256),
+                            trace=redact(traceback, secrets, 32768) if traceback else None)
+
+    def _append(self, level, source, message, task_id, http=(None, None, None, None), *, logger=None, trace=None):
         stamp = _now()
         values = (_utc_string(stamp), level, source, message, _matching_text(task_id, UUID_PATTERN),
-                  *_http_fields(method, route, status, duration_ms))
+                  *http, logger, trace)
         try:
             with self._database() as db, db:
                 inserted = db.execute(
-                    "INSERT INTO runtime_logs (timestamp,level,source,message,taskId,method,route,status,durationMs) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)", values)
+                    "INSERT INTO runtime_logs (timestamp,level,source,message,taskId,method,route,status,durationMs,"
+                    "logger,traceback) VALUES (?,?,?,?,?,?,?,?,?,?,?)", values)
                 db.execute("DELETE FROM runtime_logs WHERE id <= ?", (inserted.lastrowid - MAX_LOGS,))
                 db.execute("DELETE FROM runtime_logs WHERE timestamp < ?",
                            (_utc_string(stamp - timedelta(days=RETENTION_DAYS)),))
@@ -161,8 +200,8 @@ class RuntimeLogs:
             return False
 
     def search(self, *, since=None, until=None, level=None, source=None, query=None,
-               before=None, limit=50) -> dict:
-        filters, params = _filters(since, until, level, source, query, before)
+               before=None, limit=50, kind=None) -> dict:
+        filters, params = _filters(since, until, level, source, query, before, kind)
         limit = max(1, min(100, limit))
         sql = f"SELECT * FROM runtime_logs WHERE {filters} ORDER BY id DESC LIMIT ?"
         try:

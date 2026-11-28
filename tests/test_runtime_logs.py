@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
+import secrets
 import sqlite3
 from sys import float_info
 import unittest
@@ -65,6 +66,77 @@ class RuntimeLogsTest(unittest.TestCase):
         last = self.logs.search(before=page["nextCursor"], limit=2)
         self.assertEqual([i["id"] for i in last["logs"]], [2, 1])
         self.assertIsNone(last["nextCursor"])
+
+    def test_upgrades_existing_journal_and_separates_output_from_requests(self):
+        self.path.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("CREATE TABLE runtime_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL,"
+                       "level TEXT, source TEXT, message TEXT, taskId TEXT, method TEXT, route TEXT,"
+                       "status INTEGER, durationMs REAL)")
+            db.execute("INSERT INTO runtime_logs(timestamp,level,source,message,method,status) VALUES "
+                       "(?,'INFO','api','API 请求完成','GET',200)", (datetime.now(timezone.utc).isoformat(),))
+        self.assertTrue(self.logs.record("INFO", "service", "Web 服务已启动"))
+        self.assertTrue(self.logs.emit_log("DEBUG", "engine", "runner.core", "加载行情\n执行完成", task_id=TASK_ID))
+        self.assertTrue(self.logs.emit_log("CRITICAL", "service", "server.tasks", "worker crashed",
+                                           traceback="Traceback:\n  in handle_job\nRuntimeError: failed"))
+        log = RuntimeLogs(self.path)
+        self.assertEqual([r["id"] for r in log.search(kind="all")["logs"]], [4, 3, 2, 1])
+        self.assertEqual([r["id"] for r in log.search(kind="request")["logs"]], [1])
+        self.assertEqual([r["id"] for r in log.search(kind="output")["logs"]], [4, 3])
+        trace, = log.search(kind="output", query="HANDLE_JOB", level="CRITICAL")["logs"]
+        self.assertEqual(trace["traceback"], "Traceback:\n  in handle_job\nRuntimeError: failed")
+        debug, = log.search(source="engine", query="RUNNER.CORE")["logs"]
+        self.assertEqual((debug["message"], debug["taskId"]), ("加载行情\n执行完成", TASK_ID))
+
+    def test_secrets_redacted_before_persistence_even_in_loggers_and_tracebacks(self):
+        repo = self.path.parents[2]
+        (repo / ".research").mkdir()
+        opaque, dotenv_key, pwd, query, header, bare_key, cookie, assigned = [secrets.token_hex(12) for _ in range(8)]
+        (repo / ".env").write_text(f"TRADINGAGENTS_MODEL_API_KEY='{dotenv_key}' # online model\n")
+        (repo / ".research" / "database-url").write_text(f"postgresql://user:{pwd}@localhost/research")
+        raw = (f"engine error; known {dotenv_key}; password {pwd}; "
+               f"https://u:{pwd}@example.invalid/path?anything={query}\n"
+               f"Authorization: Bearer {header}\nCookie: SID={cookie}; SID2={cookie}\n"
+               f"api_key = '{assigned}'\naccount tsr_{bare_key}\nprovider sk-proj-{bare_key}")
+        with patch.object(runtime, "REPOSITORY", repo), patch.dict(os.environ, {"TUSHARE_TOKEN": opaque}):
+            self.assertTrue(self.logs.emit_log("ERROR", "engine", "adapter." + opaque, raw, traceback=raw))
+        row, = self.logs.search()["logs"]
+        self.assertIn("engine error", row["message"])
+        self.assertIn("https://", row["traceback"])
+        for secret in (opaque, dotenv_key, pwd, query, header, bare_key, cookie, assigned):
+            self.assertNotIn(secret, str(row))
+            self.assertNotIn(secret.encode(), self.path.read_bytes())
+
+    def test_fresh_config_encoded_password_and_relative_uri_query_are_masked(self):
+        from urllib.parse import quote
+        repo = self.path.parents[2]
+        dotenv = repo / ".env"
+        key = secrets.token_hex(16)
+        newer = "prefix:token=" + secrets.token_hex(20)
+        password = "p@" + secrets.token_hex(12) + "/"
+        private_query = secrets.token_hex(9)
+        (repo / ".research").mkdir()
+        (repo / ".research/database-url").write_text("postgresql://usr:" + quote(password, safe="") + "@example/db")
+        dotenv.write_text("export MODEL_API_KEY=" + key)
+        with patch.object(runtime, "REPOSITORY", repo):
+            self.assertNotIn(key, self.logs.redact("old value " + key))
+            dotenv.write_text("export MODEL_API_KEY=" + newer)
+            msg = f"failure {newer} /api/test?name={private_query} password {password}; done"
+            result = self.logs.redact(msg)
+            self.assertTrue(result.startswith("failure"))
+            self.assertTrue(result.endswith("; done"))
+            for hidden in (newer, "prefix:", private_query, password):
+                self.assertNotIn(hidden, result)
+
+    def test_output_limits_are_applied_after_redaction_and_writes_fail_softly(self):
+        self.assertTrue(self.logs.emit_log("WARNING", "api", "x" * 1000, "y" * 9000, traceback="z" * 50000))
+        row, = self.logs.search()["logs"]
+        self.assertLessEqual(len(row["message"]), 8192)
+        self.assertLessEqual(len(row["traceback"]), 32768)
+        self.assertLessEqual(len(row["logger"]), 256)
+        self.assertFalse(self.logs.emit_log("WARNING", "unknown", "core", "untrusted"))
+        self.assertFalse(self.logs.emit_log("INVALID", "api", "core", "untrusted"))
+        self.assertFalse(RuntimeLogs(self.path / "blocked").emit_log("WARNING", "api", "core", "test"))
 
     def test_old_entries_expire_even_while_idle_and_cleanup_also_bounds_physical_rows(self):
         today = datetime.now(timezone.utc)

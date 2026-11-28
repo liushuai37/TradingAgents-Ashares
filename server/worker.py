@@ -13,10 +13,13 @@ import time
 from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import load_comparison
+from .log_capture import capture_logging
+from .process_logs import process_stderr
 from .runtime_logs import RuntimeLogs, resolve_log_path
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger("server.worker")
 POLL_SECONDS = 0.4
 INCOMPLETE_REPORT = "研究进程中断，未生成完整报告。"
 
@@ -97,11 +100,8 @@ class Workers:
         for thread in self.threads:
             thread.start()
 
-    def _log(self, level, message, task_id=None):
-        if self.logs is not None:
-            # Diagnostics must not interrupt task execution, even if the journal is unavailable.
-            with suppress(Exception):
-                self.logs.record(level, "worker", message, task_id=task_id)
+    def _log(self, level, message, task_id=None, exc_info=None):
+        logger.log(logging.getLevelName(level), message, extra={"task_id": task_id}, exc_info=exc_info)
 
     def _poll_health(self, failed):
         with self.poll_lock:
@@ -109,8 +109,7 @@ class Workers:
                 return
             self.poll_failed = failed
             if failed:
-                logging.warning("研究任务数据库暂不可用，稍后重试")
-                self._log("WARNING", "研究任务队列查询失败，稍后重试")
+                self._log("WARNING", "研究任务队列查询失败，稍后重试", exc_info=True)
             else:
                 self._log("INFO", "研究任务队列查询已恢复")
 
@@ -128,7 +127,8 @@ class Workers:
                         self._run(job)
                         continue
                     except SQLAlchemyError:
-                        logging.warning("研究任务终态写入失败，稍后继续轮询")
+                        # _run already logged the failed commit before releasing the slot.
+                        pass
             self.closing.wait(POLL_SECONDS)
 
     def _watch(self, job, child, done):
@@ -139,7 +139,7 @@ class Workers:
                 self.last_ok = time.monotonic()
             except SQLAlchemyError:
                 status = None
-                self._log("WARNING", "研究任务续租时数据库不可用，正在停止执行", job["id"])
+                self._log("WARNING", "研究任务续租时数据库不可用，正在停止执行", job["id"], exc_info=True)
             if self.closing.is_set() or status != "running":
                 stop_child(child)
                 return
@@ -147,12 +147,18 @@ class Workers:
 
     @contextmanager
     def _child(self, job):
+        with process_stderr(self.logs, "research.engine", job["id"]) as stderr:
+            with self._supervised_process(job, stderr) as child:
+                yield child
+
+    @contextmanager
+    def _supervised_process(self, job, stderr):
         command = self.command()
         if job["input"]["mode"] == "offline" and "--no-env-file" not in command:
             # The synthetic worker also runs without access to the live credential file.
             command = [command[0], "--no-env-file", *command[1:]]
         child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, env={**os.environ, "RESEARCH_SUPERVISED": "1"})
+                                 stderr=stderr, env={**os.environ, "RESEARCH_SUPERVISED": "1", "RESEARCH_LOG_STDERR": "1"})
         done = Event()
         watcher = Thread(target=self._watch, args=(job, child, done))
         watcher.start()
@@ -207,10 +213,10 @@ class Workers:
         try:
             status = self.store.finish_status(task_id, job["lease"], **result)
         except SQLAlchemyError:
-            self._log("ERROR", "研究任务终态写入失败", task_id)
+            self._log("ERROR", "研究任务终态写入失败", task_id, exc_info=True)
             raise
         if status == "failed":
-            self._log("ERROR", failure_message(result, exception), task_id)
+            self._log("ERROR", failure_message(result, exception), task_id, exc_info=exception)
         elif status == "succeeded":
             self._log("INFO", "研究任务已完成", task_id)
         elif status == "cancelled":
@@ -228,26 +234,28 @@ def main():
     stop = Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    store = Store(database_url())
-    try:
-        logs = RuntimeLogs(resolve_log_path(store.db.url))
-    except Exception:
-        logging.warning("研究执行器运行日志暂不可用")
-        logs = None
-    workers = Workers(store, logs=logs)
-    workers._log("INFO", "独立研究执行器已启动")
-    heartbeat_file = os.getenv("RESEARCH_WORKER_HEARTBEAT_FILE")
-    try:
-        while not stop.is_set():
-            if not all(thread.is_alive() for thread in workers.threads):
-                raise RuntimeError("研究执行线程已停止。")
-            if heartbeat_file and time.monotonic() - workers.last_ok < 10:
-                Path(heartbeat_file).touch()
-            stop.wait(5)
-    finally:
-        workers.close()
-        workers._log("INFO", "独立研究执行器已停止")
-        store.db.dispose()
+    url = database_url()
+    logs = RuntimeLogs(resolve_log_path(url))
+    with capture_logging(logs, source="worker"):
+        try:
+            store = Store(url)
+        except SQLAlchemyError:
+            logger.exception("研究数据库连接失败")
+            raise
+        workers = Workers(store, logs=logs)
+        logger.info("独立研究执行器已启动")
+        heartbeat_file = os.getenv("RESEARCH_WORKER_HEARTBEAT_FILE")
+        try:
+            while not stop.is_set():
+                if not all(thread.is_alive() for thread in workers.threads):
+                    raise RuntimeError("研究执行线程已停止。")
+                if heartbeat_file and time.monotonic() - workers.last_ok < 10:
+                    Path(heartbeat_file).touch()
+                stop.wait(5)
+        finally:
+            workers.close()
+            logger.info("独立研究执行器已停止")
+            store.db.dispose()
 
 
 if __name__ == "__main__":

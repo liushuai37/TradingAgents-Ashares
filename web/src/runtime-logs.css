@@ -70,9 +70,38 @@
   font-variant-numeric: tabular-nums;
 }
 .log-message,
+.log-logger,
+.log-traceback pre,
 .log-http code,
 .log-task {
   overflow-wrap: anywhere;
+}
+.log-message,
+.log-traceback pre {
+  margin: 0;
+  font: 0.85rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+.log-logger {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+}
+.log-traceback {
+  margin-block-start: 0.45rem;
+}
+.log-traceback summary {
+  cursor: pointer;
+  color: var(--green);
+  width: fit-content;
+}
+.log-traceback pre {
+  margin-top: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  border-inline-start: 2px solid var(--line);
+  background: #f4f6f2;
 }
 .log-http {
   display: flex;
@@ -90,6 +119,14 @@
 .log-info {
   color: #255643;
   background: #e4eee7;
+}
+.log-debug {
+  background: #ecf0f2;
+  color: #415763;
+}
+.log-critical {
+  background: #812c29;
+  color: #fff;
 }
 .log-warning {
   color: #6d4912;

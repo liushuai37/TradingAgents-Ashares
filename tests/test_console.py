@@ -165,6 +165,24 @@ class ConsoleTest(unittest.TestCase):
                 search(**filters)
             self.assertEqual(caught.exception.code, 422)
 
+    def test_runtime_output_from_research_and_data_processes_is_searchable(self):
+        base = self.url.split("/api/")[0]
+        def output(**filters):
+            url = base + "/api/system/logs?" + urlencode({"kind": "output", **filters})
+            with urlopen(url, timeout=5) as response:
+                return json.load(response)["logs"]
+
+        with urlopen(base + "/api/data/tushare/datasets", timeout=10) as response:
+            self.assertTrue(json.load(response)["datasets"])
+        self.assertTrue(any(row.get("logger") == "tushare.cli" for row in output(query="tushare.cli")))
+
+        job = self.request("", SAMPLE)
+        self.assertEqual(self.request("/" + job["id"] + "/events")[-1][1]["status"], "succeeded")
+        engine = output(source="engine", query=job["id"])
+        self.assertTrue(any(row["logger"] == "research.engine" and "耗时" in row["message"] for row in engine))
+        self.assertTrue(all("status" not in row for row in output()))
+        self.assertNotIn(SAMPLE["question"], json.dumps(engine, ensure_ascii=False))
+
     def test_service_logs_remain_readable_when_research_queries_fail(self):
         from server.api import app
         endpoint = self.url.split("/api/")[0] + "/api/system/logs"
@@ -397,6 +415,12 @@ class ConsoleTest(unittest.TestCase):
         path = "/" + self.request("", dict(SAMPLE, date="2020-01-02"))["id"]
         frames = self.request(path + "/events")
         self.assertEqual(frames[-1][1]["status"], "failed")
+        filters = urlencode({"kind": "output", "source": "engine", "level": "ERROR", "query": path[1:]})
+        with urlopen(self.url.split("/api/")[0] + "/api/system/logs?" + filters, timeout=5) as response:
+            failure, = json.load(response)["logs"]
+        self.assertEqual(failure["logger"], "research.engine")
+        self.assertIn("at ", failure["traceback"])
+        self.assertNotIn(SAMPLE["question"], failure["traceback"])
         self.assertTrue(self.request(path)["error"])
         self.assertEqual(self.request(path + "/evidence"), {"series": []})
         with self.assertRaises(HTTPError) as caught:

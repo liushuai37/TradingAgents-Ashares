@@ -3,6 +3,7 @@ import { TUSHARE_DATASETS } from "../src/data/ashares/catalog.js";
 import { queryTushareDataset } from "../src/data/ashares/datasets.js";
 import { loadInstruments } from "../src/data/ashares/instruments.js";
 import { DataError } from "../src/data/errors.js";
+import { serviceLog } from "../src/web/service-log.js";
 
 const USAGE =
   "用法：tushare.ts --list、tushare.ts --instruments stock|index|industry 或 tushare.ts 数据集 [证券代码|-] 截止日 [起始日|-] [条数]。日期格式为 YYYY-MM-DD 或 YYYYMMDD。";
@@ -23,7 +24,8 @@ function date(text: string) {
   return text.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
 }
 
-function fail(kind: string, message: string) {
+function fail(kind: string, message: string, error?: unknown) {
+  serviceLog("tushare.cli", kind === "unavailable" ? "ERROR" : "WARNING", `${kind} · ${message}`, error);
   process.stdout.write(`${JSON.stringify({ error: { kind, message } })}\n`);
   process.exitCode = 1;
 }
@@ -102,7 +104,9 @@ async function main(args: string[]) {
 }
 
 try {
+  const started = performance.now();
   const args = process.argv.slice(2);
+  const requested = args[0] ?? "--list";
   const isDirectory = args[0] === "--instruments";
   const result = await (isDirectory ? directory(args) : main(args));
   if (result) {
@@ -117,7 +121,14 @@ try {
         "too_large",
         isDirectory ? "证券目录超过服务端容量上限。" : "结果超过容量上限，请减少返回条数或缩短日期区间。",
       );
-    else process.stdout.write(`${json}\n`);
+    else {
+      process.stdout.write(`${json}\n`);
+      serviceLog(
+        "tushare.cli",
+        "INFO",
+        `${requested} 查询完成，耗时 ${Math.round(performance.now() - started)} ms`,
+      );
+    }
   }
 } catch (error) {
   if (
@@ -130,16 +141,17 @@ try {
       error.kind === "invalid"
         ? "请核对查询区间、市场样本范围和上海截止日。"
         : "所选区间没有可用的市场记录。",
+      error,
     );
   } else if (error instanceof DataError && error.details.code === "industry_required") {
-    fail("invalid", "无法确认覆盖整个区间的申万一级行业，请手动选择行业基准或缩短日期区间。");
+    fail("invalid", "无法确认覆盖整个区间的申万一级行业，请手动选择行业基准或缩短日期区间。", error);
   } else if (error instanceof DataError && process.argv[2] === "--comparison" && error.kind === "no_data") {
-    fail("no_data", "该股票及所选基准在区间内不足两个共同有效的交易日。请调整日期或基准。");
+    fail("no_data", "该股票及所选基准在区间内不足两个共同有效的交易日。请调整日期或基准。", error);
   } else if (error instanceof DataError && process.argv[2] === "--comparison" && error.kind === "invalid") {
-    fail("invalid", "请核对股票、指数和起止日期。区间最多 366 个自然日，截止日不得晚于上海当地日期。");
+    fail("invalid", "请核对股票、指数和起止日期。区间最多 366 个自然日，截止日不得晚于上海当地日期。", error);
   } else {
     const kind =
       error instanceof DataError && Object.hasOwn(messages, error.kind) ? error.kind : "unavailable";
-    fail(kind, messages[kind] ?? "行情查询失败。");
+    fail(kind, messages[kind] ?? "行情查询失败。", error);
   }
 }

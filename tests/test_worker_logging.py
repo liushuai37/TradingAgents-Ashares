@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from server.log_capture import capture_logging
 from server.store import Store
 from server.runtime_logs import RuntimeLogs, resolve_log_path
 from server.worker import Workers, main
@@ -21,6 +22,8 @@ class WorkerLoggingTest(unittest.TestCase):
         self.store = Store("sqlite:///" + (Path(directory.name) / "tasks.db").as_posix())
         self.addCleanup(self.store.db.dispose)
         self.logs = Mock()
+        self.logs.redact.side_effect = lambda text, **_: text
+        self.enterContext(capture_logging(self.logs))
         with patch.object(Workers, "_poll"):
             self.workers = Workers(self.store, logs=self.logs)
         self.addCleanup(self.workers.close)
@@ -39,9 +42,10 @@ class WorkerLoggingTest(unittest.TestCase):
             self.workers._run(self.job)
 
     def assert_task_logs(self, level, message):
-        calls = self.logs.record.call_args_list
+        calls = self.logs.emit_log.call_args_list
         self.assertEqual([call.args for call in calls],
-                         [("INFO", "worker", "研究任务已领取，开始执行"), (level, "worker", message)])
+                         [("INFO", "worker", "server.worker", "研究任务已领取，开始执行"),
+                          (level, "worker", "server.worker", message)])
         self.assertTrue(all(call.kwargs.get("task_id") == self.job["id"] for call in calls))
         self.assertNotIn("PRIVATE", str(calls))
 
@@ -67,7 +71,7 @@ class WorkerLoggingTest(unittest.TestCase):
         self.assert_task_logs("ERROR", "研究任务失败：模型认证失败")
 
     def test_failed_journal_cannot_prevent_execution_or_commit(self):
-        self.logs.record.side_effect = OSError("PRIVATE PATH")
+        self.logs.emit_log.side_effect = OSError("PRIVATE PATH")
         self.run_frames([{"report": {}}])
         self.assertEqual(self.store.task(self.job["id"])["status"], "succeeded")
 
@@ -84,9 +88,9 @@ class WorkerLoggingTest(unittest.TestCase):
         ]), patch.object(self.workers.closing, "is_set", side_effect=[False, False, False, True]), \
                 patch("server.worker.POLL_SECONDS", 0):
             self.workers._poll()
-        self.assertEqual([call.args for call in self.logs.record.call_args_list], [
-            ("WARNING", "worker", "研究任务队列查询失败，稍后重试"),
-            ("INFO", "worker", "研究任务队列查询已恢复"),
+        self.assertEqual([call.args for call in self.logs.emit_log.call_args_list], [
+            ("WARNING", "worker", "server.worker", "研究任务队列查询失败，稍后重试"),
+            ("INFO", "worker", "server.worker", "研究任务队列查询已恢复"),
         ])
 
 

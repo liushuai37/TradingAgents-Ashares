@@ -25,8 +25,9 @@ def utc_bound(value):
 
 @router.get(LOG_PATH)
 def service_logs(request: Request, response: Response, since: datetime | None = None,
-                 until: datetime | None = None, level: Literal["INFO", "WARNING", "ERROR"] | None = None,
-                 source: Literal["api", "worker", "service"] | None = None,
+                 until: datetime | None = None, level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] | None = None,
+                 source: Literal["api", "worker", "service", "engine"] | None = None,
+                 kind: Literal["output", "request", "all"] = "all",
                  query: str = Query("", max_length=160), before: int | None = Query(None, ge=1, le=2**63 - 1),
                  limit: int = Query(50, ge=1, le=100)):
     since, until = utc_bound(since), utc_bound(until)
@@ -34,7 +35,7 @@ def service_logs(request: Request, response: Response, since: datetime | None = 
         raise HTTPException(422, "开始时间不能晚于结束时间。")
     response.headers["Cache-Control"] = "no-store"
     try:
-        return request.app.state.logs.search(since=since, until=until, level=level, source=source,
+        return request.app.state.logs.search(since=since, until=until, level=level, source=source, kind=kind,
                                              query=query, before=before, limit=limit)
     except RuntimeLogUnavailable:
         raise HTTPException(503, "暂时无法读取本机运行日志。") from None

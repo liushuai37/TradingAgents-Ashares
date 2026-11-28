@@ -21,7 +21,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from .comparisons import save_comparison, validate_research_comparison
 from .chart_layers import router as chart_router
 from .instruments import InstrumentDirectory
+from .log_capture import capture_logging
 from .portfolio import router as portfolio_router
+from .process_logs import process_stderr
 from .reviews import router as review_router
 from .runtime_logs import RuntimeLogs, resolve_log_path
 from .service_logs import ServiceRequestLog, router as service_log_router
@@ -31,6 +33,7 @@ from .worker import Workers, database_url, worker_command
 from .workflows import resolve_workflow, router as workflows_router, validate_retry
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 TASKS = "/api/research/tasks"
 DATA_SLOTS = BoundedSemaphore(2)
 DATA_ERRORS = {"invalid": 422, "unsupported": 422, "not_configured": 503, "rejected": 403,
@@ -67,7 +70,7 @@ def instrument_cache_dir(database):
     return ROOT / ".research" / "instruments"
 
 
-async def expire_abandoned_jobs(store, stop, logs):
+async def expire_abandoned_jobs(store, stop):
     unavailable = False
     while not stop.is_set():
         try:
@@ -75,14 +78,13 @@ async def expire_abandoned_jobs(store, stop, logs):
         except TimeoutError:
             try:
                 await asyncio.to_thread(store.reap_expired)
-            except SQLAlchemyError:
+            except SQLAlchemyError as error:
                 if not unavailable:
-                    logging.warning("任务租约检查暂不可用，稍后重试")
-                    await asyncio.to_thread(logs.record, "WARNING", "service", "任务租约检查暂不可用")
+                    await asyncio.to_thread(logger.warning, "任务租约检查暂不可用", exc_info=error)
                 unavailable = True
             else:
                 if unavailable:
-                    await asyncio.to_thread(logs.record, "INFO", "service", "任务租约检查已恢复")
+                    await asyncio.to_thread(logger.info, "任务租约检查已恢复")
                 unavailable = False
 
 
@@ -91,28 +93,29 @@ async def lifespan(app):
     url = database_url()
     logs = RuntimeLogs(resolve_log_path(url))
     app.state.logs = logs
-    try:
-        store = Store(url)
-    except SQLAlchemyError:
-        logs.record("ERROR", "service", "研究数据库连接失败")
-        raise
-    app.state.store = store
-    app.state.review_data_cli = run_data_cli
-    app.state.workers = Workers(store, worker_command, logs=logs) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
-    app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
-    stop = asyncio.Event()
-    reaper = asyncio.create_task(expire_abandoned_jobs(store, stop, logs))
-    try:
-        logs.record("INFO", "service", "Web 服务已启动")
-        yield
-    finally:
-        stop.set()
-        await reaper
-        app.state.instruments.close()
-        if app.state.workers is not None:
-            app.state.workers.close()
-        store.db.dispose()
-        logs.record("INFO", "service", "Web 服务已停止")
+    with capture_logging(logs):
+        try:
+            store = Store(url)
+        except SQLAlchemyError:
+            logger.exception("研究数据库连接失败")
+            raise
+        app.state.store = store
+        app.state.review_data_cli = run_data_cli
+        app.state.workers = Workers(store, worker_command, logs=logs) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
+        app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
+        stop = asyncio.Event()
+        reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
+        try:
+            logger.info("Web 服务已启动")
+            yield
+        finally:
+            stop.set()
+            await reaper
+            app.state.instruments.close()
+            if app.state.workers is not None:
+                app.state.workers.close()
+            store.db.dispose()
+            logger.info("Web 服务已停止")
 
 
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
@@ -127,9 +130,10 @@ app.include_router(portfolio_router)
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
     try:
-        child = subprocess.run([*worker_command("scripts/tushare.ts"), *args], cwd=ROOT,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               timeout=timeout, check=False)
+        with process_stderr(getattr(app.state, "logs", None), "tushare.cli") as stderr:
+            child = subprocess.run([*worker_command("scripts/tushare.ts"), *args], cwd=ROOT,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr,
+                                   env={**os.environ, "RESEARCH_LOG_STDERR": "1"}, timeout=timeout, check=False)
         if len(child.stdout) > max_bytes + 1:  # CLI writes a terminating newline.
             raise HTTPException(502, "行情查询返回的数据过大。")
         result = json.loads(child.stdout)
