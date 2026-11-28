@@ -46,43 +46,61 @@ function orderedClient(
       }
       const step = steps[results.length];
       if (step) {
-        if (request.toolChoice === "none") {
-          yield {
-            type: "error",
-            error: {
-              kind: "provider",
-              message: "工作流预算不足，无法完成全部证据研究节点。",
-              retryable: false,
-            },
-          };
-          return;
-        }
-        yield {
-          type: "tool-call",
-          callId: `workflow-${results.length + 1}`,
-          name: step.tool.name,
-          args: step.args(results),
-        };
-        yield { type: "finish", reason: "tool-calls", usage };
+        yield* nextTool(step, results, request.toolChoice !== "none");
         return;
       }
       if (remote) {
-        for await (const chunk of remote.stream({ ...request, toolChoice: "none" }, signal)) {
-          if (chunk.type === "tool-call") {
-            yield {
-              type: "error",
-              error: { kind: "provider", message: "报告步骤不能再次调用工具。", retryable: false },
-            };
-            return;
-          }
-          yield chunk;
-        }
+        yield* reportStream(remote, request, signal);
         return;
       }
       yield { type: "text", text: offlineReport(results) };
       yield { type: "finish", reason: "stop", usage };
     },
   };
+}
+
+function* nextTool(step: WorkflowStep, results: ToolOutcome[], permitted: boolean): Generator<ModelChunk> {
+  if (!permitted) {
+    yield {
+      type: "error",
+      error: {
+        kind: "provider",
+        message: "工作流预算不足，无法完成全部证据研究节点。",
+        retryable: false,
+      },
+    };
+    return;
+  }
+  yield {
+    type: "tool-call",
+    callId: `workflow-${results.length + 1}`,
+    name: step.tool.name,
+    args: step.args(results),
+  };
+  yield { type: "finish", reason: "tool-calls", usage };
+}
+
+async function* reportStream(
+  remote: ModelClient,
+  request: ModelRequest,
+  signal?: AbortSignal,
+): AsyncGenerator<ModelChunk> {
+  for await (const chunk of remote.stream({ ...request, toolChoice: "none" }, signal)) {
+    if (chunk.type === "tool-call") {
+      yield {
+        type: "error",
+        error: { kind: "provider", message: "报告步骤不能再次调用工具。", retryable: false },
+      };
+      return;
+    }
+    yield chunk;
+  }
+}
+
+function verifySteps(workflow: Workflow, steps: WorkflowStep[]) {
+  const names = workflow.nodes.flatMap((n) => (n.tool ? [n.tool] : []));
+  if (names.length !== steps.length || steps.some((s, i) => s.tool.name !== names[i]))
+    throw new Error("工作流执行工具与节点声明不一致。");
 }
 
 export function orderedWorkflow(
@@ -93,9 +111,7 @@ export function orderedWorkflow(
   remote?: RemoteReview,
 ): WorkflowExecution {
   const { role, system } = workflowRole(workflow, ctx.roles.resolve(workflow.roles[0] ?? "")());
-  const names = workflow.nodes.flatMap((n) => (n.tool ? [n.tool] : []));
-  if (names.length !== steps.length || steps.some((s, i) => s.tool.name !== names[i]))
-    throw new Error("工作流执行工具与节点声明不一致。");
+  verifySteps(workflow, steps);
   const registry = new ToolRegistry(steps.map((step) => step.tool));
   registry.specs(role.tools);
   const engine = new Engine({

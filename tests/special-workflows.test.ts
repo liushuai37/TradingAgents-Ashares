@@ -2,6 +2,23 @@ import { expect, test } from "bun:test";
 import type { ExtensionSnapshot, PriceSeries } from "../src/web/evidence.js";
 import { runResearch } from "../src/web/research.js";
 
+test("specialist refuses to invent evidence when its selected source has no prices", async () => {
+  const events: string[] = [];
+  await expect(
+    runResearch(
+      {
+        workflowId: "dragon-tiger",
+        mode: "offline",
+        date: "2026-11-20",
+        symbol: "000001.SZ",
+        question: "核对历史披露",
+      },
+      (frame) => events.push(frame.event.type),
+    ),
+  ).rejects.toThrow(/price_history/);
+  expect(events).not.toContain("turn.completed");
+});
+
 for (const [id, compute] of [
   ["chan-theory", "analyze_chan"],
   ["dragon-tiger", "analyze_dragon"],
