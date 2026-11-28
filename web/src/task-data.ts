@@ -102,7 +102,7 @@ export function taskHref(id: string, view: TaskView = "overview") {
 }
 
 export function workspacePage(view: string | null, emptyDesk: boolean) {
-  if (view === "replay" || view === "portfolio") return view;
+  if (view === "replay" || view === "portfolio" || view === "logs") return view;
   if (view === "workflows" || view === "breadth" || view === "rotation") return view;
   if (view === "comparison" || view === "data" || view === "history" || view === "new" || view === "settings")
     return view;

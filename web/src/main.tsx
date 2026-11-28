@@ -1,6 +1,7 @@
 import {
   ApartmentOutlined,
   AppstoreOutlined,
+  AuditOutlined,
   BarChartOutlined,
   BranchesOutlined,
   DatabaseOutlined,
@@ -44,7 +45,9 @@ const WorkflowsPage = lazy(() =>
 );
 const ReplayPage = lazy(() => import("./ReplayPage").then((m) => ({ default: m.ReplayPage })));
 const PortfolioPage = lazy(() => import("./PortfolioPage").then((m) => ({ default: m.PortfolioPage })));
+const RuntimeLogs = lazy(() => import("./RuntimeLogs"));
 const pageTitles = {
+  logs: "运行日志",
   replay: "历史回放与评估",
   portfolio: "交易复盘与组合",
   workflows: "研究工作流",
@@ -201,6 +204,10 @@ function App() {
               <SettingOutlined />
               研究设置
             </a>
+            <a href="#view=logs" aria-current={page === "logs" ? "page" : undefined}>
+              <AuditOutlined aria-hidden="true" />
+              运行日志
+            </a>
           </nav>
           {items.length > 0 && (
             <section className="recent">
@@ -263,6 +270,11 @@ function App() {
             </Suspense>
           )}
           {page === "settings" && <SettingsPage />}
+          {page === "logs" && (
+            <Suspense fallback={<p role="status">正在打开运行日志…</p>}>
+              <RuntimeLogs />
+            </Suspense>
+          )}
           {page === "workflows" && (
             <Suspense fallback={<p role="status">正在打开工作流目录…</p>}>
               <WorkflowsPage
