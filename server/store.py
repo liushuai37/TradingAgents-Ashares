@@ -209,10 +209,13 @@ class Store:
         conn.execute(insert(events).values(task=task_id, seq=envelope["seq"], envelope=envelope))
 
     def finish(self, task_id, lease, *, report=None, error=None, final_event=None):
+        return self.finish_status(task_id, lease, report=report, error=error, final_event=final_event) is not None
+
+    def finish_status(self, task_id, lease, *, report=None, error=None, final_event=None):
         with self._write() as conn:
             current = conn.scalar(self._owner(conn, task_id, lease))
             if current is None:
-                return False
+                return None
             event_type = final_event["event"]["type"] if final_event is not None else None
             status = "failed" if error is not None else "succeeded"
             if current == "cancelling" or event_type == "turn.cancelled":
@@ -222,7 +225,7 @@ class Store:
                 self._append(conn, task_id, final_event)
             conn.execute(update(tasks).where(tasks.c.id == task_id).values(
                 status=status, report=report, error=error, lease=None, expires=None))
-            return True
+            return status
 
     def cancel(self, task_id):
         with self._write() as conn:

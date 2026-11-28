@@ -7,16 +7,18 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import load_comparison
+from .runtime_logs import RuntimeLogs, resolve_log_path
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 POLL_SECONDS = 0.4
+INCOMPLETE_REPORT = "研究进程中断，未生成完整报告。"
 
 
 def database_url():
@@ -59,26 +61,74 @@ def stop_child(child):
         child.wait()
 
 
+def failure_message(result, exception):
+    if isinstance(exception, SQLAlchemyError):
+        return "研究任务失败：数据库操作异常"
+    if isinstance(exception, (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError)):
+        return "研究任务失败：执行器输出格式无效"
+    if isinstance(exception, OSError):
+        return "研究任务失败：执行进程读写异常"
+    event = (result.get("final_event") or {}).get("event", {})
+    detail = event.get("error")
+    kind = detail.get("kind") if isinstance(detail, dict) else None
+    if kind == "auth":
+        return "研究任务失败：模型认证失败"
+    if kind == "rate_limited":
+        return "研究任务失败：模型调用受限"
+    if kind in ("provider", "context"):
+        return "研究任务失败：模型服务异常"
+    if isinstance(kind, str) and kind.startswith("data_"):
+        return "研究任务失败：数据源异常"
+    if kind == "no_report" or result.get("error") == INCOMPLETE_REPORT:
+        return "研究任务失败：执行器未生成完整报告"
+    return "研究任务失败：研究执行异常"
+
+
 class Workers:
-    def __init__(self, store, command=worker_command):
+    def __init__(self, store, command=worker_command, logs=None):
         self.store = store
         self.command = command
+        self.logs = logs
+        self.poll_lock = Lock()
+        self.poll_failed = False
         self.closing = Event()
         self.last_ok = time.monotonic()
         self.threads = [Thread(target=self._poll, name=f"research-slot-{n}") for n in range(2)]
         for thread in self.threads:
             thread.start()
 
+    def _log(self, level, message, task_id=None):
+        if self.logs is not None:
+            # Diagnostics must not interrupt task execution, even if the journal is unavailable.
+            with suppress(Exception):
+                self.logs.record(level, "worker", message, task_id=task_id)
+
+    def _poll_health(self, failed):
+        with self.poll_lock:
+            if self.poll_failed == failed:
+                return
+            self.poll_failed = failed
+            if failed:
+                logging.warning("研究任务数据库暂不可用，稍后重试")
+                self._log("WARNING", "研究任务队列查询失败，稍后重试")
+            else:
+                self._log("INFO", "研究任务队列查询已恢复")
+
     def _poll(self):
         while not self.closing.is_set():
             try:
                 job = self.store.claim()
+            except SQLAlchemyError:
+                self._poll_health(True)
+            else:
+                self._poll_health(False)
                 self.last_ok = time.monotonic()
                 if job is not None:
-                    self._run(job)
-                    continue
-            except SQLAlchemyError:
-                logging.warning("研究任务数据库暂不可用，稍后重试")
+                    try:
+                        self._run(job)
+                        continue
+                    except SQLAlchemyError:
+                        logging.warning("研究任务终态写入失败，稍后继续轮询")
             self.closing.wait(POLL_SECONDS)
 
     def _watch(self, job, child, done):
@@ -89,6 +139,7 @@ class Workers:
                 self.last_ok = time.monotonic()
             except SQLAlchemyError:
                 status = None
+                self._log("WARNING", "研究任务续租时数据库不可用，正在停止执行", job["id"])
             if self.closing.is_set() or status != "running":
                 stop_child(child)
                 return
@@ -139,17 +190,33 @@ class Workers:
                                           frame.get("market"), frame.get("extension")):
                     raise RuntimeError("执行已取消或租约已失效。")
         if child.wait() or report is None or error:
-            return {"error": public_error(error or "研究进程中断，未生成完整报告。"), "final_event": final_event}
+            return {"error": public_error(error or INCOMPLETE_REPORT), "final_event": final_event}
         return {"report": report, "final_event": final_event}
 
     def _run(self, job):
+        task_id = job["id"]
+        self._log("INFO", "研究任务已领取，开始执行", task_id)
+        exception = None
         try:
             with self._child(job) as child:
                 result = self._read_result(job, child)
         except Exception as exc:
+            exception = exc
             result = {"error": public_error(str(exc))}
         # Only the owner can end a lease, after the child has actually exited.
-        self.store.finish(job["id"], job["lease"], **result)
+        try:
+            status = self.store.finish_status(task_id, job["lease"], **result)
+        except SQLAlchemyError:
+            self._log("ERROR", "研究任务终态写入失败", task_id)
+            raise
+        if status == "failed":
+            self._log("ERROR", failure_message(result, exception), task_id)
+        elif status == "succeeded":
+            self._log("INFO", "研究任务已完成", task_id)
+        elif status == "cancelled":
+            self._log("INFO", "研究任务已取消", task_id)
+        else:
+            self._log("WARNING", "研究任务租约已失效，本次结果未写入", task_id)
 
     def close(self):
         self.closing.set()
@@ -162,7 +229,13 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     store = Store(database_url())
-    workers = Workers(store)
+    try:
+        logs = RuntimeLogs(resolve_log_path(store.db.url))
+    except Exception:
+        logging.warning("研究执行器运行日志暂不可用")
+        logs = None
+    workers = Workers(store, logs=logs)
+    workers._log("INFO", "独立研究执行器已启动")
     heartbeat_file = os.getenv("RESEARCH_WORKER_HEARTBEAT_FILE")
     try:
         while not stop.is_set():
@@ -173,6 +246,7 @@ def main():
             stop.wait(5)
     finally:
         workers.close()
+        workers._log("INFO", "独立研究执行器已停止")
         store.db.dispose()
 
 
