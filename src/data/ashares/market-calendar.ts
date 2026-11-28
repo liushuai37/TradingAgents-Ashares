@@ -1,4 +1,4 @@
-import { daysBetween, isCalendarDate } from "../../contracts/dates.js";
+import { dayOf, daysBetween, earlierDate, isCalendarDate } from "../../contracts/dates.js";
 import { DataError } from "../errors.js";
 import { TUSHARE_DATASETS } from "./catalog.js";
 import { type Cell, readTushareTable } from "./datasets.js";
@@ -22,7 +22,7 @@ function openFlag(cell: Cell | undefined) {
 }
 /** Market-wide studies use SSE. Stock execution checks request the listing's own calendar. */
 export async function marketTradingDays(
-  query: { from: string; asOf: string },
+  query: { from: string; asOf: string; requiredThrough?: string },
   options: TushareOptions & { signal?: AbortSignal | undefined },
   exchange: "SSE" | "SZSE" = "SSE",
 ) {
@@ -48,6 +48,31 @@ export async function marketTradingDays(
     if (calendar.has(date)) throw invalidCalendar();
     calendar.set(date, openFlag(row.is_open));
   }
-  if (calendar.size !== daysBetween(query.from, query.asOf) + 1) throw invalidCalendar();
-  return [...calendar.keys()].filter((date) => calendar.get(date)).sort();
+  const dates = [...calendar.keys()].sort();
+  const last = dates.at(-1);
+  // A watch can request an unpublished future tail. Even then, every calendar day
+  // through today and every day up to the last published row must be present.
+  if (
+    !last ||
+    last < (query.requiredThrough ?? query.asOf) ||
+    dates.length !== daysBetween(query.from, last) + 1
+  )
+    throw invalidCalendar();
+  return dates.filter((date) => calendar.get(date));
+}
+
+export async function watchCalendar(
+  query: { from: string; asOf: string },
+  options: TushareOptions = {},
+  today = dayOf(new Date(Date.now() + 8 * 3_600_000)),
+) {
+  if (
+    !isCalendarDate(query.from) ||
+    !isCalendarDate(query.asOf) ||
+    query.from > query.asOf ||
+    query.from > today
+  )
+    throw new DataError("invalid", "交易日历的起止日期无效。", { source: "Tushare" });
+  const requiredThrough = earlierDate(query.asOf, today) ?? today;
+  return { sessions: await marketTradingDays({ ...query, requiredThrough }, options) };
 }

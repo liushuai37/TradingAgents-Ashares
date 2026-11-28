@@ -25,6 +25,7 @@ from .log_capture import capture_logging
 from .portfolio import router as portfolio_router
 from .process_logs import process_stderr
 from .reviews import router as review_router
+from .rotation_watch_service import RotationWatchService
 from .runtime_logs import RuntimeLogs, resolve_log_path
 from .service_logs import ServiceRequestLog, router as service_log_router
 from .settings import settings_router, resolve_task_config
@@ -105,12 +106,16 @@ async def lifespan(app):
         app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
         stop = asyncio.Event()
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
+        watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
+        app.state.rotation_watch = watch
+        watch_task = asyncio.create_task(watch.run())
         try:
             logger.info("Web 服务已启动")
             yield
         finally:
             stop.set()
-            await reaper
+            watch.stop()
+            await asyncio.gather(reaper, watch_task)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -162,6 +167,16 @@ def run_data_cli(args, **limits):
 
 def load_instrument_directory(kind):
     return run_data_process(["--instruments", kind], max_bytes=16 * 1024 * 1024, timeout=180)
+
+
+@app.get("/api/data/ashares/rotation-watch")
+async def rotation_watch():
+    return app.state.rotation_watch.status()
+
+
+@app.post("/api/data/ashares/rotation-watch/refresh", status_code=202)
+async def refresh_rotation_watch():
+    return app.state.rotation_watch.refresh()
 
 
 @app.get("/api/data/tushare/instruments")

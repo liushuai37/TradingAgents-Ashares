@@ -4,6 +4,7 @@ import { addDays, isCalendarDate } from "../../src/contracts/dates";
 import type { MarketKind, MarketQuery, MarketStudy } from "../../src/data/ashares/market";
 import { shanghaiToday } from "./dataset-query";
 import { MarketResult } from "./MarketResult";
+import { RotationWatch } from "./RotationWatch";
 import { type ResearchInput, request } from "./task-data";
 import "./dataset-explorer.css";
 import "./comparison.css";
@@ -94,7 +95,9 @@ export function MarketPage({
         </span>
         <h1>{title}</h1>
       </header>
+      {kind === "rotation" && <RotationWatch />}
       <section className="paper comparison-query">
+        {kind === "rotation" && <h2 className="watch-query-heading">历史轮动查询</h2>}
         <form className="comparison-form market-form" onSubmit={submit}>
           <div className="comparison-fields">
             <div className="dataset-field">

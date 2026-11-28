@@ -112,3 +112,38 @@
 .rotation-details li {
   margin: 0.38rem 0;
 }
+.rotation-watch .comparison-heading {
+  align-items: center;
+}
+.rotation-watch .dq-table-scroll {
+  margin-block: 0.6rem;
+}
+.watch-summary {
+  margin: 1rem 0 0.25rem;
+  line-height: 1.75;
+  font-variant-numeric: tabular-nums;
+}
+.watch-summary time {
+  font-weight: 650;
+}
+.watch-notice,
+.watch-empty {
+  margin: 0.8rem 0 0;
+  padding: 0.65rem 0.85rem;
+  border-inline-start: 3px solid #8d9b7c;
+  background: #f3f6ee;
+}
+.watch-meta,
+.watch-review {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: 0.83rem;
+  line-height: 1.65;
+}
+.watch-meta:empty {
+  margin: 0;
+}
+.watch-query-heading {
+  margin: 0 0 0.85rem;
+  font-size: 1.15rem;
+}

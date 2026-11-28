@@ -40,6 +40,12 @@ function directory(args: string[]) {
 }
 
 async function main(args: string[]) {
+  if (args[0] === "--watch-calendar") {
+    const [, from, to] = args;
+    if (args.length !== 3 || !from || !to) return fail("invalid", "请提供上交所交易日历的起止日期。");
+    const { watchCalendar } = await import("../src/data/ashares/market-calendar.js");
+    return watchCalendar({ from: date(from), asOf: date(to) });
+  }
   if (args[0] === "--execution-calendar") {
     const [, mode, symbol, from, asOf] = args;
     if (args.length !== 5 || (mode !== "offline" && mode !== "tushare") || !symbol || !from || !asOf)

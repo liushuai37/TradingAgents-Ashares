@@ -47,6 +47,14 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 
 行业轮动先读取申万一级行业目录和上交所交易日历。区间内少于 31 个交易日时，按开市日读取 `sw_daily`，筛出目录中的一级行业。更长区间按行业读取历史序列。若某行业缺少当日涨跌幅，热力图保留空值，该日完整排名留空。临时网关错误会自动重试一次。若某一天仍遇到临时故障，系统会用同一天作为起止日期补查，并核对返回日期。最终失败时，页面和运行日志会列出接口及原因。
 
+### 下个交易日回榜提醒
+
+打开「行业轮动」，页面顶部直接显示下一交易日的观察名单。服务在每个开市日北京时间 18:45 起检查收盘数据。浏览器可以关闭，本地 Web 服务需要运行。若当时关机，在目标交易日 09:30 前启动也会补算。日历或行情暂缺时每隔 15 分钟重试。目标交易日开盘后，旧提醒标为历史快照。
+
+日榜为申万 2021 版 31 个一级行业的涨跌幅前五。每个行业独立统计截至上一个收盘日的近 365 个自然日。在观察到「榜外 → 入榜 → 离榜 → 再入榜」后，才把两次入榜起点之间的交易日数计入均值。至少需要 5 个完整间隔。若行业仍在榜外，且到目标日的间隔首次达到或跨过均值向上取整的天数，就列入「首次到期」。连续两期的快照用于核对阈值变化，同一轮榜外只计一次首次提醒。首次启动或停机造成上期缺失时，已超过当期阈值的行业列为「此前已到期」。表中另列从离榜到回榜的平均榜外天数，以及本轮连续榜外天数。
+
+服务复用数据库中已保存的 Tushare 行情，遇到缺少完整排名的交易日会先补查。每个目标日保留一份盘前快照。该日收盘并生成下一期后，页面显示上期提示行业是否实际重回前五。数据源为 [Tushare 交易日历](https://tushare.pro/document/2?doc_id=26) 和[申万行业日线](https://tushare.pro/document/2?doc_id=327)。
+
 ## K 线指标与标注
 
 在「研究概览」打开行情证据，可以选择日、周、月周期，切换成交量、MA 或 BOLL，以及 MACD 或 RSI。指标依赖所选周期内的有效数据，短窗口可能尚未形成完整指标。快照含复权因子时，前复权以快照期末因子为基准，后复权使用当日价格乘当日因子。成交量保持原单位。旧快照按实际保存的字段展示。[Tushare 复权因子](https://tushare.pro/document/2?doc_id=28)
@@ -126,6 +134,8 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 | `GET /api/settings`、`PATCH /api/settings` | 查询服务端支持的模型与默认值，更新新任务的默认参数 |
 | `GET /api/research/tasks/{id}/evidence` | `series` 存放 K 线快照。可选的 `tables`、`comparisons`、`markets` 对应投研表格、相对表现、市场广度及行业轮动。`extensions` 保留注册工具的结构化输出、来源和上游证据编号，均按证据编号对应报告引用 |
 | `GET /api/data/ashares/market/{kind}` | `kind` 为 `breadth` 或 `rotation`，参数为 `mode`、`from`、`asOf`。返回 `market` 与 `snapshotId`；提交任务时传入 `marketId`、`symbol="A股市场"` 及相同来源和截止日 |
+| `GET /api/data/ashares/rotation-watch` | 获取当前回榜提醒、生成状态和已保存的盘前快照 |
+| `POST /api/data/ashares/rotation-watch/refresh` | 请求检查当期提醒，返回 202；同一目标交易日复用首次生成的快照 |
 | `GET / PUT /api/research/tasks/{id}/evidence/{evidence}/chart/{period}` | 按周期与 `adjustment` 读取或更新图表设置。写入携带上次读取的 `revision`，并发修改返回 HTTP 409 |
 | `GET /api/data/tushare/datasets` | 可查询的数据集、适用标的、字段与口径 |
 | `GET /api/data/tushare/instruments` | 通过 `kind=stock/index/industry` 选择目录，`q` 搜索，`offset` 和 `limit` 分页。返回条目、匹配数、目录总数、同步时间和缓存状态 |

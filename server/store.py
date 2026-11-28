@@ -57,6 +57,15 @@ market_snapshots = Table(
     "market_snapshots", schema,
     Column("id", String(64), primary_key=True), Column("payload", JSON, nullable=False),
 )
+rotation_captures = Table(
+    "rotation_watch_captures", schema,
+    Column("snapshot_id", String(64), ForeignKey("market_snapshots.id"), primary_key=True),
+    Column("revision", BigInteger, nullable=False, unique=True),
+)
+rotation_watch_reports = Table(
+    "rotation_watch_reports", schema,
+    Column("next_session", String(10), primary_key=True), Column("payload", JSON, nullable=False),
+)
 extension_evidence = Table(
     "research_extension_evidence", schema,
     Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
@@ -296,6 +305,13 @@ class Store:
     def save_market(self, payload):
         with self._write() as conn:
             ref = retain_snapshot(conn, market_snapshots, payload)
+            if payload.get("kind") == "rotation" and payload["data"].get("source") == "Tushare":
+                # A repeat capture of identical content can confirm a formerly disputed session.
+                revision = (conn.scalar(select(func.max(rotation_captures.c.revision))) or 0) + 1
+                updated = conn.execute(update(rotation_captures)
+                                       .where(rotation_captures.c.snapshot_id == ref).values(revision=revision))
+                if not updated.rowcount:
+                    conn.execute(insert(rotation_captures).values(snapshot_id=ref, revision=revision))
         return {"snapshotId": ref, "market": payload}
 
     def load_market(self, ref):

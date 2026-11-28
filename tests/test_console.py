@@ -82,7 +82,7 @@ class ConsoleTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         env = patch.dict(os.environ, RESEARCH_DATABASE_URL=f"sqlite:///{Path(self.directory.name).as_posix()}/test.db",
-                         TUSHARE_TOKEN="")
+                         TUSHARE_TOKEN="", RESEARCH_ROTATION_WATCH_ENABLED="0")
         env.start()
         self.addCleanup(env.stop)
         def isolated_command(*args):
