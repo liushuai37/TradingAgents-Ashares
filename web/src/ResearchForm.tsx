@@ -12,7 +12,7 @@ import { ResearchParameters, useConsoleSettings } from "./ResearchSettings";
 import { depthSteps, submissionIntent } from "./research-config";
 import { api, modeText, type ResearchInput, request, sample, type Task } from "./task-data";
 import { useWorkflows, WorkflowExtensions } from "./WorkflowExtensions";
-import { workflowRestriction } from "./workflow-data";
+import { selectWorkflow, workflowRestriction } from "./workflow-data";
 
 export function ResearchForm({
   initial,
@@ -44,6 +44,12 @@ export function ResearchForm({
   const validating = selectedId !== "general" && !catalog && !catalogError;
   const choseMode = useRef(false);
   const editedSymbol = useRef(false);
+  const appliedPreset = useRef(false);
+  useEffect(() => {
+    if (!workflow || !initialWorkflowId || appliedPreset.current) return;
+    appliedPreset.current = true;
+    if (!editedSymbol.current) setInput((current) => selectWorkflow(current, workflow));
+  }, [workflow, initialWorkflowId]);
   const lastIntent = useRef<ReturnType<typeof submissionIntent>>(undefined);
   useEffect(() => {
     if (!settings || initial || choseMode.current) return;
@@ -139,7 +145,10 @@ export function ResearchForm({
             id="research-workflow"
             value={selectedId}
             aria-describedby="workflow-help"
-            onChange={(e) => setInput({ ...input, workflowId: e.target.value })}
+            onChange={(e) => {
+              const choice = catalog?.workflows.find((flow) => flow.id === e.target.value);
+              if (choice) setInput(selectWorkflow(input, choice));
+            }}
           >
             {!catalog && <option value="general">通用研究</option>}
             {!workflow && selectedId !== "general" && <option value={selectedId}>{selectedId}</option>}
@@ -255,7 +264,9 @@ export function ResearchForm({
             {marketScope
               ? "研究可查询市场广度或申万一级行业轮动。离线演示可使用 2026-11-16 至 2026-11-20 的合成样本。"
               : input.mode === "offline"
-                ? "离线样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。可查看日线，也可提问“个股跑赢食品饮料行业和沪深300了吗？”"
+                ? ["chan-theory", "dragon-tiger"].includes(selectedId)
+                  ? "专项离线样本为 600519.SH 的合成日线。使用截止日 2026-11-20 可查看结构、披露及其确认日期。"
+                  : "离线样本覆盖 600519.SH，日期为 2026-11-16 至 2026-11-20。可查看日线，也可提问“个股跑赢食品饮料行业和沪深300了吗？”"
                 : "Agent 可按问题查询截至所选日期的行情、估值、财务、资金、股东及指数数据，并在报告中引用明细。"}
           </p>
           {input.mode === "tushare" &&

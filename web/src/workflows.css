@@ -1,3 +1,82 @@
+.specialist-output {
+  padding: 1rem;
+  margin-top: 1rem;
+  min-width: 0;
+}
+.study-layers {
+  margin-block: 1rem;
+  border-block: 1px solid #dce4da;
+  padding-block: 0.65rem;
+}
+.study-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.study-title h3,
+.method-readout h3 {
+  margin: 0.5rem 0;
+}
+.study-layers fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  border: 0;
+  padding: 0;
+}
+.study-layers legend {
+  font-size: 0.8rem;
+  color: #495c50;
+}
+.study-layers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+}
+.study-layers input {
+  accent-color: #275a45;
+}
+.study-layers details {
+  margin-top: 0.25rem;
+}
+.method-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 0.75rem;
+}
+.method-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.83rem;
+  font-variant-numeric: tabular-nums;
+}
+.method-table caption {
+  text-align: left;
+  font-weight: 650;
+  padding-bottom: 0.4rem;
+}
+.method-table :is(th, td) {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid #dee6dc;
+  vertical-align: top;
+}
+.method-table thead th {
+  background: #f2f5f0;
+  white-space: nowrap;
+}
+.method-table tbody th {
+  min-width: 6em;
+}
+.method-readout {
+  min-width: 0;
+}
+.method-readout ul {
+  padding-inline-start: 1.3rem;
+}
 .workflow-page {
   min-width: 0;
 }

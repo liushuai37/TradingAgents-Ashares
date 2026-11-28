@@ -1,4 +1,4 @@
-import type { Chart, KLineData } from "klinecharts";
+import type { Chart, KLineData, OverlayCreate } from "klinecharts";
 import { useEffect, useRef, useState } from "react";
 import { ChartControls } from "./ChartControls";
 import { indicatorReading, type Kind, overlays, plotLayers, rectangle, shanghaiDate } from "./chart-layers";
@@ -17,6 +17,9 @@ export function CandleChart({
   pricePrecision = 2,
   volumePrecision = 0,
   viewPath,
+  studyLayers,
+  focusRequest,
+  onStudyEvidence,
 }: {
   data: KLineData[];
   symbol: string;
@@ -24,6 +27,9 @@ export function CandleChart({
   pricePrecision?: number;
   volumePrecision?: number;
   viewPath?: string;
+  studyLayers?: { overlay: OverlayCreate; evidence: string }[];
+  focusRequest?: { date: string };
+  onStudyEvidence?: (id: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
@@ -167,6 +173,20 @@ export function CandleChart({
       cleanup?.();
     };
   }, [data, symbol, period, pricePrecision, volumePrecision, view]);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+    chart.removeOverlay({ groupId: "method-evidence" });
+    for (const item of studyLayers ?? [])
+      chart.createOverlay({
+        ...item.overlay,
+        onClick: () => onStudyEvidence?.(item.evidence),
+      });
+  }, [ready, studyLayers, onStudyEvidence, view]);
+  useEffect(() => {
+    if (ready && focusRequest)
+      chartRef.current?.scrollToTimestamp(Date.parse(focusRequest.date + "T00:00:00+08:00"));
+  }, [ready, focusRequest]);
   return (
     <>
       <ChartControls

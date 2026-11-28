@@ -1,5 +1,8 @@
 import { BarChartOutlined } from "@ant-design/icons";
 import { CandleChart } from "./CandleChart";
+import type { ExtensionSnapshot } from "../../src/web/evidence";
+import { methodForSeries, methodOverlay, type Study } from "./method-overlays";
+import { StudyLayers, type LayerKind } from "./StudyLayers";
 
 export { CandleChart } from "./CandleChart";
 
@@ -82,15 +85,39 @@ function BarTable({
   );
 }
 
-function Snapshot({ series, researchId }: { series: EvidenceSeries; researchId?: string }) {
+function Snapshot({
+  series,
+  researchId,
+  studies,
+  onEvidence,
+}: {
+  series: EvidenceSeries;
+  researchId?: string;
+  studies: Study[];
+  onEvidence?: (id: string) => void;
+}) {
   const [period, setPeriod] = useState<Period>("day");
   const [returns, setReturns] = useState(false);
   const [basis, setBasis] = useState<Basis>("raw");
+  const [hidden, setHidden] = useState<LayerKind[]>([]);
+  const [focusRequest, setFocusRequest] = useState<{ date: string }>();
+  const showStudies = period === "day" && basis === "raw" && !returns;
   const choices = availableBases(series.bars, series.priceBasis);
   const adjusted = useMemo(() => adjustBars(series.bars, basis), [series.bars, basis]);
   const displayedPeriod = returns ? "day" : period;
   const bars = useMemo(() => aggregateBars(adjusted, displayedPeriod), [adjusted, displayedPeriod]);
   const data = useMemo(() => candlesFor(bars), [bars]);
+  const studyLayers = useMemo(
+    () =>
+      showStudies
+        ? studies.flatMap((s) =>
+            s.result.overlays
+              .filter((l) => !hidden.includes(l.kind))
+              .map((l) => ({ overlay: methodOverlay(l, s.evidence), evidence: s.evidence })),
+          )
+        : [],
+    [showStudies, studies, hidden],
+  );
   const performance = useMemo(() => relativeCloses(adjusted), [adjusted]);
   const latest = bars.at(-1);
   const source = series.source === "Offline synthetic A-share sample" ? "离线合成样本" : series.source;
@@ -151,6 +178,19 @@ function Snapshot({ series, researchId }: { series: EvidenceSeries; researchId?:
       {choices.length === 1 && series.priceBasis === "unadjusted" && (
         <p className="ev-note">这份快照没有可用的复权因子。</p>
       )}
+      {studies.map((s) => (
+        <StudyLayers
+          key={s.evidence}
+          study={s}
+          hidden={hidden}
+          enabled={showStudies && data.length > 0}
+          toggle={(kind) =>
+            setHidden((old) => (old.includes(kind) ? old.filter((k) => k !== kind) : [...old, kind]))
+          }
+          open={onEvidence}
+          focus={(date) => setFocusRequest({ date })}
+        />
+      ))}
       {returns ? (
         <ReturnChart bars={bars} performance={performance} />
       ) : (
@@ -162,6 +202,9 @@ function Snapshot({ series, researchId }: { series: EvidenceSeries; researchId?:
               data={data}
               symbol={series.symbol}
               period={period}
+              studyLayers={studyLayers}
+              focusRequest={focusRequest}
+              onStudyEvidence={onEvidence}
               viewPath={
                 researchId
                   ? `/api/research/tasks/${encodeURIComponent(researchId)}/evidence/${encodeURIComponent(series.evidence)}/chart/${period}?adjustment=${basis}`
@@ -203,15 +246,29 @@ export function EvidencePanel({
   selectedEvidence,
   researchId,
   onSelect,
+  extensions,
+  onEvidence,
 }: {
   series: EvidenceSeries[];
   researchId?: string;
   selectedEvidence?: string;
   onSelect?: (id: string) => void;
+  extensions?: ExtensionSnapshot[];
+  onEvidence?: (id: string) => void;
 }) {
   const heading = useId();
   const [chosen, setChosen] = useState("");
   const active = series.find((item) => item.evidence === (selectedEvidence ?? chosen)) ?? series[0];
+  const studies = useMemo(
+    () =>
+      active
+        ? (extensions ?? []).flatMap((item) => {
+            const result = methodForSeries(item, active);
+            return result ? [{ evidence: item.evidence, result }] : [];
+          })
+        : [],
+    [active, extensions],
+  );
   return (
     <section className="ev-panel" aria-labelledby={heading}>
       <div className="ev-heading">
@@ -237,7 +294,13 @@ export function EvidencePanel({
         )}
       </div>
       {active ? (
-        <Snapshot key={`${researchId}-${active.evidence}`} series={active} researchId={researchId} />
+        <Snapshot
+          key={`${researchId}-${active.evidence}`}
+          series={active}
+          researchId={researchId}
+          studies={studies}
+          onEvidence={onEvidence}
+        />
       ) : (
         <div className="ev-empty">
           <strong>暂无行情证据</strong>

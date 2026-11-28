@@ -1,7 +1,7 @@
 import { ApartmentOutlined, ArrowRightOutlined } from "@ant-design/icons";
 import { useState } from "react";
 import { useWorkflows, WorkflowExtensions } from "./WorkflowExtensions";
-import type { Workflow, WorkflowCatalog } from "./workflow-data";
+import { scopeLabel, type Workflow, type WorkflowCatalog } from "./workflow-data";
 import "./workflows.css";
 
 function WorkflowDescription({
@@ -23,7 +23,7 @@ function WorkflowDescription({
       <dl className="workflow-constraints">
         <div>
           <dt>适用范围</dt>
-          <dd>{workflow.scope === "stock" ? "个股" : "个股、A 股市场"}</dd>
+          <dd>{scopeLabel(workflow.scope)}</dd>
         </div>
         <div>
           <dt>证据快照</dt>
@@ -80,7 +80,7 @@ export function WorkflowsPage({ onWorkflow }: { onWorkflow: (id: string) => void
               >
                 <b>{flow.label}</b>
                 <small>
-                  {flow.scope === "stock" ? "个股" : "个股与市场"} · v{flow.version}
+                  {scopeLabel(flow.scope)} · v{flow.version}
                 </small>
               </button>
             ))}

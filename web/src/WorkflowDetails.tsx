@@ -5,6 +5,7 @@ import { researchFlow, type ToolNode } from "./flow-model";
 import { activeTask, type TaskStatus } from "./task-data";
 import type { Workflow } from "./workflow-data";
 import "./workflows.css";
+import { SpecialistEvidence } from "./SpecialistEvidence";
 
 function callStatus(call: ToolNode, status: TaskStatus) {
   if (call.status === "failed") return "调用失败";
@@ -77,6 +78,7 @@ export function ExtensionEvidence({
   return (
     <section className="extension-evidence">
       <p>{item.summary}</p>
+      <SpecialistEvidence item={item} onEvidence={onEvidence} />
       {item.subject && <p>研究对象 · {item.subject}</p>}
       {item.inputs.length > 0 && (
         <div className="evidence-inputs">

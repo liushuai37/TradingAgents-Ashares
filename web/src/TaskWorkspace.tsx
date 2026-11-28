@@ -39,6 +39,8 @@ import {
 } from "./task-data";
 import { useResearch } from "./useResearch";
 import { ExtensionEvidence, WorkflowProgress } from "./WorkflowDetails";
+import { methodForSeries } from "./method-overlays";
+import { SpecialistEvidence } from "./SpecialistEvidence";
 
 const ResearchStudio = lazy(() =>
   import("./ResearchStudio").then(({ ResearchStudio }) => ({ default: ResearchStudio })),
@@ -238,6 +240,10 @@ export function TaskWorkspace({
     setDetail("");
     if (view !== "overview") window.location.hash = taskHref(id);
   }
+  const extension = extensions.find((item) => item.evidence === detail);
+  const chartEvidence = series.find(
+    (s) => s.evidence === detail || (extension && methodForSeries(extension, s)),
+  )?.evidence;
   if (error && !task)
     return (
       <section className="paper blank-state">
@@ -401,8 +407,26 @@ export function TaskWorkspace({
                       series={series}
                       selectedEvidence={selected}
                       onSelect={setSelected}
+                      extensions={extensions}
+                      onEvidence={setDetail}
                     />
                   )}
+                  {extensions
+                    .filter((item) =>
+                      ["analyze_chan", "analyze_dragon", "evaluate_market_method"].includes(item.tool),
+                    )
+                    .map((item) => (
+                      <section className="paper specialist-output" key={item.evidence}>
+                        <SpecialistEvidence item={item} onEvidence={setDetail} />
+                        <button
+                          type="button"
+                          className="workflow-evidence"
+                          onClick={() => setDetail(item.evidence)}
+                        >
+                          核对来源 {item.evidence}
+                        </button>
+                      </section>
+                    ))}
                 </>
               )}
             </div>
@@ -515,10 +539,10 @@ export function TaskWorkspace({
           table={tables.find((t) => t.evidence === detail)}
           comparison={comparisons.find((c) => c.evidence === detail)}
           market={markets.find((item) => item.evidence === detail)}
-          extension={extensions.find((item) => item.evidence === detail)}
+          extension={extension}
           onEvidence={setDetail}
           close={() => setDetail("")}
-          showChart={series.some((s) => s.evidence === detail) ? showChart : undefined}
+          showChart={chartEvidence ? () => showChart(chartEvidence) : undefined}
         />
       )}
     </>
