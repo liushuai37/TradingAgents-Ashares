@@ -84,6 +84,8 @@ export function checkWorkflow(input: ResearchInput, workflow: Workflow) {
     throw new Error("任务保存的工作流版本不可用。");
   if (workflow.scope === "stock" && !instrumentCodes.stock.test(input.symbol))
     throw new Error("该工作流需要选择一只 A 股股票。");
+  if (workflow.scope === "market" && input.symbol !== "A股市场")
+    throw new Error("该工作流需要使用 A 股市场范围。");
   if (
     !workflow.supportsAttachments &&
     (input.marketId || input.comparisonId || input.market || input.comparison)

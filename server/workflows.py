@@ -20,6 +20,8 @@ def resolve_workflow(task_input):
         raise HTTPException(422, "所选工作流不存在，请重新选择。")
     if descriptor["scope"] == "stock" and task_input.get("symbol") == "A股市场":
         raise HTTPException(422, "所选工作流需要指定一只研究股票。")
+    if descriptor["scope"] == "market" and task_input.get("symbol") != "A股市场":
+        raise HTTPException(422, "所选工作流需要使用 A 股市场范围。")
     if not descriptor["supportsAttachments"] and (task_input.get("comparisonId") or task_input.get("marketId")):
         raise HTTPException(422, "所选工作流不能使用此起始快照，请选择通用研究。")
     return descriptor

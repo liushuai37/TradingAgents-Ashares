@@ -84,6 +84,16 @@ export const TUSHARE_DATASETS = {
     "ts_code trade_date adj_factor",
     "盘前约 9:15–9:20 更新。使用当日已记录的无量纲复权因子，可与同日未复权价对照。",
   ),
+  limit_list_d: dataset(
+    "涨跌停与炸板记录",
+    "行情",
+    298,
+    "stock",
+    "daily",
+    "trade_date",
+    "ts_code trade_date close first_time last_time open_times limit_times limit",
+    "2020 年起的日终统计，不含 ST 股。U、D、Z 分别表示涨停、跌停、炸板；开板次数、连板数及封板时间按供应商披露，空值表示未知。",
+  ),
   stk_limit: dataset(
     "个股涨跌停价",
     "行情",

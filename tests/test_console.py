@@ -163,6 +163,23 @@ class ConsoleTest(unittest.TestCase):
         for tool in ("mcp_price_method", "price_history", "audit_price_series"):
             self.assertTrue(any(tool in source for source in sources), tool)
 
+    def test_specialized_reports_store_versioned_rules_and_actual_sources(self):
+        for method in ("chan-theory", "dragon-tiger", "leader-stock", "limit-sentiment", "sector-rotation"):
+            with self.subTest(method=method):
+                symbol = "A股市场" if method == "sector-rotation" else SAMPLE["symbol"]
+                job = self.request("", {**SAMPLE, "symbol": symbol, "workflowId": method})
+                path = "/" + job["id"]
+                frames = self.request(path + "/events")
+                self.assertEqual(frames[-1][1]["status"], "succeeded", frames[-1])
+                evidence = self.request(path + "/evidence")
+                method_result = next(item for item in evidence["extensions"] if item["payload"].get("method") == method)
+                self.assertTrue(method_result["inputs"])
+                self.assertEqual(method_result["payload"]["version"], job["config"]["workflow"]["version"])
+                self.assertTrue(any(method_result["tool"] in line for line in self.request(path + "/report")["sources"]))
+        with self.assertRaises(HTTPError) as error:
+            self.request("", {**SAMPLE, "workflowId": "sector-rotation"})
+        self.assertEqual(error.exception.code, 422)
+
     def test_comparison_snapshot_binds_inputs_and_survives_research(self):
         params = {"mode": "offline", "symbol": SAMPLE["symbol"], "from": "2026-11-16",
                   "asOf": SAMPLE["date"], "benchmark": "000300.SH"}

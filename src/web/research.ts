@@ -21,6 +21,7 @@ import {
   workflowCatalog,
 } from "../extensions/registry.js";
 import { specialWorkflow } from "../extensions/special-workflow.js";
+import { marketWorkflow } from "../methods/market-workflows.js";
 import { providerOf } from "../models/providers.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
@@ -222,8 +223,25 @@ type ResearchObserver = (
   extension?: ExtensionSnapshot,
 ) => void;
 
+const orderedFactories = new Map<
+  string,
+  (
+    ctx: WorkflowContext,
+    flow: Workflow,
+    remote?: RemoteReview,
+  ) => WorkflowExecution | Promise<WorkflowExecution>
+>([
+  ["price-review", priceReview],
+  ["chan-theory", specialWorkflow],
+  ["dragon-tiger", specialWorkflow],
+  ["leader-stock", marketWorkflow],
+  ["limit-sentiment", marketWorkflow],
+  ["sector-rotation", marketWorkflow],
+]);
+
 async function prepareOrdered(ctx: WorkflowContext, workflow: Workflow) {
-  const make = workflow.id === "price-review" ? priceReview : specialWorkflow;
+  const make = orderedFactories.get(workflow.id);
+  if (!make) throw new Error("未注册专项研究工厂。");
   if (ctx.input.mode === "offline") return make(ctx, workflow);
   return make(ctx, workflow, await remoteReview(ctx.input));
 }
@@ -280,7 +298,7 @@ function generalHook(input: ResearchInput): WorkflowHook {
 export function researchExtensions() {
   const registry = new ResearchExtensions();
   for (const descriptor of workflowCatalog.workflows) {
-    if (["price-review", "chan-theory", "dragon-tiger"].includes(descriptor.id))
+    if (orderedFactories.has(descriptor.id))
       registry.register({ descriptor, prepare: prepareOrdered, hooks: () => [reviewHook(descriptor)] });
     else if (descriptor.id === "general")
       registry.register({

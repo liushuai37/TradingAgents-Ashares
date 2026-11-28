@@ -119,6 +119,108 @@
         }
       ],
       "hooks": ["task_scope", "observed_tools", "cited_evidence"]
+    },
+    {
+      "id": "leader-stock",
+      "label": "龙头候选观察",
+      "description": "研究个股走势与所属行业、市场走势的相对强弱和成交量。",
+      "version": "1.0.0",
+      "scope": "stock",
+      "minSteps": 4,
+      "supportsAttachments": false,
+      "roles": ["leader_observer"],
+      "skills": ["leader-stock"],
+      "tools": ["price_history", "ashare_comparison", "evaluate_market_method"],
+      "nodes": [
+        {
+          "id": "price_history",
+          "label": "采集原始日线",
+          "tool": "price_history"
+        },
+        {
+          "id": "ashare_comparison",
+          "label": "核对行业与市场基准",
+          "tool": "ashare_comparison"
+        },
+        {
+          "id": "evaluate_market_method",
+          "label": "计算逐日领先条件",
+          "tool": "evaluate_market_method"
+        },
+        {
+          "id": "report",
+          "label": "撰写专项研究报告"
+        }
+      ],
+      "hooks": ["task_scope", "observed_tools", "cited_evidence"]
+    },
+    {
+      "id": "limit-sentiment",
+      "label": "涨停与情绪周期",
+      "description": "联读个股日线、日终涨跌停榜单与市场广度，核对首板、连板、炸板和回封。",
+      "version": "1.0.0",
+      "scope": "stock",
+      "minSteps": 5,
+      "supportsAttachments": false,
+      "roles": ["limit_observer"],
+      "skills": ["limit-sentiment"],
+      "tools": ["price_history", "ashare_market", "board_event_tape", "evaluate_market_method"],
+      "nodes": [
+        {
+          "id": "price_history",
+          "label": "采集个股日线",
+          "tool": "price_history"
+        },
+        {
+          "id": "ashare_market",
+          "label": "统计市场广度",
+          "tool": "ashare_market"
+        },
+        {
+          "id": "board_event_tape",
+          "label": "读取涨跌停披露",
+          "tool": "board_event_tape"
+        },
+        {
+          "id": "evaluate_market_method",
+          "label": "核对封板与市场状态",
+          "tool": "evaluate_market_method"
+        },
+        {
+          "id": "report",
+          "label": "撰写专项研究报告"
+        }
+      ],
+      "hooks": ["task_scope", "observed_tools", "cited_evidence"]
+    },
+    {
+      "id": "sector-rotation",
+      "label": "行业轮动研究",
+      "description": "跟踪申万一级前五行业成员的延续、分化和切换，记录每日的观察基准。",
+      "version": "1.0.0",
+      "scope": "market",
+      "minSteps": 3,
+      "supportsAttachments": false,
+      "roles": ["rotation_observer"],
+      "skills": ["sector-rotation"],
+      "tools": ["ashare_market", "evaluate_market_method"],
+      "nodes": [
+        {
+          "id": "ashare_market",
+          "label": "读取申万行业排名",
+          "tool": "ashare_market"
+        },
+        {
+          "id": "evaluate_market_method",
+          "label": "核对主线延续与切换",
+          "tool": "evaluate_market_method"
+        },
+        {
+          "id": "report",
+          "label": "撰写专项研究报告"
+        }
+      ],
+      "hooks": ["task_scope", "observed_tools", "cited_evidence"]
     }
   ],
   "vendors": [
@@ -153,6 +255,21 @@
       "id": "dragon_researcher",
       "label": "龙虎榜研究员",
       "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。"
+    },
+    {
+      "id": "leader_observer",
+      "label": "龙头候选观察研究员",
+      "description": "研究个股走势与所属行业、市场走势的相对强弱和成交量。"
+    },
+    {
+      "id": "limit_observer",
+      "label": "涨停与情绪周期研究员",
+      "description": "联读个股日线、日终涨跌停榜单与市场广度，核对首板、连板、炸板和回封。"
+    },
+    {
+      "id": "rotation_observer",
+      "label": "行业轮动研究研究员",
+      "description": "跟踪申万一级前五行业成员的延续、分化和切换，记录每日的观察基准。"
     }
   ],
   "skills": [
@@ -172,6 +289,24 @@
       "id": "dragon-tiger",
       "label": "龙虎榜席位研究",
       "description": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。",
+      "version": "1.0.0"
+    },
+    {
+      "id": "leader-stock",
+      "label": "龙头候选观察",
+      "description": "研究个股走势与所属行业、市场走势的相对强弱和成交量。",
+      "version": "1.0.0"
+    },
+    {
+      "id": "limit-sentiment",
+      "label": "涨停与情绪周期",
+      "description": "联读个股日线、日终涨跌停榜单与市场广度，核对首板、连板、炸板和回封。",
+      "version": "1.0.0"
+    },
+    {
+      "id": "sector-rotation",
+      "label": "行业轮动研究",
+      "description": "跟踪申万一级前五行业成员的延续、分化和切换，记录每日的观察基准。",
       "version": "1.0.0"
     }
   ],
@@ -234,6 +369,18 @@
       "id": "dragon_disclosures",
       "label": "龙虎榜披露",
       "description": "保留近十个报价日的龙虎榜汇总、上榜原因和营业部席位原始记录。",
+      "kind": "local"
+    },
+    {
+      "id": "board_event_tape",
+      "label": "日终涨跌停披露",
+      "description": "保留个股封板时间、开板次数和连板数。",
+      "kind": "local"
+    },
+    {
+      "id": "evaluate_market_method",
+      "label": "专项观察规则",
+      "description": "从本次任务的原始证据计算每日观察、确认时间与失效条件。",
       "kind": "local"
     }
   ],
