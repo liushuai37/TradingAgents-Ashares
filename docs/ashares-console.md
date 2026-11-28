@@ -4,6 +4,8 @@
 
 ## 本地启动
 
+已配置的 Windows 工作站可双击桌面的「启动 A股研究控制台.cmd」。入口调用仓库中的 [start-console.ps1](../scripts/start-console.ps1)，复用或启动本地服务，确认可以读取研究记录后打开默认浏览器。在已安装依赖的 Windows 电脑上，也可以直接运行 `.\scripts\start-console.ps1`。通过 SSH 转发访问云数据库时，使用已验证主机指纹、可凭密钥登录的 `-SshTarget <SSH别名或用户@主机>`，脚本会按需建立隧道。加 `-NoBrowser` 可只启动并检查服务。
+
 在仓库根目录执行以下命令。需要 Node.js 22 或更新版本、npm 和 Python 3.11 或更新版本。根目录的 npm 锁文件包含运行 TypeScript 研究子进程所需的 Bun。
 
 ```powershell
