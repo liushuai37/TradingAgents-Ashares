@@ -21,6 +21,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from .comparisons import save_comparison, validate_research_comparison
 from .chart_layers import router as chart_router
 from .instruments import InstrumentDirectory
+from .portfolio import router as portfolio_router
+from .reviews import router as review_router
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
 from .worker import Workers, database_url, worker_command
@@ -78,6 +80,7 @@ async def expire_abandoned_jobs(store, stop):
 async def lifespan(app):
     store = Store(database_url())
     app.state.store = store
+    app.state.review_data_cli = run_data_cli
     app.state.workers = Workers(store, worker_command) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
     app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
     stop = asyncio.Event()
@@ -97,6 +100,8 @@ app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
 app.include_router(settings_router)
 app.include_router(chart_router)
 app.include_router(workflows_router)
+app.include_router(review_router)
+app.include_router(portfolio_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):

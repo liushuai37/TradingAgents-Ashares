@@ -163,6 +163,54 @@ class ConsoleTest(unittest.TestCase):
         for tool in ("mcp_price_method", "price_history", "audit_price_series"):
             self.assertTrue(any(tool in source for source in sources), tool)
 
+    def test_evaluation_reopens_immutable_snapshot_and_replay_hides_later_evidence(self):
+        from server.api import app
+        from server.reviews import REVIEW_VERSION
+        job = self.request("", {**SAMPLE, "workflowId": "leader-stock"})
+        path = "/" + job["id"]
+        self.assertEqual(self.request(path + "/events")[-1][1]["status"], "succeeded")
+        saved = self.request(path + "/replay?asOf=2026-11-17")
+        self.assertFalse(saved["reportAvailable"])
+        self.assertTrue(all(b["date"] <= saved["asOf"] for s in saved["priceSeries"] for b in s["bars"]))
+        self.assertTrue(all(s["confirmedAt"] <= saved["asOf"] for s in saved["signals"]))
+        self.assertNotIn("2026-11-20", json.dumps(saved.get("observations")))
+        params = {"taskId": job["id"], "horizon": 1, "feeBps": 3, "slippageBps": 5}
+        evaluations = self.url.rsplit("/", 1)[0] + "/evaluations"
+        def load_evaluation(suffix="", body=None):
+            req = Request(evaluations + suffix, headers={"Content-Type": "application/json"},
+                          data=json.dumps(body).encode() if body is not None else None)
+            with urlopen(req, timeout=30) as response:
+                return json.load(response)
+        study = load_evaluation(body=params)
+        self.assertEqual(study["evaluationVersion"], REVIEW_VERSION)
+        self.assertGreater(study["summary"]["total"], 0)
+        self.assertGreater(study["summary"]["matured"], 0)
+        self.assertTrue(study["constraints"]["sessions"])
+        self.assertEqual(load_evaluation(body=params)["id"], study["id"])
+        self.assertEqual(load_evaluation("/" + study["id"]), study)
+        self.assertEqual(load_evaluation("?taskId=" + job["id"])["evaluations"][0]["id"], study["id"])
+        self.assertNotEqual(load_evaluation(body={**params, "slippageBps": 15})["id"], study["id"])
+        transient_params = {**params, "feeBps": 12}
+        with patch.object(app.state, "review_data_cli", side_effect=HTTPException(503, "交易日历暂时不可用")):
+            partial = load_evaluation(body=transient_params)
+        self.assertTrue(partial["constraints"]["temporarilyUnavailable"])
+        recovered = load_evaluation(body=transient_params)
+        self.assertNotEqual(partial["id"], recovered["id"])
+        self.assertEqual(load_evaluation("/" + partial["id"]), partial)
+        early = self.request("", {**SAMPLE, "date": "2026-11-17", "workflowId": "leader-stock"})
+        self.assertEqual(self.request("/" + early["id"] + "/events")[-1][1]["status"], "succeeded")
+        initial = load_evaluation(body={**params, "taskId": early["id"]})
+        extended = load_evaluation(body={**params, "taskId": early["id"], "verificationTaskId": job["id"]})
+        self.assertGreater(extended["summary"]["matured"], initial["summary"]["matured"])
+        self.assertEqual(extended["researchAsOf"], "2026-11-17")
+        self.assertEqual(extended["asOf"], SAMPLE["date"])
+        with self.assertRaises(HTTPError) as earlier_verification:
+            load_evaluation(body={**params, "verificationTaskId": early["id"]})
+        self.assertEqual(earlier_verification.exception.code, 422)
+        with self.assertRaises(HTTPError) as error:
+            load_evaluation(body={**params, "verificationTaskId": "missing"})
+        self.assertEqual(error.exception.code, 404)
+
     def test_specialized_reports_store_versioned_rules_and_actual_sources(self):
         for method in ("chan-theory", "dragon-tiger", "leader-stock", "limit-sentiment", "sector-rotation"):
             with self.subTest(method=method):

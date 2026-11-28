@@ -37,6 +37,13 @@ function directory(args: string[]) {
 }
 
 async function main(args: string[]) {
+  if (args[0] === "--execution-calendar") {
+    const [, mode, symbol, from, asOf] = args;
+    if (args.length !== 5 || (mode !== "offline" && mode !== "tushare") || !symbol || !from || !asOf)
+      return fail("invalid", "请指定数据来源、标的与历史成交条件窗口。");
+    const { executionCalendar } = await import("../src/data/ashares/execution-calendar.js");
+    return executionCalendar(mode, symbol, from, asOf);
+  }
   if (args[0] === "--market") {
     const [, kind, mode, from, asOf] = args;
     if (

@@ -5,7 +5,7 @@ import { type Cell, readTushareTable } from "./datasets.js";
 import { requestTushareTable, type TushareOptions } from "./tushare.js";
 
 function invalidCalendar() {
-  return new DataError("unavailable", "上交所交易日历不完整，或存在无效日期、交易所或开市状态。", {
+  return new DataError("unavailable", "所选交易所日历不完整，或存在无效日期、交易所或开市状态。", {
     source: "Tushare",
   });
 }
@@ -20,13 +20,14 @@ function openFlag(cell: Cell | undefined) {
   if (cell === 1 || cell === "1") return true;
   throw invalidCalendar();
 }
-/** Both market-wide studies use the same complete series of SSE trading dates. */
+/** Market-wide studies use SSE. Stock execution checks request the listing's own calendar. */
 export async function marketTradingDays(
   query: { from: string; asOf: string },
   options: TushareOptions & { signal?: AbortSignal | undefined },
+  exchange: "SSE" | "SZSE" = "SSE",
 ) {
   const params = {
-    exchange: "SSE",
+    exchange,
     start_date: query.from.replaceAll("-", ""),
     end_date: query.asOf.replaceAll("-", ""),
   };
@@ -41,7 +42,7 @@ export async function marketTradingDays(
   if (more) throw invalidCalendar();
   const calendar = new Map<string, boolean>();
   for (const row of records) {
-    if (row.exchange !== "SSE") throw invalidCalendar();
+    if (row.exchange !== exchange) throw invalidCalendar();
     const date = calendarDay(row.cal_date);
     if (date < query.from || date > query.asOf) continue;
     if (calendar.has(date)) throw invalidCalendar();
