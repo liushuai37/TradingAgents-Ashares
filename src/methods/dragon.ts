@@ -153,7 +153,7 @@ function disclosedEvents(input: DragonInput) {
       evidenceIds: input.evidenceIds,
     });
     const index = days.indexOf(date);
-    streak = index >= 0 && index === prev + 1 ? streak + 1 : 1;
+    streak = prev >= 0 && index === prev + 1 ? streak + 1 : 1;
     prev = index;
     const byReason = groupBy(rows, (r) => r.reason);
     const reasons = [...byReason.keys()]

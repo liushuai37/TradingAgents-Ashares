@@ -3,6 +3,20 @@ import { test } from "node:test";
 import { addDays } from "../src/contracts/dates.js";
 import { analyzeChan, analyzeDragon, METHOD_RESULT } from "../src/methods/index.js";
 
+test("an unverified prior session cannot extend the first count inside the known calendar", () => {
+  const r = analyzeDragon({
+    ...base,
+    bars: prices([10, 11, 12]),
+    tradingDays: [at(1), at(2)],
+    disclosures: [row(0, "A"), row(1, "A"), row(2, "A")],
+    seats: [],
+  });
+  assert.deepEqual(
+    r.details.events.map((e) => e.streak),
+    [null, 1, 2],
+  );
+});
+
 test("containment preserves the source high and delays visibility until the right bar is sealed", () => {
   const pairs = [
     [10, 8],

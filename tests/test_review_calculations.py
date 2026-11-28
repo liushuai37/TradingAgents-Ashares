@@ -120,6 +120,66 @@ def run(evidence=None, verification=None, limit=None, cursor=None, horizon=1):
 
 
 class ReviewCalculationsTest(unittest.TestCase):
+    def test_signal_source_and_availability_must_match_the_saved_workflow(self):
+        evidence = original()
+        saved = evidence["extensions"][0]["payload"]
+        for bad in (
+            {"symbol": "000001.SZ"},
+            {"method": "dragon-tiger"},
+            {"version": "0.1"},
+        ):
+            evidence["extensions"].append(
+                {"tool": "other", "evidence": "e9", "payload": {**saved, **bad}}
+            )
+        saved["observations"].append(
+            {
+                "date": D[0],
+                "confirmedAt": D[3],
+                "label": "延迟披露",
+                "detail": "稍后可见",
+                "unit": "%",
+                "value": 11,
+            }
+        )
+        early = replay(task(), evidence, D[2])
+        self.assertEqual(early["priceSeries"][0]["asOf"], D[2])
+        self.assertEqual(len(early["signals"]), 1)
+        self.assertNotIn("延迟披露", str(early["observations"]))
+        self.assertIn("延迟披露", str(replay(task(), evidence, D[3])["observations"]))
+
+    def test_adjusted_observations_use_both_endpoint_factors_and_preserve_raw_direction(
+        self,
+    ):
+        source = original(direction="bearish")
+        start, end = source["series"][0]["bars"][2:4]
+        start["adjFactor"], end["adjFactor"] = 2, 3
+        end["close"] = start["close"] * 0.95
+        row = run(evidence=source)["rows"][0]
+        self.assertAlmostEqual(row["observedPct"], -5)
+        self.assertAlmostEqual(row["adjustedObservedPct"], 42.5)
+        self.assertTrue(row["directionCorrect"])
+        end["close"] = start["close"]
+        self.assertIsNone(run(evidence=source)["rows"][0]["directionCorrect"])
+
+    def test_trading_constraints_cannot_cross_symbols_and_zero_fees_allow_prices_on_the_other_limit(
+        self,
+    ):
+        cap = constraints()
+        cap["sessions"][3]["lower"] = 13
+        cap["sessions"][4]["upper"] = 14
+        row = evaluate(
+            task(), original(), {"series": [prices(6)]}, D[-1], 1, 0, 0, cap
+        )["rows"][0]
+        self.assertAlmostEqual(row["scenarioPct"], 100 * (14 / 13 - 1))
+        cap["symbol"] = "000001.SZ"
+        self.assertIsNone(run(limit=cap)["rows"][0]["scenarioPct"])
+        cap["symbol"] = SYMBOL
+        cap["complete"] = False
+        self.assertIsNone(run(limit=cap)["rows"][0]["scenarioPct"])
+        cap["complete"] = True
+        cap["sessions"][3]["upper"] = 13
+        self.assertIsNone(run(limit=cap)["rows"][0]["scenarioPct"])
+
     def test_incremental_market_and_method_events_do_not_expose_unconfirmed_references(
         self,
     ):
