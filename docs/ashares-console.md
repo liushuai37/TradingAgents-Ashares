@@ -133,6 +133,14 @@ macOS 和 Linux 使用 `python3 -m venv .venv` 创建环境，虚拟环境中的
 | `GET /api/research/tasks/{id}/events` | `status` 通知排队、执行和停止状态。`progress` 携带引擎事件，SSE ID 为原生 `seq`。重连支持 `Last-Event-ID`，读完后以 `terminal` 通知终态。模型内部推理增量不存储 |
 | `GET /api/research/tasks/{id}/report`   | 原生 `Report` 结构，未就绪或失败返回 HTTP 409                                                                                    |
 
+## 服务运行日志
+
+在侧边栏点「运行日志」，可按时间范围、级别、来源和关键词查询。API 请求会显示请求方法、路由模板、HTTP 状态码和耗时。遇到任务执行失败，可用任务 ID 搜索同一次研究的请求和执行器记录，再打开关联任务，查看执行轨迹与报告。[打开运行日志](http://127.0.0.1:8000/#view=logs)
+
+日志从启用此功能起写入。本机保留最近 14 天、最多 20,000 条，先达到的上限生效。连接云端研究数据库时，日志保存在本机 `.research/service-logs.sqlite3`。研究库若使用 SQLite 文件，日志默认与该文件同目录；可用 `RESEARCH_LOG_PATH` 指定位置。同一主机的独立执行器和 API 可以共用日志文件。日志只保存预定义消息和诊断字段，研究问题、报告正文、密钥和请求参数均不写入。
+
+接口 `GET /api/system/logs` 支持 `since`、`until`（含时区）、`level`、`source`、`query` 与 `limit`（1–100）。结果按新到旧排列，把响应中的 `nextCursor` 作为下一次请求的 `before` 可读取更早记录。
+
 ## 回归验证
 
 在项目虚拟环境中执行以下命令。Python 用例启动真正的本地 HTTP 服务和研究子进程，覆盖成功、失败、游标续读与服务重启。Bun 用例覆盖数据适配和模型工具循环。

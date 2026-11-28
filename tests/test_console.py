@@ -1,12 +1,12 @@
 """HTTP contract against a real local v1 worker, with a fresh database and no credentials."""
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import multiprocessing
 import os
 from pathlib import Path
 import socket
 import sqlite3
 import subprocess
-import sys
 import tempfile
 from threading import Thread
 import time
@@ -19,6 +19,7 @@ import uvicorn
 from fastapi import HTTPException
 from server.api import run_data_cli, worker_command
 from server.store import Store
+from server.worker import main as worker_main
 SAMPLE = dict(mode="offline", symbol="600519.SH", date="2026-11-20", question="汇总可用交易日的收盘价")
 
 
@@ -130,6 +131,54 @@ class ConsoleTest(unittest.TestCase):
                         frames.append((fields["event"], json.loads(fields["data"])))
                 return frames
             return json.load(response)
+
+    def test_service_logs_filter_requests_and_link_to_the_research(self):
+        endpoint = self.url.split("/api/")[0] + "/api/system/logs"
+
+        def search(**filters):
+            with urlopen(endpoint + "?" + urlencode(filters), timeout=5) as response:
+                self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+                return json.load(response)
+
+        self.assertIn("Web 服务已启动", [row["message"] for row in search(source="service")["logs"]])
+        marker = "private-probe-value"
+        job = self.request("", {**SAMPLE, "question": marker}, {"Idempotency-Key": marker})
+        self.request("/" + job["id"])
+        with self.assertRaises(HTTPError) as missing:
+            self.request("/" + marker + "?token=" + marker)
+        missing.exception.read()
+        warning_logs = search(source="api", level="WARNING")["logs"]
+        self.assertTrue(any(row["status"] == 404 and row["route"] == "/api/research/tasks/{task_id}"
+                            for row in warning_logs))
+        task_requests = search(source="api", query=job["id"])["logs"]
+        self.assertEqual({row["method"] for row in task_requests}, {"POST", "GET"})
+        self.assertTrue(all(row["taskId"] == job["id"] for row in task_requests))
+        self.assertNotIn(marker, json.dumps(search(), ensure_ascii=False))
+        first = search(limit=1, source="api")
+        older = search(limit=1, source="api", before=first["nextCursor"])
+        self.assertLess(older["logs"][0]["id"], first["logs"][0]["id"])
+        self.assertEqual(search(limit=1, source="api"), first)
+        self.assertEqual(search(until="2000-01-01T00:00:00Z")["logs"], [])
+        for filters in ({"since": "2026-11-20T14:00"}, {"level": "INVALID"},
+                        {"since": "2026-11-20T14:00:00Z", "until": "2026-11-20T13:00:00Z"}):
+            with self.subTest(filters=filters), self.assertRaises(HTTPError) as caught:
+                search(**filters)
+            self.assertEqual(caught.exception.code, 422)
+
+    def test_service_logs_remain_readable_when_research_queries_fail(self):
+        from server.api import app
+        endpoint = self.url.split("/api/")[0] + "/api/system/logs"
+        failure = HTTPException(503, "private-backend-error-detail")
+        with patch.object(app.state.store, "history", side_effect=failure):
+            with self.assertRaises(HTTPError) as caught:
+                self.request("")
+            self.assertEqual(caught.exception.code, 503)
+            caught.exception.read()
+            with urlopen(endpoint + "?source=api&level=ERROR", timeout=5) as response:
+                logs = json.load(response)["logs"]
+        self.assertTrue(logs)
+        self.assertEqual((logs[0]["status"], logs[0]["route"]), (503, "/api/research/tasks"))
+        self.assertNotIn("private-backend-error-detail", json.dumps(logs))
 
     def test_workflow_catalog_selection_extension_evidence_and_invalid_scope(self):
         with urlopen(self.url.rsplit("/", 1)[0] + "/workflows", timeout=5) as response:
@@ -385,8 +434,9 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(self.request("?symbol=600519&status=queued")["tasks"][0]["id"], retried["id"])
             self.stop()
             self.launch()
-            child = subprocess.Popen([sys.executable, "-m", "server.worker"], stdout=subprocess.DEVNULL,
-                                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Spawn holds the actual worker handle, including inside a Windows virtual environment.
+            child = multiprocessing.get_context("spawn").Process(target=worker_main)
+            child.start()
             try:
                 frames = self.request("/" + retried["id"] + "/events")
                 self.assertEqual(frames[-1][1]["status"], "succeeded", frames[-1][1]["error"])
@@ -394,7 +444,12 @@ class ConsoleTest(unittest.TestCase):
                 self.assertEqual(self.request(path)["status"], "cancelled")
             finally:
                 child.terminate()
-                child.wait(timeout=10)
+                child.join(timeout=10)
+                if child.is_alive():
+                    child.kill()
+                    child.join(timeout=10)
+                self.assertFalse(child.is_alive())
+                child.close()
 
     def test_tushare_data_without_a_model(self):
         base = self.url.removesuffix("/api/research/tasks") + "/api/data/tushare"

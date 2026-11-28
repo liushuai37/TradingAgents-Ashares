@@ -12,7 +12,7 @@ import subprocess
 from threading import BoundedSemaphore
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -23,6 +23,8 @@ from .chart_layers import router as chart_router
 from .instruments import InstrumentDirectory
 from .portfolio import router as portfolio_router
 from .reviews import router as review_router
+from .runtime_logs import RuntimeLogs, resolve_log_path
+from .service_logs import ServiceRequestLog, router as service_log_router
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
 from .worker import Workers, database_url, worker_command
@@ -65,7 +67,8 @@ def instrument_cache_dir(database):
     return ROOT / ".research" / "instruments"
 
 
-async def expire_abandoned_jobs(store, stop):
+async def expire_abandoned_jobs(store, stop, logs):
+    unavailable = False
     while not stop.is_set():
         try:
             await asyncio.wait_for(stop.wait(), timeout=5)
@@ -73,19 +76,34 @@ async def expire_abandoned_jobs(store, stop):
             try:
                 await asyncio.to_thread(store.reap_expired)
             except SQLAlchemyError:
-                logging.warning("任务租约检查暂不可用，稍后重试")
+                if not unavailable:
+                    logging.warning("任务租约检查暂不可用，稍后重试")
+                    await asyncio.to_thread(logs.record, "WARNING", "service", "任务租约检查暂不可用")
+                unavailable = True
+            else:
+                if unavailable:
+                    await asyncio.to_thread(logs.record, "INFO", "service", "任务租约检查已恢复")
+                unavailable = False
 
 
 @asynccontextmanager
 async def lifespan(app):
-    store = Store(database_url())
+    url = database_url()
+    logs = RuntimeLogs(resolve_log_path(url))
+    app.state.logs = logs
+    try:
+        store = Store(url)
+    except SQLAlchemyError:
+        logs.record("ERROR", "service", "研究数据库连接失败")
+        raise
     app.state.store = store
     app.state.review_data_cli = run_data_cli
-    app.state.workers = Workers(store, worker_command) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
+    app.state.workers = Workers(store, worker_command, logs=logs) if os.getenv("RESEARCH_EMBEDDED_WORKER", "1") != "0" else None
     app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
     stop = asyncio.Event()
-    reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
+    reaper = asyncio.create_task(expire_abandoned_jobs(store, stop, logs))
     try:
+        logs.record("INFO", "service", "Web 服务已启动")
         yield
     finally:
         stop.set()
@@ -94,9 +112,12 @@ async def lifespan(app):
         if app.state.workers is not None:
             app.state.workers.close()
         store.db.dispose()
+        logs.record("INFO", "service", "Web 服务已停止")
 
 
 app = FastAPI(title="A 股研究控制台", lifespan=lifespan)
+app.add_middleware(ServiceRequestLog)
+app.include_router(service_log_router)
 app.include_router(settings_router)
 app.include_router(chart_router)
 app.include_router(workflows_router)
@@ -177,11 +198,12 @@ def market_study(kind: Literal["breadth", "rotation"], mode: Literal["offline", 
 
 
 @app.post(TASKS, status_code=202)
-def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
+def start(data: ResearchInput, request: Request, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
     store = app.state.store
     payload = data.model_dump(mode="json", exclude_none=True)
     existing = store.existing_request(payload, idempotency_key)
     if existing:
+        request.state.log_task_id = existing["id"]
         return existing
     workflow = resolve_workflow(payload)
     if data.marketId:
@@ -192,7 +214,9 @@ def start(data: ResearchInput, idempotency_key: str | None = Header(None, min_le
             raise HTTPException(422, "这份市场快照适用于相同来源、截止日的 A 股市场研究。")
     if data.comparisonId:
         validate_research_comparison(store, data.comparisonId, payload)
-    return store.enqueue(payload, resolve_task_config(store, payload, workflow), idempotency_key)
+    job = store.enqueue(payload, resolve_task_config(store, payload, workflow), idempotency_key)
+    request.state.log_task_id = job["id"]
+    return job
 
 
 @app.post(TASKS + "/{task_id}/cancel")
@@ -201,7 +225,7 @@ def cancel_task(task_id: str):
 
 
 @app.post(TASKS + "/{task_id}/retry", status_code=202)
-def retry_task(task_id: str, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
+def retry_task(task_id: str, request: Request, idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
     store = app.state.store
     original = get_task(task_id)
     if original["status"] not in ("failed", "cancelled"):
@@ -209,10 +233,13 @@ def retry_task(task_id: str, idempotency_key: str | None = Header(None, min_leng
     payload = original["input"]
     existing = store.existing_request(payload, idempotency_key, task_id)
     if existing:
+        request.state.log_task_id = existing["id"]
         return existing
     validate_retry(payload, original["config"])
     config = original["config"] if original["config"] is not None else resolve_task_config(store, payload)
-    return store.enqueue(payload, config, idempotency_key, task_id)
+    job = store.enqueue(payload, config, idempotency_key, task_id)
+    request.state.log_task_id = job["id"]
+    return job
 
 
 @app.get(TASKS + "/{task_id}")
