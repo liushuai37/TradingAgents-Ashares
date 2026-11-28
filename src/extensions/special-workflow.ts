@@ -65,7 +65,8 @@ function dragonResult(input: MethodInput, scope?: EvidenceScope) {
   const result = analyzeDragon({
     ...input,
     disclosures: raw.disclosures,
-    seats: raw.missingSeatDays.length ? null : raw.seats,
+    seats: raw.seats,
+    missingSeatDays: raw.missingSeatDays,
     tradingDays: raw.tradingDays,
   });
   result.notes.push(...raw.notes);

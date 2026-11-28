@@ -2,7 +2,7 @@ import { z } from "zod";
 import { addDays } from "../contracts/dates.js";
 import { type Cell, readTushareTable } from "../data/ashares/datasets.js";
 import { marketTradingDays } from "../data/ashares/market-calendar.js";
-import { requestTushareTable } from "../data/ashares/tushare.js";
+import { requestTushareTable, type TushareOptions } from "../data/ashares/tushare.js";
 import { DataError } from "../data/errors.js";
 import { defineTool } from "../tools/tool.js";
 import type { ResearchInput } from "../web/research.js";
@@ -39,28 +39,35 @@ async function table(
   api: keyof typeof tables,
   symbol: string,
   day: string,
+  options: TushareOptions,
   signal: AbortSignal,
 ): Promise<RawRow[]> {
   const stamp = day.replaceAll("-", "");
-  const raw = await requestTushareTable(api, { ts_code: symbol, trade_date: stamp }, tables[api], {}, signal);
+  const raw = await requestTushareTable(
+    api,
+    { ts_code: symbol, trade_date: stamp },
+    tables[api],
+    options,
+    signal,
+  );
   const { records, more } = readTushareTable(raw, tables[api]);
   if (more || records.length >= 10000)
     throw new DataError("unavailable", "龙虎榜接口返回的单日结果不完整。", { source: "Tushare" });
   return records.filter((r) => r.ts_code === symbol && r.trade_date === stamp);
 }
-async function queryDisclosure(symbol: string, day: string, signal: AbortSignal) {
-  const disclosures = await table("top_list", symbol, day, signal);
+async function queryDisclosure(symbol: string, day: string, options: TushareOptions, signal: AbortSignal) {
+  const disclosures = await table("top_list", symbol, day, options, signal);
   if (!disclosures.length) return { disclosures, seats: [] };
   // The daily list is usable if this account cannot read the separately permissioned seat table.
   try {
-    return { disclosures, seats: await table("top_inst", symbol, day, signal) };
+    return { disclosures, seats: await table("top_inst", symbol, day, options, signal) };
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof DataError) || error.kind !== "rejected") throw error;
     return { disclosures, seats: null };
   }
 }
-export function disclosureTool({ symbol, date, mode }: ResearchInput) {
+export function disclosureTool({ symbol, date, mode }: ResearchInput, options: TushareOptions = {}) {
   return defineTool({
     name: "dragon_disclosures",
     description: "取得研究日收盘后可见的最近十个开市日龙虎榜明细与披露席位。",
@@ -72,7 +79,7 @@ export function disclosureTool({ symbol, date, mode }: ResearchInput) {
       const offline = mode === "offline";
       const recentDays = offline
         ? methodSampleBars.map((b) => b.date).filter((d) => d <= date)
-        : await marketTradingDays({ from: addDays(date, -31), asOf: date }, { signal });
+        : await marketTradingDays({ from: addDays(date, -31), asOf: date }, { ...options, signal });
       const tradingDays = recentDays.slice(-10);
       const source = offline ? "离线合成龙虎榜样本" : "Tushare";
       const disclosures: RawRow[] = [],
@@ -80,7 +87,9 @@ export function disclosureTool({ symbol, date, mode }: ResearchInput) {
         missingSeatDays: string[] = [];
       for (const day of tradingDays) {
         signal.throwIfAborted();
-        const lists = offline ? exampleDisclosure(symbol, day) : await queryDisclosure(symbol, day, signal);
+        const lists = offline
+          ? exampleDisclosure(symbol, day)
+          : await queryDisclosure(symbol, day, options, signal);
         disclosures.push(...lists.disclosures);
         if (lists.seats === null) missingSeatDays.push(day);
         else seats.push(...lists.seats);
