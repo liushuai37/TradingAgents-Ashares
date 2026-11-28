@@ -1,0 +1,115 @@
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from pathlib import Path
+
+from fastapi import HTTPException
+from sqlalchemy import insert
+
+from server.store import Store, tasks, events, price_series
+from server.portfolio import Fill, record_fill, portfolio, stored_snapshot
+
+
+class PortfolioTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store("sqlite:///" + (Path(tmp.name) / "p.db").as_posix())
+        self.addCleanup(self.store.db.dispose)
+        self.stock, self.other = "600519.SH", "000001.SZ"
+        self.study("a", self.stock, "2026-11-13", 100)
+        self.study("b", self.other, "2026-11-13", None)
+
+    def study(self, task, stock, day, close, mode="offline"):
+        with self.store._write() as conn:
+            conn.execute(insert(tasks).values(id=task, status="succeeded", input={"symbol":stock,"date":day,"mode":mode}))
+            conn.execute(insert(events).values(task=task, seq=1, envelope={"event":{"type":"tool.completed","evidence":"e1"}}))
+            if close:
+                conn.execute(insert(price_series).values(task=task,seq=1,snapshot={"symbol":stock,"evidence":"e1","currency":"CNY",
+                    "priceBasis":"unadjusted","source":"fixture","bars":[{"date":day,"close":close}]}))
+
+    def fill(self, key, **updates):
+        data=dict(taskId="a",evidence="e1",mode="offline",symbol=self.stock,date="2026-11-16",time="10:00",
+            side="buy",quantity=100,price=100,fees=5,judgment="交割单人工核对。")
+        return record_fill(self.store, key, Fill.model_validate({**data,**updates}))
+
+    def read(self, day, mode="offline"):
+        return portfolio(self.store, mode, date.fromisoformat(day))
+
+    def test_realized_fees_marks_cash_and_frozen_snapshot(self):
+        a=self.fill("a")
+        self.assertEqual(self.fill("a"),a)
+        self.assertEqual(a["researchTiming"], "unknown")
+        with self.assertRaises(HTTPException) as fail:self.fill("a",fees=2)
+        self.assertEqual(fail.exception.status_code,409)
+        self.fill("sale",date="2026-11-17",side="sell",quantity=40,price=110,fees=4)
+        self.study("later",self.stock,"2026-11-18",106)
+        report=self.read("2026-11-18")
+        p,=report["positions"]
+        self.assertEqual((p["quantity"],p["cost"],p["realized"],p["value"],p["unrealized"]),(60,6003,394,6360,357))
+        self.assertEqual((p["mark"]["taskId"],p["mark"]["staleDays"],p["weightPct"]),("later",0,100))
+        self.assertEqual((report["totals"]["netCashFlow"],report["totals"]["pnl"],report["totals"]["fees"]),(-5609,751,9))
+        earlier=self.read("2026-11-16")
+        self.assertEqual(earlier["positions"][0]["mark"]["taskId"],"a")
+        self.assertEqual(earlier["positions"][0]["mark"]["staleDays"],3)
+        self.fill("other",taskId="b",symbol=self.other,price=12,fees=2)
+        missing=self.read("2026-11-18")
+        self.assertIsNone(missing["totals"]["value"])
+        self.assertIsNone(missing["totals"]["unrealized"])
+        self.assertIsNone(missing["positions"][0]["weightPct"])
+        self.assertEqual(stored_snapshot(self.store,report["snapshotId"]),report)
+        self.assertEqual(self.read("2026-11-18","tushare")["trades"],[])
+
+    def test_report_availability_distinguishes_retrospective_evidence(self):
+        def completed(task, when):
+            with self.store._write() as conn:
+                conn.execute(insert(events).values(task=task, seq=2,
+                    envelope={"event":{"type":"turn.completed"}, "ts":when}))
+        completed("a", "2026-11-16T02:01:00Z")
+        completed("b", "2026-11-15T23:59:00Z")
+        self.assertEqual(self.fill("late")["researchTiming"], "retrospective")
+        self.assertEqual(self.fill("prior",taskId="b",symbol=self.other)["researchTiming"], "prior")
+
+    def test_two_positions_only_use_in_scope_raw_cny_marks(self):
+        self.fill("a")
+        self.fill("b",taskId="b",symbol=self.other)
+        self.study("obs",self.other,"2026-11-16",20)
+        self.study("newer",self.other,"2026-11-17",999)
+        self.study("other-mode",self.other,"2026-11-16",900,mode="tushare")
+        with self.store._write() as conn:
+            for seq,basis,currency in ((3,"qfq","CNY"),(4,"unadjusted","USD")):
+                conn.execute(insert(price_series).values(task="a",seq=seq,snapshot={"symbol":self.stock,"evidence":"e2",
+                    "currency":currency,"priceBasis":basis,"source":"wrong basis","bars":[{"date":"2026-11-13","close":9999}]}))
+            conn.execute(insert(price_series).values(task="b",seq=5,snapshot={"symbol":self.stock,"evidence":"e3",
+                "currency":"CNY","priceBasis":"unadjusted","source":"invalid values","bars":[
+                    {"date":"2026-11-13","close":None},{"date":"2026-11-15","close":888}]}))
+        result=self.read("2026-11-16")
+        self.assertEqual(result["totals"]["value"],12000)
+        self.assertEqual([r["weightPct"] for r in result["positions"]],[16.6667,83.3333])
+        self.assertEqual([r["mark"]["taskId"] for r in result["positions"]],["obs","a"])
+        self.assertEqual(self.read("2026-11-12")["totals"]["value"],0)
+
+    def test_selling_prior_inventory_same_day_as_new_purchase(self):
+        self.fill("old")
+        self.fill("new",date="2026-11-17",time="09:35",quantity=20,price=150)
+        self.fill("sellold",date="2026-11-17",time="10:05",side="sell",quantity=100,price=120)
+        with self.assertRaises(HTTPException):
+            self.fill("sellnew",date="2026-11-17",time="10:06",side="sell",quantity=1)
+        self.assertEqual(self.read("2026-11-17")["positions"][0]["quantity"],20)
+
+    def test_t1_concurrent_sales_backfill_and_invalid_observation(self):
+        self.fill("buy")
+        for data in [dict(side="sell"),dict(symbol=self.other),dict(mode="tushare"),dict(evidence="e99"),
+                     dict(date="2026-11-13"),dict(date="2026-11-14"),dict(taskId="unknown")]:
+            with self.subTest(data=data),self.assertRaises(HTTPException):self.fill("bad",**data)
+        def sell(i):
+            try:return self.fill(str(i),side="sell",date="2026-11-18",quantity=100)
+            except HTTPException as err:return err.status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(sell,range(2)))
+        self.assertEqual(outcomes.count(409),1)
+        with self.assertRaises(HTTPException):self.fill("dated",side="sell",date="2026-11-17",quantity=1)
+        report=self.read("2026-11-18")
+        self.assertEqual(report["positions"][0]["quantity"],0)
+        self.assertEqual(report["positions"][0]["value"],0)
