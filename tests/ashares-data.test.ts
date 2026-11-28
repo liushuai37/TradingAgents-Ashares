@@ -1,11 +1,69 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aShareProviders } from "../src/data/ashares/provider.js";
+import { requestTushareTable } from "../src/data/ashares/tushare.js";
 import { route } from "../src/data/router.js";
 
 const symbol = "600519.SH";
 const asOf = "2026-11-18";
 const window = { from: "2026-11-16", to: "2026-11-20" };
+
+test("a transient Tushare read retries the identical query once with a fresh deadline", async () => {
+  const table = { fields: ["index_code"], items: [["801010.SI"]] };
+  for (const error of [new TypeError("socket closed"), new DOMException("deadline", "TimeoutError")]) {
+    const bodies: string[] = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const result = await requestTushareTable("index_classify", { level: "L1", src: "SW2021" }, table.fields, {
+      token: "fixture",
+      fetch: async (_, init) => {
+        signals.push(init?.signal);
+        bodies.push(String(init?.body));
+        if (signals.length === 1) throw error;
+        return Response.json({ code: 0, data: table });
+      },
+    });
+    assert.deepEqual(result, table);
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0], bodies[1]);
+    assert.notEqual(signals[0], signals[1]);
+  }
+});
+
+test("malformed Tushare JSON and caller cancellation do not trigger a retry", async () => {
+  let calls = 0;
+  const options = {
+    token: "fixture",
+    fetch: async () => {
+      calls++;
+      return new Response("<html>gateway</html>");
+    },
+  };
+  await assert.rejects(requestTushareTable("index_classify", {}, ["level"], options), {
+    kind: "unavailable",
+    details: { source: "Tushare", code: "malformed_response" },
+  });
+  assert.equal(calls, 1);
+  const stop = new AbortController();
+  const caught = new Error("cancelled");
+  await assert.rejects(
+    requestTushareTable(
+      "index_classify",
+      {},
+      ["level"],
+      {
+        ...options,
+        fetch: async () => {
+          calls++;
+          stop.abort(caught);
+          throw new TypeError("socket");
+        },
+      },
+      stop.signal,
+    ),
+    (e) => e === caught,
+  );
+  assert.equal(calls, 2);
+});
 
 test("offline history and closing quotes share the research cutoff and have no network dependency", async () => {
   const providers = aShareProviders("offline", asOf, {

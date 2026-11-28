@@ -14,7 +14,10 @@ export type TushareOptions = {
 };
 
 function malformed() {
-  return new DataError("unavailable", "Tushare returned malformed table data", { source: SOURCE });
+  return new DataError("unavailable", "Tushare returned malformed table data", {
+    source: SOURCE,
+    code: "malformed_response",
+  });
 }
 
 function failureKind(code: number, message?: unknown): DataErrorKind {
@@ -25,6 +28,13 @@ function failureKind(code: number, message?: unknown): DataErrorKind {
     if (/权限|无权|积分不足|无效.*token|invalid token|permission denied/i.test(message)) return "rejected";
   }
   return "unavailable";
+}
+
+export function isTransientTushareError(error: unknown): error is DataError {
+  if (!(error instanceof DataError) || error.kind !== "unavailable") return false;
+  return ["timeout", "transport_error", "502", "503", "504"].includes(
+    String(error.details.status ?? error.details.code),
+  );
 }
 
 /** Read the documented daily table by field name; vol is in lots of 100 shares. */
@@ -83,9 +93,7 @@ export async function requestTushareTable(
   if (!token)
     throw new DataError("not_configured", "Configure TUSHARE_TOKEN on the server", { source: SOURCE });
   const url = options.baseUrl ?? process.env.TUSHARE_BASE_URL ?? "https://api.tushare.pro";
-  const deadline = AbortSignal.timeout(30_000);
-  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  async function readOnce() {
+  async function readOnce(requestSignal: AbortSignal) {
     const response = await (options.fetch ?? fetch)(url, {
       method: "POST",
       redirect: "error",
@@ -116,23 +124,36 @@ export async function requestTushareTable(
     if (!("data" in reply)) throw malformed();
     return reply.data;
   }
-  try {
-    try {
-      return await readOnce();
-    } catch (error) {
-      if (!(error instanceof DataError) || error.kind !== "unavailable") throw error;
-      const code = Number(error.details.status ?? error.details.code);
-      if (![502, 503, 504].includes(code)) throw error;
-      await delay(300, undefined, { signal: requestSignal });
-      return await readOnce();
-    }
-  } catch (error) {
+  async function attempt() {
     signal?.throwIfAborted();
-    if (error instanceof DataError) throw error;
-    throw new DataError("unavailable", "Could not read the Tushare endpoint", {
-      source: SOURCE,
-      code: "transport_error",
-    });
+    const deadline = AbortSignal.timeout(30_000);
+    try {
+      return await readOnce(signal ? AbortSignal.any([signal, deadline]) : deadline);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof DataError) throw error;
+      if (error instanceof SyntaxError) throw malformed();
+      const timedOut = deadline.aborted || (error instanceof Error && error.name === "TimeoutError");
+      throw new DataError(
+        "unavailable",
+        timedOut ? "Tushare request timed out" : "Could not read the Tushare endpoint",
+        {
+          source: SOURCE,
+          code: timedOut ? "timeout" : "transport_error",
+        },
+      );
+    }
+  }
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!isTransientTushareError(error)) throw error;
+    try {
+      await delay(300, undefined, { signal });
+    } finally {
+      signal?.throwIfAborted();
+    }
+    return attempt();
   }
 }
 

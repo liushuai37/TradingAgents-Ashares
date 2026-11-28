@@ -2,6 +2,7 @@ import { isCalendarDate } from "../src/contracts/dates.js";
 import { TUSHARE_DATASETS } from "../src/data/ashares/catalog.js";
 import { queryTushareDataset } from "../src/data/ashares/datasets.js";
 import { loadInstruments } from "../src/data/ashares/instruments.js";
+import { RotationSourceError } from "../src/data/ashares/rotation.js";
 import { DataError } from "../src/data/errors.js";
 import { serviceLog } from "../src/web/service-log.js";
 
@@ -131,7 +132,9 @@ try {
     }
   }
 } catch (error) {
-  if (
+  if (error instanceof RotationSourceError) {
+    fail(error.kind, error.message, error.cause);
+  } else if (
     error instanceof DataError &&
     process.argv[2] === "--market" &&
     (error.kind === "invalid" || error.kind === "no_data")

@@ -101,15 +101,9 @@ const sources: Record<InstrumentKind, Source[]> = {
 const optionalPartitions = new Set(["P", "G", "UN", "MSCI", "CICC", "OTH"]);
 const PAGE_SIZE = 1600; // Large master-data responses can exceed the gateway's read deadline.
 
-async function readPage(source: Source, partition: string, offset: number, options: Options) {
+function readPage(source: Source, partition: string, offset: number, options: Options) {
   const params = { ...source.extra, [source.key]: partition, limit: PAGE_SIZE, offset };
-  const request = () => requestTushareTable(source.api, params, source.fields, options, options.signal);
-  try {
-    return await request();
-  } catch (error) {
-    if (!(error instanceof DataError) || error.details.code !== "transport_error") throw error;
-    return request();
-  }
+  return requestTushareTable(source.api, params, source.fields, options, options.signal);
 }
 
 async function readPartition(source: Source, partition: string, options: Options) {
