@@ -1,7 +1,15 @@
 import type { Chart, KLineData, OverlayCreate } from "klinecharts";
 import { useEffect, useRef, useState } from "react";
 import { ChartControls } from "./ChartControls";
-import { indicatorReading, type Kind, overlays, plotLayers, rectangle, shanghaiDate } from "./chart-layers";
+import {
+  indicatorReading,
+  type Kind,
+  overlays,
+  plotLayers,
+  rectangle,
+  shanghaiDate,
+  studyMarker,
+} from "./chart-layers";
 import { type Period, periods } from "./evidence-bars";
 import { useChartView } from "./useChartView";
 import "./chart-controls.css";
@@ -20,6 +28,8 @@ export function CandleChart({
   studyLayers,
   focusRequest,
   onStudyEvidence,
+  showControls = true,
+  ariaLabel,
 }: {
   data: KLineData[];
   symbol: string;
@@ -30,6 +40,8 @@ export function CandleChart({
   studyLayers?: { overlay: OverlayCreate; evidence: string }[];
   focusRequest?: { date: string };
   onStudyEvidence?: (id: string) => void;
+  showControls?: boolean;
+  ariaLabel?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
@@ -37,7 +49,7 @@ export function CandleChart({
   const chartRef = useRef<Chart | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState("");
-  const [ready, setReady] = useState(false);
+  const [chartInstance, setChartInstance] = useState<Chart | null>(null);
   const [readings, setReadings] = useState<string[]>([]);
   function cancel() {
     chartRef.current?.removeOverlay({ groupId: "drawing" });
@@ -84,13 +96,14 @@ export function CandleChart({
     let cancelled = false;
     let cleanup: (() => void) | undefined;
     setError(false);
-    setReady(false);
+    setChartInstance(null);
     setReadings([]);
     setDrawing(false);
     import("klinecharts")
       .then(({ init, dispose, registerOverlay, getSupportedOverlays }) => {
         if (cancelled) return;
-        if (!getSupportedOverlays().includes(rectangle.name)) registerOverlay(rectangle);
+        for (const template of [rectangle, studyMarker])
+          if (!getSupportedOverlays().includes(template.name)) registerOverlay(template);
         const chart = init(element, {
           locale: "zh-CN",
           timezone: "Asia/Shanghai",
@@ -159,7 +172,7 @@ export function CandleChart({
           };
           frame = requestAnimationFrame(read);
         }
-        setReady(true);
+        setChartInstance(chart);
         const fit = () => fitChart(chart, element, data.length);
         observer = new ResizeObserver(fit);
         observer.observe(element);
@@ -173,33 +186,33 @@ export function CandleChart({
       cleanup?.();
     };
   }, [data, symbol, period, pricePrecision, volumePrecision, view]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new chart view replaces the chart instance and must restore its computed overlays.
   useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || !ready) return;
-    chart.removeOverlay({ groupId: "method-evidence" });
+    if (!chartInstance || chartInstance !== chartRef.current) return;
+    chartInstance.removeOverlay({ groupId: "method-evidence" });
     for (const item of studyLayers ?? [])
-      chart.createOverlay({
+      chartInstance.createOverlay({
         ...item.overlay,
         onClick: () => onStudyEvidence?.(item.evidence),
       });
-  }, [ready, studyLayers, onStudyEvidence, view]);
+  }, [chartInstance, studyLayers, onStudyEvidence]);
   useEffect(() => {
-    if (ready && focusRequest)
-      chartRef.current?.scrollToTimestamp(Date.parse(focusRequest.date + "T00:00:00+08:00"));
-  }, [ready, focusRequest]);
+    if (focusRequest && chartInstance && chartInstance === chartRef.current)
+      chartInstance.scrollToTimestamp(Date.parse(`${focusRequest.date}T00:00:00+08:00`));
+  }, [chartInstance, focusRequest]);
   return (
     <>
-      <ChartControls
-        data={data}
-        view={view}
-        onChange={change}
-        disabled={busy || !!saveError || !ready}
-        onDraw={draw}
-        onCancel={cancel}
-        drawing={drawing}
-        persistent={!!viewPath}
-      />
+      {showControls && (
+        <ChartControls
+          data={data}
+          view={view}
+          onChange={change}
+          disabled={busy || !!saveError || !chartInstance}
+          onDraw={draw}
+          onCancel={cancel}
+          drawing={drawing}
+          persistent={!!viewPath}
+        />
+      )}
       {saveError && (
         <p className="ev-note" role="status">
           {saveError}{" "}
@@ -218,7 +231,7 @@ export function CandleChart({
         className="ev-chart"
         hidden={error}
         role="img"
-        aria-label={`${symbol} ${periods[period]}，数值见下方数据明细`}
+        aria-label={ariaLabel ?? `${symbol} ${periods[period]}，数值见下方数据明细`}
       />
       {readings.length > 0 && <p className="ev-note">末根 K 线指标 · {readings.join("；")}</p>}
       {error && (

@@ -1,8 +1,11 @@
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: A completed report is immutable; native parts and cells have fixed positions and can contain identical text. */
-import { createContext, Fragment, type ReactNode, useContext } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useMemo, useState } from "react";
 import type { Part, Run } from "../../src/cli/report/layout";
 import type { Report } from "../../src/cli/report/report";
 import type { Source } from "../../src/contracts/citations";
+import { CandleChart } from "./CandleChart";
+import { ChanlunChart } from "./ChanlunChart";
+import { candlesFor, type EvidenceSeries } from "./evidence-bars";
 
 const Citations = createContext<{ sources: Source[]; open: (id: string) => void } | null>(null);
 
@@ -141,15 +144,75 @@ export function ReportPreview({
   );
 }
 
+function ReportPriceEvidence({
+  item,
+  cutoff,
+  taskId,
+  archived,
+}: {
+  item: EvidenceSeries;
+  cutoff: string;
+  taskId: string;
+  archived?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const candles = useMemo(
+    () => (open ? candlesFor(item.bars.filter((b) => b.date <= cutoff)) : []),
+    [open, item.bars, cutoff],
+  );
+  return (
+    <details className="ev-details chanlun-evidence" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        缠论计算核对 · {item.symbol} · {item.evidence}
+      </summary>
+      {open &&
+        (candles.length > 0 ? (
+          <>
+            <section aria-label="原始 K 线图">
+              <h4>原始 K 线图</h4>
+              <CandleChart
+                data={candles}
+                symbol={item.symbol}
+                period="day"
+                showControls={false}
+                ariaLabel={`${item.symbol} 原始 K 线图，日线截至 ${cutoff}`}
+              />
+            </section>
+            <ChanlunChart
+              taskId={taskId}
+              symbol={item.symbol}
+              evidence={item.evidence}
+              asOf={cutoff}
+              candles={candles}
+              archived={archived}
+              readoutOpen
+            />
+          </>
+        ) : (
+          <p>截至研究日没有可绘制的日线。</p>
+        ))}
+    </details>
+  );
+}
+
 export function ReportView({
   report,
   sources,
+  taskId,
+  cutoff,
+  series,
+  archivedChan,
   onEvidence,
 }: {
   report: Report;
   sources: Source[];
+  taskId: string;
+  cutoff: string;
+  series: EvidenceSeries[];
+  archivedChan?: boolean;
   onEvidence: (id: string) => void;
 }) {
+  const dailySeries = series.filter((item) => item.bars.length > 0);
   return (
     <Citations.Provider value={{ sources, open: onEvidence }}>
       <article className="report paper">
@@ -167,6 +230,20 @@ export function ReportView({
         <p className="report-question">
           <b>研究问题</b>　{report.question}
         </p>
+        {dailySeries.length > 0 && (
+          <section aria-label="行情证据">
+            <h3>行情证据</h3>
+            {dailySeries.map((item) => (
+              <ReportPriceEvidence
+                key={item.evidence}
+                taskId={taskId}
+                item={item}
+                cutoff={cutoff}
+                archived={archivedChan}
+              />
+            ))}
+          </section>
+        )}
         <Parts parts={report.parts} />
         <footer>
           <h3>引用来源</h3>

@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { CandleChart } from "./CandleChart";
+import { ChanlunChart } from "./ChanlunChart";
 import { candlesFor } from "./evidence-bars";
 import { MethodTable, SignalRows } from "./MethodReadout";
 import { methodOverlay } from "./method-overlays";
@@ -141,6 +142,11 @@ function Evaluate({ task, tasks, savedId }: { task: Task; tasks: Task[]; savedId
   return (
     <section className="paper review-section">
       <h2>战法评估</h2>
+      {task.config?.workflow?.id === "chan-theory" && task.config.workflow.version === "1.0.0" && (
+        <p className="ev-note">
+          这份历史任务的评估使用原报告冻结的 V1 信号。资料空间规则的评估请使用 2.0.0 缠论研究任务。
+        </p>
+      )}
       <form className="review-form" onSubmit={submit}>
         <label>
           验证行情快照
@@ -191,7 +197,7 @@ function Evaluate({ task, tasks, savedId }: { task: Task; tasks: Task[]; savedId
     </section>
   );
 }
-function ReplaySnapshot({ data }: { data: Replay }) {
+export function ReplaySnapshot({ data }: { data: Replay }) {
   const [layers, setLayers] = useState(true);
   const [evidence, setEvidence] = useState("");
   return (
@@ -201,35 +207,40 @@ function ReplaySnapshot({ data }: { data: Replay }) {
       </p>
       {data.priceSeries.map((s) => {
         const candles = candlesFor(s.bars);
-        const plots = data.overlays.filter(
-          (o) => o.evidenceIds.includes(s.evidence) && o.confirmedAt <= data.asOf,
-        );
+        const plots =
+          data.workflowId === "chan-theory"
+            ? []
+            : data.overlays.filter((o) => o.evidenceIds.includes(s.evidence) && o.confirmedAt <= data.asOf);
         return (
           <section key={s.evidence}>
             <h3>
               {s.symbol} · {s.source} · {s.priceBasis ?? "口径未知"} · {s.evidence}
             </h3>
-            {plots.length > 0 && (
-              <label className="review-check">
-                <input type="checkbox" checked={layers} onChange={(e) => setLayers(e.target.checked)} />
-                显示截至回放日确认的图层（{plots.length}）
-              </label>
-            )}
-            {candles.length ? (
-              <CandleChart
-                data={candles}
-                symbol={s.symbol}
-                period="day"
-                studyLayers={
-                  layers
-                    ? plots.map((o) => ({
-                        overlay: methodOverlay(o, s.evidence),
-                        evidence: o.evidenceIds.join("、"),
-                      }))
-                    : []
-                }
-                onStudyEvidence={setEvidence}
-              />
+            {candles.length > 0 ? (
+              <section aria-label="原始 K 线图">
+                <h4>原始 K 线图</h4>
+                {plots.length > 0 && (
+                  <label className="review-check">
+                    <input type="checkbox" checked={layers} onChange={(e) => setLayers(e.target.checked)} />
+                    显示截至回放日确认的图层（{plots.length}）
+                  </label>
+                )}
+                <CandleChart
+                  data={candles}
+                  symbol={s.symbol}
+                  period="day"
+                  ariaLabel={`${s.symbol} 原始 K 线图，日线截至 ${data.asOf}`}
+                  studyLayers={
+                    layers
+                      ? plots.map((o) => ({
+                          overlay: methodOverlay(o, s.evidence),
+                          evidence: o.evidenceIds.join("、"),
+                        }))
+                      : []
+                  }
+                  onStudyEvidence={setEvidence}
+                />
+              </section>
             ) : (
               <p>该日期内尚无可绘制的日线。</p>
             )}
@@ -248,13 +259,32 @@ function ReplaySnapshot({ data }: { data: Replay }) {
                 ])}
               />
             </details>
+            {candles.length > 0 && (
+              <ChanlunChart
+                taskId={data.taskId}
+                symbol={s.symbol}
+                evidence={s.evidence}
+                asOf={data.asOf}
+                candles={candles}
+                archived={data.workflowId === "chan-theory" && data.version === "1.0.0"}
+              />
+            )}
           </section>
         );
       })}
       {evidence && <p role="status">所选图层依据 {evidence}</p>}
       {!data.priceSeries.length && <p>此时点没有可用的个股日线快照。</p>}
-      <SignalRows signals={data.signals} />
-      {!data.signals.length && <p>截至此日尚无已确认信号。</p>}
+      {data.workflowId === "chan-theory" && data.version === "1.0.0" ? (
+        <details>
+          <summary>原 V1 报告在此日已确认的信号（{data.signals.length}）</summary>
+          <SignalRows signals={data.signals} />
+        </details>
+      ) : (
+        <>
+          <SignalRows signals={data.signals} />
+          {!data.signals.length && <p>截至此日尚无已确认信号。</p>}
+        </>
+      )}
       <MethodTable
         caption="当时可见的观察"
         headings={["日期", "观察", "测量值", "依据"]}

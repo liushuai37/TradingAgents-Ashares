@@ -45,7 +45,21 @@ for (const [id, compute] of [
     const result = retained.find((item) => item.tool === compute)!;
     expect(result.inputs).toContain(prices[0]!.evidence);
     expect(result.payload).toMatchObject({ asOf: "2026-11-20", symbol: "600519.SH" });
-    expect(report.sources.length).toBe(id === "chan-theory" ? 2 : 3);
+    expect(report.sources.length).toBe(id === "chan-theory" ? 4 : 3);
+    if (id === "chan-theory") {
+      expect(result.payload).toMatchObject({
+        version: "2.0.0",
+        details: {
+          rule_version: "chanlun-library-v1",
+          snapshot: { evidence_ids: [prices[0]!.evidence], bar_count: prices[0]!.bars.length },
+        },
+      });
+      expect(retained.map((r) => r.tool)).toEqual([
+        "analyze_chan",
+        "get_chanlun_evidence",
+        "get_chanlun_theory",
+      ]);
+    }
     if (id === "dragon-tiger") {
       const raw = retained.find((item) => item.tool === "dragon_disclosures")!;
       expect(result.inputs).toContain(raw.evidence);

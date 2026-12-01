@@ -1,16 +1,17 @@
-import { LineChart } from "echarts/charts";
+import { BarChart, LineChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { init, use } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { formatChange } from "./evidence-bars";
 
-use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+use([BarChart, LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 export type TrendSeries = {
   label: string;
   values: (number | null)[];
   color: string;
   stroke?: "solid" | "dashed" | "dotted";
+  type?: "bar" | "line";
 };
 
 export function mountTrendLines(
@@ -49,9 +50,9 @@ export function mountTrendLines(
       axisLabel: { color: "#617164", formatter: percentage ? "{value}%" : "{value}", fontSize: 10 },
       splitLine: { lineStyle: { type: "dashed", color: "#dce3d9" } },
     },
-    series: series.map(({ label, values, color, stroke }) => ({
+    series: series.map(({ label, values, color, stroke, type }) => ({
       name: label,
-      type: "line",
+      type: type ?? "line",
       data: values,
       connectNulls: false,
       smooth: false,

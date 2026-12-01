@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 from threading import Event, Lock, Thread
 import time
 
@@ -158,7 +159,8 @@ class Workers:
             # The synthetic worker also runs without access to the live credential file.
             command = [command[0], "--no-env-file", *command[1:]]
         child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=stderr, env={**os.environ, "RESEARCH_SUPERVISED": "1", "RESEARCH_LOG_STDERR": "1"})
+                                 stderr=stderr, env={**os.environ, "RESEARCH_PYTHON": sys.executable,
+                                                     "RESEARCH_SUPERVISED": "1", "RESEARCH_LOG_STDERR": "1"})
         done = Event()
         watcher = Thread(target=self._watch, args=(job, child, done))
         watcher.start()

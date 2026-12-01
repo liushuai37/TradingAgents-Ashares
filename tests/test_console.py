@@ -290,6 +290,24 @@ class ConsoleTest(unittest.TestCase):
                 method_result = next(item for item in evidence["extensions"] if item["payload"].get("method") == method)
                 self.assertTrue(method_result["inputs"])
                 self.assertEqual(method_result["payload"]["version"], job["config"]["workflow"]["version"])
+                if method == "chan-theory":
+                    series = evidence["series"][0]
+                    query = path + "/chanlun?" + urlencode({"evidence": series["evidence"]})
+                    snapshot = self.request(query)
+                    self.assertEqual(snapshot["bar_count"], len(series["bars"]))
+                    self.assertEqual(snapshot["evidence_ids"], [series["evidence"]])
+                    frozen = method_result["payload"]["details"]["snapshot"]
+                    for key in ("rule_version", "data_version", "fractals", "strokes", "segments",
+                                "centers", "divergences", "signals", "coverage"):
+                        self.assertEqual(frozen[key], snapshot[key], key)
+                    self.assertTrue(snapshot["fractals"])
+                    early = self.request(query + "&asOf=" + series["bars"][0]["date"])
+                    self.assertEqual((early["bar_count"], early["fractals"]), (1, []))
+                    for suffix, code in (("/chanlun?evidence=absent", 404),
+                                         ("/chanlun?evidence=e1&asOf=2099-01-01", 422)):
+                        with self.assertRaises(HTTPError) as caught:
+                            self.request(path + suffix)
+                        self.assertEqual(caught.exception.code, code)
                 self.assertTrue(any(method_result["tool"] in line for line in self.request(path + "/report")["sources"]))
         with self.assertRaises(HTTPError) as error:
             self.request("", {**SAMPLE, "workflowId": "sector-rotation"})

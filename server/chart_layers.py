@@ -51,7 +51,7 @@ class ChartSettings(ChartModel):
     layers: list[Layer] = Field(default_factory=list, max_length=40)
 
 
-def _series(conn, task, evidence):
+def find_price_series(conn, task, evidence):
     # Evidence IDs are local to a research task. Keep the immutable event sequence as the foreign key.
     row = conn.execute(select(price_series.c.seq, price_series.c.snapshot).where(
         price_series.c.task == task, price_series.c.snapshot["evidence"].as_string() == evidence
@@ -82,7 +82,7 @@ def _days(bars, period, adjustment):
 
 
 def _scope(conn, task, evidence, period, adjustment):
-    seq, snapshot = _series(conn, task, evidence)
+    seq, snapshot = find_price_series(conn, task, evidence)
     bars = snapshot["bars"]
     if adjustment != "raw":
         if snapshot.get("priceBasis") != "unadjusted" or not any(b.get("adjFactor") for b in bars):

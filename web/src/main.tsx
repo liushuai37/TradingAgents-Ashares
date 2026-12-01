@@ -3,6 +3,7 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   BarChartOutlined,
+  BookOutlined,
   BranchesOutlined,
   DatabaseOutlined,
   HeatMapOutlined,
@@ -207,6 +208,10 @@ function App() {
             <a href="#view=logs" aria-current={page === "logs" ? "page" : undefined}>
               <AuditOutlined aria-hidden="true" />
               运行日志
+            </a>
+            <a href="/guide/" target="_blank" rel="noreferrer">
+              <BookOutlined aria-hidden="true" />
+              使用手册
             </a>
           </nav>
           {items.length > 0 && (

@@ -4,10 +4,11 @@ import { openResearchMcp } from "../web/extensions/mcp.js";
 import { auditPriceSeries, describeAudit, PRICE_AUDIT } from "./audit-price-series.js";
 import { orderedWorkflow, type RemoteReview } from "./ordered-workflow.js";
 import type { Workflow, WorkflowContext, WorkflowExecution } from "./registry.js";
-export function dailyHistory(ctx: WorkflowContext) {
+export function dailyHistory(ctx: WorkflowContext, captureRetrievalTime = false) {
   return priceHistoryTool(
     route(ctx.providers).capabilities.priceHistory,
     () => new Date(`${ctx.input.date}T12:00:00Z`),
+    captureRetrievalTime,
   );
 }
 export async function priceReview(

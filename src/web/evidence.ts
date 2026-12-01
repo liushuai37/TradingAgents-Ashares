@@ -84,6 +84,7 @@ export function datasetSnapshot(
 }
 
 export type PriceSeries = {
+  capturedAt?: string;
   evidence: string;
   symbol: string;
   source: string;
@@ -106,11 +107,18 @@ export function priceSeries({ event, run }: EventEnvelope, store: EvidenceStore)
   if (event.type !== "tool.completed" || !event.evidence) return;
   const record = store.get(event.evidence);
   if (record?.tool !== "price_history" || record.call !== event.call || record.run !== run) return;
+  return frozenPriceSeries(record);
+}
+
+export function frozenPriceSeries(
+  record: NonNullable<ReturnType<EvidenceStore["get"]>>,
+): PriceSeries | undefined {
   const result = BARS.safeParse(record.payload);
   if (!result.success) return;
   const data = result.data;
   return {
     evidence: record.id,
+    ...(record.provenance.captured_at ? { capturedAt: record.provenance.captured_at } : {}),
     symbol: data.symbol,
     source: record.provenance.source,
     asOf: data.through,

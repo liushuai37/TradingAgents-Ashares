@@ -119,6 +119,8 @@ export function MethodReadout({
       <p>{result.summary}</p>
       <p className="muted">
         规则 v{result.version} · 截至 {result.asOf}
+        {result.method === "chan-theory" &&
+          (result.version === "1.0.0" ? " · 历史 V1 报告存档" : " · 资料空间 02–07")}
       </p>
       {facts.length > 0 && (
         <>

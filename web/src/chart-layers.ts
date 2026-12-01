@@ -47,21 +47,64 @@ export const rectangle: OverlayTemplate = {
   name: overlays.rectangle,
   totalStep: 3,
   needDefaultPointFigure: true,
-  createPointFigures: ({ coordinates }) => {
+  createPointFigures: ({ coordinates, chart, overlay }) => {
     const [a, b] = coordinates;
     if (!a || !b) return [];
     return {
       type: "rect",
       attrs: {
-        x: Math.min(a.x, b.x),
+        x: Math.min(a.x, b.x) - (a.x === b.x ? chart.getBarSpace().gapBar / 2 : 0),
         y: Math.min(a.y, b.y),
-        width: Math.abs(a.x - b.x),
-        height: Math.abs(a.y - b.y),
+        width: Math.abs(a.x - b.x) || chart.getBarSpace().gapBar,
+        height: Math.max(1, Math.abs(a.y - b.y)),
       },
-      styles: { style: "stroke_fill", color: "rgba(72,116,137,.14)", borderColor: "#4b7889", borderSize: 1 },
+      styles: {
+        style: "stroke_fill",
+        color: "rgba(72,116,137,.14)",
+        borderColor: "#4b7889",
+        borderSize: 1,
+        ...overlay.styles?.rect,
+      },
     };
   },
 };
+
+export const studyMarker: OverlayTemplate = {
+  name: "researchStudyMarker",
+  totalStep: 2,
+  createPointFigures: ({ coordinates: [point], bounding, overlay }) => {
+    if (!point || point.x < 0 || point.x > bounding.width || point.y < 0 || point.y > bounding.height)
+      return [];
+    const tag = overlay.extendData;
+    const text =
+      typeof tag === "object" && tag !== null && "label" in tag ? String(tag.label) : String(tag ?? "");
+    const size = 12;
+    const padding = 3;
+    const halfWidth = Math.min(bounding.width / 2, (text.length * size) / 2 + padding);
+    const labelX = Math.max(halfWidth, Math.min(bounding.width - halfWidth, point.x));
+    const offset = 16;
+    const room = offset + size + 2 * padding;
+    const preferBelow = typeof tag === "object" && tag !== null && "below" in tag && tag.below === true;
+    const above = point.y >= room && (!preferBelow || point.y + room >= bounding.height);
+    const labelY = point.y + (above ? -offset : offset);
+    return [
+      { type: "line", attrs: { coordinates: [point, { x: labelX, y: labelY }] } },
+      { type: "circle", attrs: { x: point.x, y: point.y, r: 3 } },
+      {
+        type: "text",
+        attrs: { x: labelX, y: labelY, text, align: "center", baseline: above ? "bottom" : "top" },
+        styles: {
+          size,
+          paddingLeft: padding,
+          paddingRight: padding,
+          paddingTop: padding,
+          paddingBottom: padding,
+        },
+      },
+    ];
+  },
+};
+
 export function savedOverlay(layer: Layer): OverlayCreate {
   return {
     name: overlays[layer.type],

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>专项图层浏览器回归</title>
+<!-- Run npm --prefix web run dev, then open /tests/study-layers.browser.html. -->
+<output id="result" role="status">正在检查专项图层…</output>
+<main id="root" style="max-width: 800px"></main>
+<script type="module">
+  import { createElement } from "react";
+  import { createRoot } from "react-dom/client";
+  import { EvidencePanel } from "../src/EvidencePanel";
+  import { defaultView } from "../src/chart-layers";
+
+  const days = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
+  const bars = days.map((date, i) => ({ date, open: 10 + i, close: 11 + i, high: 12 + i, low: 9 + i, volume: 100 }));
+  const metadata = { symbol: "600519.SH", asOf: days[3], priceBasis: "unadjusted" };
+  const point = (index, price) => ({ date: days[index], price });
+  const layer = (kind, points) => ({ id: kind, label: kind, kind, points, confirmedAt: days[3], evidenceIds: ["e1"] });
+  const series = [{ ...metadata, evidence: "e1", source: "离线测试", currency: "CNY", bars }];
+  const extensions = [{
+    evidence: "e2", tool: "analyze_dragon", inputs: ["e1"], source: "离线测试", summary: "",
+    payload: {
+      ...metadata, method: "dragon-tiger", version: "1.0.0", period: "1d", evidenceIds: ["e1"],
+      summary: "", notes: [], signals: [], details: {},
+      overlays: [layer("point", [point(1, 11)]), layer("line", [point(0, 10), point(3, 14)]),
+        layer("zone", [point(1, 11), point(2, 13)])],
+    },
+  }];
+
+  const viewResponse = Promise.withResolvers();
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => input === "/api/research/tasks/test/evidence/e1/chart/day?adjustment=raw"
+    ? viewResponse.promise : originalFetch(input, init);
+
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  async function waitFor(condition, message) {
+    const deadline = performance.now() + 8000;
+    while (!condition()) {
+      if (performance.now() >= deadline) throw Error(message);
+      await frame();
+    }
+  }
+  async function picture() {
+    // Give the React effect, chart layout, and scheduled canvas redraw time to settle.
+    for (let i = 0; i < 4; i++) await frame();
+    return Array.from(document.querySelectorAll(".ev-chart canvas"), c => c.toDataURL()).join("|");
+  }
+  function check(condition, message) {
+    if (!condition) throw Error(message);
+  }
+  async function test() {
+    createRoot(document.getElementById("root")).render(createElement(EvidencePanel, { series, extensions, researchId: "test" }));
+    await waitFor(() => document.querySelector(".ev-chart canvas")?.width > 100, "K 线未初始化");
+    const boxes = Array.from(document.querySelectorAll(".study-layers input[type=checkbox]"));
+    check(boxes.length === 3 && boxes.every(b => b.checked), "三类专项图层应默认勾选");
+    const initial = await picture();
+    viewResponse.resolve(Response.json({ ...defaultView, revision: 1 }));
+    await waitFor(() => !document.querySelector(".chart-controls fieldset").disabled, "保存的视图未载入");
+    const reloaded = await picture();
+
+    for (const box of boxes) box.click();
+    const empty = await picture();
+    const isolated = new Set();
+    for (const box of boxes) {
+      box.click();
+      const visible = await picture();
+      check(visible !== empty, box.parentElement.textContent + "单独勾选后没有绘制");
+      isolated.add(visible);
+      box.click();
+      check(await picture() === empty, "取消勾选后未恢复原始 K 线");
+    }
+    check(isolated.size === boxes.length, "三个开关应绘制不同的内容");
+    for (const box of boxes) box.click();
+    const restored = await picture();
+    check(initial === restored && reloaded === restored, "首次打开或异步载入视图后缺失已勾选的图层");
+  }
+
+  const result = document.getElementById("result");
+  test().then(() => { result.textContent = "PASS · 初始绘制、异步载入和三个独立开关"; })
+    .catch(error => { result.textContent = "FAIL · " + error.message; throw error; })
+    .finally(() => { window.fetch = originalFetch; });
+</script>
+</html>

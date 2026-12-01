@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light;
+  --ink: #1c3028;
+  --muted: #52685f;
+  --green: #235b43;
+  --line: #d7e1da;
+  font: 16px/1.7 "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  background: #eef2ee;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--green); text-underline-offset: .18em; }
+a:hover { color: #8b4c1a; }
+a:focus-visible { outline: 2px solid #b26d36; outline-offset: 3px; }
+.tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 960px; margin: auto; padding: 17px 12px; font-size: .9rem; }
+.tools nav { display: flex; gap: 1.3rem; }
+main { max-width: 960px; margin: 0 auto 36px; }
+.chapter { background: white; padding: clamp(25px,5vw,61px); margin: 0 0 22px; border: 1px solid var(--line); border-radius: 9px; scroll-margin-top: 8px; }
+.folio { display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); font-size: .74rem; letter-spacing: .08em; font-weight: 650; }
+.edition { color: var(--green); margin: 30px 0 5px; font-size: .84rem; font-weight: 680; }
+h1, h2 { color: #15231d; line-height: 1.28; margin: 0 0 22px; letter-spacing: -.025em; }
+h1 { font-size: clamp(1.8rem,4.2vw,2.75rem); }
+h2 { font-size: clamp(1.55rem,3.2vw,2.15rem); }
+h3 { font-size: 1.13rem; line-height: 1.4; margin: 22px 0 8px; color: #203a2c; }
+p { margin: 9px 0; }
+.intro { font-size: 1.11rem; }
+.quiet, figcaption { color: var(--muted); font-size: .9rem; }
+ol, ul { padding-left: 1.6em; margin: 9px 0 16px; }
+li { margin: .4em 0; padding-left: .18em; }
+ol li::marker { color: #286448; font-weight: 700; }
+table { width: 100%; border-collapse: collapse; margin: 13px 0 18px; font-size: .94rem; }
+th, td { padding: .55em .68em; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { background: #e9f0eb; color: #204532; font-weight: 650; }
+td:first-child { font-weight: 610; width: 23%; }
+.contents td:first-child { width: 55%; font-weight: 500; }
+.contents th:last-child, .contents td:last-child { text-align: right; white-space: nowrap; }
+.note { margin: 18px 0 12px; border-left: 3px solid #609078; background: #f2f6f2; padding: 12px 15px; }
+.note strong { display:block; color: var(--green); }
+figure { margin: 15px 0; }
+figure img { width: auto; max-width: 100%; height: auto; max-height: 440px; display: block; border: 1px solid var(--line); margin: auto; }
+.image-link { display: block; }
+figcaption { line-height: 1.6; margin-top: 6px; }
+footer { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 18px; margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .88rem; }
+.back { margin-left:auto; }
+@media (max-width: 620px) {
+  :root {font-size:15px;}
+  .chapter {padding:20px 16px; border-radius:0;}
+  td,th {padding:.45em .32em; overflow-wrap:anywhere;}
+  td:first-child {width:25%;}
+  .contents td:first-child {width:48%;}
+  .tools {padding:10px;}
+  .folio {font-size:.68rem;}
+}
+@page {size:A4; margin:16mm 17.5mm;}
+@media print {
+  :root {font-size:10.7pt; line-height:1.57; background:white; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  .tools,.back {display:none;}
+  main {max-width:none; margin:0;}
+  .chapter {padding:0; margin:0; border:0; border-radius:0; break-before:page;}
+  .chapter:first-child {break-before:auto;}
+  .folio {font-size:8pt; letter-spacing:.045em;}
+  .edition {margin:7mm 0 1mm; font-size:9pt;}
+  h1 {font-size:26pt; margin-bottom:4mm;}
+  h2 {font-size:21pt; margin-bottom:4mm;}
+  h3 {font-size:12.8pt; margin:4.5mm 0 1mm;}
+  p {margin:2mm 0;}
+  .intro {font-size:12pt;}
+  table {font-size:10pt; margin:2.5mm 0 4mm;}
+  td,th {padding:1.9mm 2.4mm;}
+  tr,figure {break-inside:avoid;}
+  ol,ul {margin:1.5mm 0 3mm;}
+  li {margin:1.2mm 0;}
+  figure {margin:3mm 0;}
+  figure img {max-height:83mm; max-width:100%; margin:0 auto;}
+  #first img {max-height:89mm;}
+  #trades img {max-height:86mm;}
+  .short img {max-height:36mm;}
+  figcaption,.quiet {font-size:9pt;}
+  .note {margin:3.5mm 0; padding:2.8mm 3.2mm;}
+  footer {margin-top:4mm; padding-top:2.5mm; font-size:9pt;}
+  a {text-decoration:none;}
+}

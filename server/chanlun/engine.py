@@ -1,0 +1,61 @@
+"""Versioned Library rules over a single series of observable, closed bars."""
+from collections.abc import Iterable
+from datetime import datetime
+
+from .domain import Bar
+from .geometry import geometry
+from .macd import macd
+from .strokes import build_strokes
+from .segments import build_segments
+from .centers import hierarchy
+from .signals import evaluate_signals
+
+RULE_VERSION = "chanlun-library-v1"
+
+
+def analyze(bars: Iterable[Bar], *, symbol: str, period: str, price_basis: str,
+            as_of: datetime, data_version: str) -> dict:
+    """Recompute one frozen, single-basis series at the requested evidence cutoff."""
+    if as_of.utcoffset() is None or not all((symbol, period, price_basis, data_version)):
+        raise ValueError("请提供标的、周期、价格口径、数据版本及带时区的截止时间。")
+    by_time = {}
+    ids = set()
+    for bar in bars:
+        if bar.available_at > as_of:
+            continue
+        if by_time.get(bar.ts) == bar:
+            continue
+        if bar.ts in by_time or bar.id in ids:
+            raise ValueError(f"{bar.id} 的来源 ID 或交易时间与同版本记录冲突。")
+        ids.add(bar.id)
+        by_time[bar.ts] = bar
+    visible = sorted(by_time.values(), key=lambda b: b.ts)
+    structure = geometry(visible)
+    indicators = []
+    available_at = None
+    for bar, values in zip(visible, macd(b.close for b in visible), strict=True):
+        available_at = max(available_at, bar.available_at) if available_at else bar.available_at
+        indicators.append({"ts": bar.ts, "available_at": available_at, "raw_id": bar.id, **values})
+    strokes, stroke_events = build_strokes(structure["fractals"])
+    segments, segment_events = build_segments(strokes)
+    levels = hierarchy(segments)
+    observations = evaluate_signals(segments, levels, indicators)
+    return {
+        "schema_version": "2", "rule_version": RULE_VERSION, "data_version": data_version,
+        "symbol": symbol, "period": period, "price_basis": price_basis, "structural_level": 0,
+        "as_of": as_of, "bar_count": len(visible), **structure, "macd": indicators,
+        "strokes": strokes, "segments": segments, **levels, **observations,
+        "stroke_events": stroke_events, "segment_events": segment_events,
+        "coverage": {
+            "geometry": "available" if structure["merged_bars"] else "await_direction" if visible else "no_data",
+            "macd": "available" if indicators and indicators[-1]["hist"] is not None else "insufficient_history",
+            "stroke": "engineering" if strokes else "await_qualified_fractals",
+            "segment": "experimental" if segments else "await_qualified_strokes",
+            "center": "experimental" if levels["centers"] else "await_completed_children",
+            "move": "experimental" if levels["moves"] else "await_completed_children",
+            "divergence": "experimental" if observations["divergences"] else "await_comparable_moves",
+            "buy_sell": "experimental" if observations["signals"] else "await_signal_structure",
+        },
+        "validation": {"design": "Library 02–07 v1.0", "stroke": "engineering",
+                       "upper_levels": "experimental", "original_chart_review": "awaiting_double_annotation"},
+    }

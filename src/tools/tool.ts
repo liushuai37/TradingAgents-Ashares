@@ -24,6 +24,8 @@ export type ToolContext = {
 
 /** Where a result came from and what it describes, recorded with it. */
 export type Provenance = {
+  /** Retrieval time of a frozen quote series when its intraday cutoff matters. */
+  captured_at?: string;
   /** The source that answered, as the transcript shows it. */
   source: string;
   /** Sources that failed before it. */

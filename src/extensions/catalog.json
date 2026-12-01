@@ -60,14 +60,14 @@
     {
       "id": "chan-theory",
       "label": "缠论结构研究",
-      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
-      "version": "1.0.0",
+      "description": "按资料空间规则计算冻结日线，核对分型、笔、线段、中枢、背驰和买卖点的证据及确认时间。",
+      "version": "2.0.0",
       "scope": "stock",
-      "minSteps": 3,
+      "minSteps": 5,
       "supportsAttachments": false,
       "roles": ["chan_researcher"],
       "skills": ["chan-theory"],
-      "tools": ["price_history", "analyze_chan"],
+      "tools": ["price_history", "analyze_chan", "get_chanlun_evidence", "get_chanlun_theory"],
       "nodes": [
         {
           "id": "price_history",
@@ -76,9 +76,15 @@
         },
         {
           "id": "analyze_chan",
-          "label": "计算已确认结构",
+          "label": "计算资料空间结构快照",
           "tool": "analyze_chan"
         },
+        {
+          "id": "get_chanlun_evidence",
+          "label": "核对候选、确认和父结构证据",
+          "tool": "get_chanlun_evidence"
+        },
+        { "id": "get_chanlun_theory", "label": "核对规则出处与课号", "tool": "get_chanlun_theory" },
         {
           "id": "report",
           "label": "撰写专项研究报告"
@@ -249,7 +255,7 @@
     {
       "id": "chan_researcher",
       "label": "缠论结构研究员",
-      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。"
+      "description": "解释资料空间规则产生的冻结证据，分列已确认、候选及待评审结构。"
     },
     {
       "id": "dragon_researcher",
@@ -282,8 +288,8 @@
     {
       "id": "chan-theory",
       "label": "缠论结构研究",
-      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
-      "version": "1.0.0"
+      "description": "依资料空间规则核对结构、级别、依据、确认时间及覆盖状态。",
+      "version": "2.0.0"
     },
     {
       "id": "dragon-tiger",
@@ -355,8 +361,20 @@
     },
     {
       "id": "analyze_chan",
-      "label": "计算已确认结构",
-      "description": "按本项目日线规则识别结构，标出形成日期、确认日期和失效边界。",
+      "label": "计算资料空间结构快照",
+      "description": "以研究截止时点可见的日线计算版本化结构快照。",
+      "kind": "local"
+    },
+    {
+      "id": "get_chanlun_evidence",
+      "label": "核对缠论结构证据",
+      "description": "按编号取得结构、父对象、规则与来源。",
+      "kind": "local"
+    },
+    {
+      "id": "get_chanlun_theory",
+      "label": "读取缠论规则出处",
+      "description": "查阅冻结规则的设计资料、原著课号和校勘状态。",
       "kind": "local"
     },
     {

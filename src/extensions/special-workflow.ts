@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { MethodInput } from "../methods/index.js";
-import { analyzeChan, analyzeDragon, METHOD_RESULT } from "../methods/index.js";
+import { analyzeDragon, METHOD_RESULT } from "../methods/index.js";
 import type { EvidenceScope } from "../tools/evidence-store.js";
 import { BARS } from "../tools/price-history.js";
 import { defineTool, ToolRefusalError } from "../tools/tool.js";
+import { chanWorkflow } from "./chan-workflow.js";
 import { DRAGON_DISCLOSURES, disclosureTool } from "./dragon-disclosures.js";
 import { orderedWorkflow, type RemoteReview, type WorkflowStep } from "./ordered-workflow.js";
 import { dailyHistory } from "./price-review.js";
@@ -27,21 +28,21 @@ function prices(input: WorkflowContext["input"], ids: string[], scope?: Evidence
   }));
   return { symbol: input.symbol, asOf: input.date, bars, priceBasis: data.price_basis, evidenceIds: ids };
 }
-function rulesTool(ctx: WorkflowContext, chan: boolean) {
+function rulesTool(ctx: WorkflowContext) {
   return defineTool({
-    name: chan ? "analyze_chan" : "analyze_dragon",
+    name: "analyze_dragon",
     description: "按日线和披露的确认日期执行版本化专项规则，返回可核查的图层及观察。",
     kind: "compute",
     parallelSafe: true,
-    input: z.object({ ids: z.array(z.string().min(1)).length(chan ? 1 : 2) }),
+    input: z.object({ ids: z.array(z.string().min(1)).length(2) }),
     output: METHOD_RESULT,
     async run({ ids }, { evidence }) {
       const bars = prices(ctx.input, ids, evidence);
-      const result = chan ? analyzeChan(bars) : dragonResult(bars, evidence);
+      const result = dragonResult(bars, evidence);
       return {
         payload: result,
         provenance: {
-          source: chan ? "缠论日线规则 V1" : "龙虎榜披露规则 V1",
+          source: "龙虎榜披露规则 V1",
           subject: bars.symbol,
           as_of: bars.asOf,
         },
@@ -74,17 +75,17 @@ function dragonResult(input: MethodInput, scope?: EvidenceScope) {
 }
 
 export function specialWorkflow(ctx: WorkflowContext, workflow: Workflow, remote?: RemoteReview) {
-  const chan = workflow.id === "chan-theory";
-  if (!chan && workflow.id !== "dragon-tiger") throw Error("未注册的专项研究规则。");
+  if (workflow.id === "chan-theory") return chanWorkflow(ctx, workflow, remote);
+  if (workflow.id !== "dragon-tiger") throw Error("未注册的专项研究规则。");
   const steps: WorkflowStep[] = [
     {
       tool: dailyHistory(ctx),
       args: () => ({ symbol: ctx.input.symbol, period: "3mo", end: ctx.input.date }),
     },
   ];
-  if (!chan) steps.push({ tool: disclosureTool(ctx.input), args: () => ({}), retain: true });
+  steps.push({ tool: disclosureTool(ctx.input), args: () => ({}), retain: true });
   steps.push({
-    tool: rulesTool(ctx, chan),
+    tool: rulesTool(ctx),
     args: (r) => ({ ids: r.map((result) => result.evidence!) }),
     retain: true,
   });

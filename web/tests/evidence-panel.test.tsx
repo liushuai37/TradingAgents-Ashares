@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ChanlunReadout, readChanlunSnapshot } from "../src/ChanlunEvidence";
 import { EvidencePanel, type EvidenceSeries } from "../src/EvidencePanel";
+import { ReportView } from "../src/ReportView";
 import { aggregateBars, candlesFor, formatChange, relativeCloses } from "../src/evidence-bars";
 
 const history: EvidenceSeries = {
@@ -43,6 +45,104 @@ test("historical tasks without retained OHLCV do not show synthetic prices", () 
   const html = renderToStaticMarkup(<EvidencePanel series={[]} />);
   expect(html).toContain("暂无行情证据");
   expect(html).not.toContain("600519.SH");
+});
+
+test("a retained snapshot has an original price chart and an independent daily Chan chart", () => {
+  const html = renderToStaticMarkup(<EvidencePanel series={[history]} researchId="task-1" />);
+  const raw = html.indexOf('aria-label="原始 K 线图"');
+  const chan = html.indexOf('aria-label="缠论分析图"');
+  expect(raw).toBeGreaterThan(-1);
+  expect(chan).toBeGreaterThan(raw);
+  const priceChart = html.slice(raw, chan);
+  expect(priceChart).toContain('role="img"');
+  expect(priceChart).toContain("指标与图层");
+  expect(priceChart).not.toContain("缠论");
+  const analysis = html.slice(chan);
+  expect(analysis).toContain('role="img"');
+  expect(analysis).toContain("起点与范围对照");
+  expect(analysis).toContain("缠论计算核对");
+  expect(analysis).not.toContain("指标与图层");
+  expect(renderToStaticMarkup(<EvidencePanel series={[history]} />)).not.toContain("缠论分析图");
+});
+
+test("the report itself exposes a collapsed inspector for each nonempty daily snapshot", () => {
+  const report = {
+    title: "研究报告",
+    question: "核对区间",
+    at: "2026-11-18T08:00:00Z",
+    model: "offline",
+    version: "1",
+    parts: [],
+    sources: [],
+  };
+  const renderReport = (series: EvidenceSeries[]) =>
+    renderToStaticMarkup(
+      <ReportView
+        report={report}
+        sources={[]}
+        taskId="task-1"
+        cutoff="2026-11-18"
+        series={series}
+        onEvidence={() => {}}
+      />,
+    );
+  const second = { ...history, symbol: "000001.SZ", evidence: "e2" };
+  const empty = { ...history, evidence: "e3", bars: [] };
+  const html = renderReport([history, second, empty]);
+  expect(html).toContain("<h3>行情证据</h3>");
+  expect(html).toContain("缠论计算核对 · 600519.SH · e1");
+  expect(html).toContain("缠论计算核对 · 000001.SZ · e2");
+  expect(html).not.toContain("正在读取缠论");
+  expect(html).not.toContain("· e3");
+  expect(renderReport([empty])).not.toContain("缠论计算核对");
+  expect(renderReport([])).not.toContain("行情证据");
+});
+
+test("the P1 table keeps source dates, first observation and confirmation separate", () => {
+  const center = "2026-11-18T15:00:00+08:00",
+    observed = "2026-11-19T15:00:00+08:00";
+  const proof = {
+    symbol: history.symbol,
+    period: "1d",
+    rule_version: "chanlun-p1-v1",
+    data_version: "sample",
+    as_of: "2026-11-20T23:59:59.999999+08:00",
+    evidence_ids: ["e1"],
+    availability_basis: "按收盘时间回放",
+    pending_ids: [],
+    macd: [],
+    merged_bars: [
+      {
+        id: "m:e1/18",
+        low: "11.00",
+        high: "15.00",
+        high_at: center,
+        low_at: center,
+        end_at: center,
+        raw_ids: ["e1/18"],
+        status: "confirmed",
+      },
+    ],
+    fractals: [
+      {
+        center_id: "m:e1/18",
+        kind: "top",
+        price: "15.00",
+        endpoint_at: center,
+        available_at: observed,
+        confirmed_at: null,
+        status: "candidate",
+      },
+    ],
+  };
+  const matched = readChanlunSnapshot(proof, history.symbol, "e1", "2026-11-20");
+  expect(matched).toBeDefined();
+  if (!matched) throw new Error("unreadable snapshot");
+  const html = renderToStaticMarkup(<ChanlunReadout data={matched} />);
+  for (const text of ["11.00 / 2026-11-18", "顶 · 15.00 / 2026-11-18", "2026-11-19", "待确认", "e1/18"])
+    expect(html).toContain(text);
+  expect(readChanlunSnapshot(proof, history.symbol, "e2", "2026-11-20")).toBeUndefined();
+  expect(readChanlunSnapshot(proof, history.symbol, "e1", "2026-11-19")).toBeUndefined();
 });
 
 test("weekly bars use the first open and last close, preserving unknown totals and the last observed date", () => {

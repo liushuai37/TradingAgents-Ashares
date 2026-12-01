@@ -74,7 +74,7 @@ export const RATES_OUT = z.object({
   rates: z.array(z.number().nullable()),
 });
 
-export function priceHistoryTool(history: PriceHistory, clock: Clock) {
+export function priceHistoryTool(history: PriceHistory, clock: Clock, captureRetrievalTime = false) {
   return defineTool({
     name: "price_history",
     description:
@@ -176,6 +176,7 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
         provenance: provenanceOf(answer, {
           subject: symbol,
           as_of: coverage.through,
+          ...(captureRetrievalTime ? { captured_at: new Date().toISOString() } : {}),
         }),
         summary: message("tool.bars", {
           count: bars.length,

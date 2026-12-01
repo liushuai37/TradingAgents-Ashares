@@ -1,7 +1,7 @@
 import type { OverlayCreate } from "klinecharts";
 import { METHOD_RESULT, type MethodResult } from "../../src/methods/contract";
 import type { ExtensionSnapshot, PriceSeries } from "../../src/web/evidence";
-import { savedOverlay } from "./chart-layers";
+import { savedOverlay, studyMarker } from "./chart-layers";
 
 export function methodResult(item: ExtensionSnapshot) {
   if (item.tool !== "analyze_chan" && item.tool !== "analyze_dragon") return;
@@ -32,6 +32,7 @@ export function methodOverlay(layer: MethodResult["overlays"][number], evidence:
       points: layer.points,
       visible: true,
     }),
+    ...(layer.kind === "point" && { name: studyMarker.name }),
     groupId: "method-evidence",
   };
 }

@@ -30,7 +30,7 @@ const signal = z
 export const METHOD_RESULT = z
   .object({
     method: z.enum(["chan-theory", "dragon-tiger"]),
-    version: z.literal("1.0.0"),
+    version: z.enum(["1.0.0", "2.0.0"]),
     symbol: z.string(),
     asOf: date,
     period: z.literal("1d"),
@@ -43,6 +43,7 @@ export const METHOD_RESULT = z
     details: z.record(z.string(), z.json()),
   })
   .refine((result) => {
+    if (result.method === "dragon-tiger" && result.version !== "1.0.0") return false;
     const available = new Set(result.evidenceIds);
     return [...result.overlays, ...result.signals].every(
       (item) => item.confirmedAt <= result.asOf && item.evidenceIds.every((id) => available.has(id)),

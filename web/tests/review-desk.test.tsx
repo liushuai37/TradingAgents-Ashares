@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PortfolioResult } from "../src/PortfolioPage";
-import { EvaluationResult } from "../src/ReplayPage";
-import type { Trade } from "../src/review-data";
+import { EvaluationResult, ReplaySnapshot } from "../src/ReplayPage";
+import type { Replay, Trade } from "../src/review-data";
 import { plottedTrades } from "../src/TradeChart";
 import { workspacePage } from "../src/task-data";
 
@@ -31,6 +31,54 @@ test("manual fill markers require the same stock, raw currency and a candle avai
 });
 test("empty desks can open both historical tools", () => {
   for (const view of ["replay", "portfolio"]) assert.equal(workspacePage(view, true), view);
+});
+test("replays keep raw candles in their own chart and limit Chan overlays to the analysis chart", () => {
+  const asOf = "2026-11-20",
+    symbol = "600519.SH";
+  const data: Replay = {
+    taskId: "replay",
+    workflowId: "chan-theory",
+    version: "2.0.0",
+    symbol,
+    asOf,
+    mode: "offline",
+    startDate: asOf,
+    endDate: asOf,
+    signals: [],
+    observations: [],
+    reportAvailable: false,
+    priceSeries: [
+      {
+        symbol,
+        asOf,
+        evidence: "e1",
+        source: "sample",
+        currency: "CNY",
+        priceBasis: "unadjusted",
+        bars: [{ date: asOf, open: 10, high: 12, low: 9, close: 11, volume: 100 }],
+      },
+    ],
+    overlays: [
+      {
+        id: "one",
+        kind: "point",
+        label: "观察",
+        confirmedAt: asOf,
+        evidenceIds: ["e1"],
+        points: [{ date: asOf, price: 11 }],
+      },
+    ],
+  };
+  for (const workflowId of ["chan-theory", "dragon-tiger"]) {
+    const html = renderToStaticMarkup(<ReplaySnapshot data={{ ...data, workflowId }} />);
+    const raw = html.match(/<section aria-label="原始 K 线图">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(raw);
+    assert.match(raw, /role="img"/);
+    assert.equal(raw.includes("显示截至回放日确认的图层"), workflowId !== "chan-theory");
+    assert.ok(!raw.includes("缠论"));
+    assert.match(html, /aria-label="缠论分析图"/);
+    assert.match(html, /起点与范围对照/);
+  }
 });
 test("an unlinked manual fill keeps the judgment without inventing a research reference", () => {
   const trade: Trade = {

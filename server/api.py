@@ -20,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import save_comparison, validate_research_comparison
 from .chart_layers import router as chart_router
+from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .log_capture import capture_logging
 from .portfolio import router as portfolio_router
@@ -128,6 +129,7 @@ app.add_middleware(ServiceRequestLog)
 app.include_router(service_log_router)
 app.include_router(settings_router)
 app.include_router(chart_router)
+app.include_router(chanlun_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(portfolio_router)

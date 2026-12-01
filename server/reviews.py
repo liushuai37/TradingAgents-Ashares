@@ -51,7 +51,10 @@ def replay_task(request: Request, task_id: str, asOf: date | None = None):
     cursor = asOf.isoformat() if asOf else task["input"]["date"]
     if cursor > task["input"]["date"]:
         raise HTTPException(422, "回放日期不能超过原研究截止日。")
-    return replay(task, evidence_bundle(store, task_id), cursor)
+    try:
+        return replay(task, evidence_bundle(store, task_id), cursor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def stored(conn, ref):

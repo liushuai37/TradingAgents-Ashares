@@ -521,7 +521,17 @@ export function TaskWorkspace({
       )}
       {view === "report" &&
         (report ? (
-          <ReportView report={report} sources={facts.sources} onEvidence={setDetail} />
+          <ReportView
+            report={report}
+            sources={facts.sources}
+            taskId={id}
+            cutoff={task.input.date}
+            archivedChan={
+              task.config?.workflow?.id === "chan-theory" && task.config.workflow.version === "1.0.0"
+            }
+            series={series}
+            onEvidence={setDetail}
+          />
         ) : (
           <div className="paper blank-state">
             <span className="tile-icon">

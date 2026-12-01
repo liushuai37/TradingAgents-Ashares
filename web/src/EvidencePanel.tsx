@@ -1,6 +1,7 @@
 import { BarChartOutlined } from "@ant-design/icons";
 import type { ExtensionSnapshot } from "../../src/web/evidence";
 import { CandleChart } from "./CandleChart";
+import { ChanlunChart } from "./ChanlunChart";
 import { methodForSeries, methodOverlay, type Study } from "./method-overlays";
 import { type LayerKind, StudyLayers } from "./StudyLayers";
 
@@ -107,21 +108,62 @@ function Snapshot({
   const displayedPeriod = returns ? "day" : period;
   const bars = useMemo(() => aggregateBars(adjusted, displayedPeriod), [adjusted, displayedPeriod]);
   const data = useMemo(() => candlesFor(bars), [bars]);
+  const chan = studies.find((s) => s.result.method === "chan-theory");
+  const otherStudies = useMemo(() => studies.filter((s) => s.result.method !== "chan-theory"), [studies]);
+  const chanCutoff = chan?.result.asOf ?? series.asOf;
+  const chanCandles = useMemo(
+    () => (researchId && chanCutoff ? candlesFor(series.bars.filter((b) => b.date <= chanCutoff)) : []),
+    [series.bars, researchId, chanCutoff],
+  );
+  const viewPath = researchId
+    ? `/api/research/tasks/${encodeURIComponent(researchId)}/evidence/${encodeURIComponent(series.evidence)}/chart/${period}?adjustment=${basis}`
+    : undefined;
   const studyLayers = useMemo(
     () =>
       showStudies
-        ? studies.flatMap((s) =>
+        ? otherStudies.flatMap((s) =>
             s.result.overlays
               .filter((l) => !hidden.includes(l.kind))
               .map((l) => ({ overlay: methodOverlay(l, s.evidence), evidence: s.evidence })),
           )
         : [],
-    [showStudies, studies, hidden],
+    [showStudies, otherStudies, hidden],
   );
   const performance = useMemo(() => relativeCloses(adjusted), [adjusted]);
   const latest = bars.at(-1);
   const source = series.source === "Offline synthetic A-share sample" ? "离线合成样本" : series.source;
   const rawLabel = series.priceBasis === "unadjusted" ? "未复权" : series.priceBasis || "口径未知";
+  const axisNote = (
+    <div className="ev-axis-note">
+      <span>成交量单位 · 股</span>
+      <span className="ev-legend">
+        <i className="ev-up" />
+        收高 <i className="ev-down" />
+        收低
+      </span>
+      <span>
+        {data.length} 根{periods[period]}
+      </span>
+    </div>
+  );
+  const chartTitle = basis === "raw" ? "原始 K 线图" : `${basisLabels[basis]} K 线图`;
+  const regularChart = (
+    <section className="ev-price-chart" aria-label={chartTitle}>
+      <h3>{chartTitle}</h3>
+      <CandleChart
+        key={[researchId, series.evidence, period, basis].join("/")}
+        data={data}
+        symbol={series.symbol}
+        period={period}
+        ariaLabel={`${series.symbol} ${periods[period]} · ${chartTitle}`}
+        studyLayers={studyLayers}
+        focusRequest={focusRequest}
+        onStudyEvidence={onEvidence}
+        viewPath={viewPath}
+      />
+      {axisNote}
+    </section>
+  );
   return (
     <>
       <div className="ev-toolbar">
@@ -178,7 +220,7 @@ function Snapshot({
       {choices.length === 1 && series.priceBasis === "unadjusted" && (
         <p className="ev-note">这份快照没有可用的复权因子。</p>
       )}
-      {studies.map((s) => (
+      {otherStudies.map((s) => (
         <StudyLayers
           key={s.evidence}
           study={s}
@@ -196,39 +238,11 @@ function Snapshot({
       ) : (
         <>
           {period !== "day" && <p className="ev-note">仅聚合快照内的交易日，末期截至最后一条记录。</p>}
-          {data.length > 0 && (
-            <CandleChart
-              key={[researchId, series.evidence, period, basis].join("/")}
-              data={data}
-              symbol={series.symbol}
-              period={period}
-              studyLayers={studyLayers}
-              focusRequest={focusRequest}
-              onStudyEvidence={onEvidence}
-              viewPath={
-                researchId
-                  ? `/api/research/tasks/${encodeURIComponent(researchId)}/evidence/${encodeURIComponent(series.evidence)}/chart/${period}?adjustment=${basis}`
-                  : undefined
-              }
-            />
-          )}
+          {data.length > 0 && regularChart}
           {data.length < bars.length && (
             <p className="ev-note">有 {bars.length - data.length} 条开高低收不全，保留在明细中。</p>
           )}
           {bars.length === 0 && <p className="ev-note">这份快照没有日线记录。</p>}
-          {data.length > 0 && (
-            <div className="ev-axis-note">
-              <span>成交量单位 · 股</span>
-              <span className="ev-legend">
-                <i className="ev-up" />
-                收高 <i className="ev-down" />
-                收低
-              </span>
-              <span>
-                {data.length} 根{periods[period]}
-              </span>
-            </div>
-          )}
         </>
       )}
       <BarTable
@@ -237,6 +251,16 @@ function Snapshot({
         period={displayedPeriod}
         changes={returns ? performance.changes : undefined}
       />
+      {researchId && chanCutoff && chanCandles.length > 0 && (
+        <ChanlunChart
+          taskId={researchId}
+          evidence={series.evidence}
+          asOf={chanCutoff}
+          symbol={series.symbol}
+          candles={chanCandles}
+          archived={chan?.result.version === "1.0.0"}
+        />
+      )}
     </>
   );
 }

@@ -147,6 +147,29 @@ def _available_refs(evidence, as_of):
             yield snapshot["evidence"]
 
 
+def _replay_methods(task, evidence, as_of):
+    for frozen in _methods(task, evidence):
+        if frozen["method"] != "chan-theory" or frozen["version"] == "1.0.0":
+            yield frozen
+            continue
+        if frozen["asOf"] == as_of:
+            yield frozen
+            continue
+        # A later revision can move or revoke an earlier candidate. Reconstruct
+        # the selected day from its input bars instead of filtering the final drawing.
+        from .chanlun.snapshot import daily_snapshot
+        from .chanlun.projection import method_result
+        for series in evidence.get("series", []):
+            if (series["evidence"] in frozen["evidenceIds"] and series["symbol"] == frozen["symbol"]
+                    and series.get("priceBasis") == frozen["priceBasis"]):
+                snapshot = daily_snapshot(series, date.fromisoformat(as_of))
+                if snapshot["rule_version"] != frozen["details"]["rule_version"]:
+                    raise ValueError("此项研究的缠论规则版本与当前引擎不一致。")
+                if snapshot["data_version"] != frozen["details"]["data_version"]:
+                    raise ValueError("缠论回放的行情版本与原研究不一致。")
+                yield method_result(snapshot)
+
+
 def replay(task, evidence, cursor):
     """Show only facts visible by the cursor. Whole-run reports are released on their cutoff."""
     args = task["input"]
@@ -164,7 +187,7 @@ def replay(task, evidence, cursor):
     available.update(_available_refs(evidence, as_of))
     signals, overlays = [], []
     dates = [b["date"] for s in all_series for b in s.get("bars", [])]
-    for method in _methods(task, evidence):
+    for method in _replay_methods(task, evidence, as_of):
         signals.extend(_known_events(method, "signals", as_of, available))
         overlays.extend(_known_events(method, "overlays", as_of, available))
         observations.extend(_known_events(method, "observations", as_of, available))
