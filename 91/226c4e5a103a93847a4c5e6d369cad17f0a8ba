@@ -1,0 +1,59 @@
+tests/market_viewer_browser.cjs
+  s_3b545a03d0fc06::t_089e41ee33b58c 1-165
+market_research/morphology.py
+  s_3b545a03d0fc06::t_ead3155e5fb93e 1-203
+market_research/storage.py
+  s_3b545a03d0fc06::t_de42a22e987bbf 1-10
+market_research/experiment.py
+  s_3b545a03d0fc06::t_e8d4356b63e6bb 1-348
+tests/test_market_research_data.py
+  s_3b545a03d0fc06::t_b0138e9a334db1 1-98
+docs/market-research-engine.md
+  s_3b545a03d0fc06::t_e2f5dcea7c0613 1-61
+market_research/tushare.py
+  s_3b545a03d0fc06::t_b7ccd3ea50b546 1-93
+docs/chan-morphology.md
+  s_3b545a03d0fc06::t_5fd74251a0b243 3,37-38
+  s_3b545a03d0fc06::t_1f6f602929d5d8 1-2,4-36,39-46
+market_research/viewer.html
+  s_3b545a03d0fc06::t_39f371bf575fe7 192-193
+  s_3b545a03d0fc06::t_1e9e617d415b7e 1-191,194-196
+tests/test_market_geometry.py
+  s_3b545a03d0fc06::t_abe2be7966fa5c 1-248
+docs/chan-rules.md
+  s_3b545a03d0fc06::t_1e9e617d415b7e 1-43
+market_research/__init__.py
+  s_3b545a03d0fc06::t_bd38f952d364d4 1
+pyproject.toml
+  s_3b545a03d0fc06::t_bd38f952d364d4 52,57
+market_research/data.py
+  s_3b545a03d0fc06::t_b0138e9a334db1 1-233
+docs/icbc-experiment.md
+  s_3b545a03d0fc06::t_089e41ee33b58c 1-76
+docs/market-research-data.md
+  s_3b545a03d0fc06::t_5a432f2f91e706 1-54
+tests/test_market_experiment.py
+  s_3b545a03d0fc06::t_b7ccd3ea50b546 1-80
+tests/test_market_morphology.py
+  s_3b545a03d0fc06::t_abe2be7966fa5c 1-162
+market_research/viewer.py
+  s_3b545a03d0fc06::t_b7ccd3ea50b546 1-116
+market_research/geometry.py
+  s_3b545a03d0fc06::t_abe2be7966fa5c 1-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "ai_metrics_version": "2.0.6",
+  "base_commit_sha": "91226c4e5a103a93847a4c5e6d369cad17f0a8ba",
+  "prompts": {},
+  "sessions": {
+    "s_3b545a03d0fc06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a4d-7a1c-7543-8ed2-91738f9d3d6e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "liushuai37 <m15503698480@163.com>"
+    }
+  }
+}
