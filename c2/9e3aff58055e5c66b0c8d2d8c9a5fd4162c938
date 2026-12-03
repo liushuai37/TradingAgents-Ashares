@@ -1,0 +1,7 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "ai_metrics_version": "2.0.6",
+  "base_commit_sha": "c29e3aff58055e5c66b0c8d2d8c9a5fd4162c938",
+  "prompts": {}
+}
