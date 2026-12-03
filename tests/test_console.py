@@ -132,6 +132,74 @@ class ConsoleTest(unittest.TestCase):
                 return frames
             return json.load(response)
 
+    def test_published_market_experiment_viewer_reads_selected_snapshot_and_day(self):
+        origin = self.url.split("/api/")[0]
+        stock_path = "/api/market-monitor/stocks/601398.SH/experiments"
+        start, end = "2026-01-05", "2026-01-06"
+        snapshot = "a" * 64
+        report = {"format": 1, "symbol": "601398.SH", "geometry_version": "test-geometry",
+                  "morphology_version": "test-morphology", "t1_bar": end, "comparisons": {},
+                  "data": {"symbol": "601398.SH", "t1": end, "actual_start": start, "data_version": snapshot},
+                  "experiments": {"A": {"actual_start": start}, "E": {"actual_start": end}}}
+
+        def get(path):
+            with urlopen(origin + path, timeout=5) as response:
+                return json.load(response)
+
+        root = Path(self.directory.name) / "experiments"
+        with patch.dict(os.environ, RESEARCH_MARKET_EXPERIMENT_DIR=str(root)):
+            self.assertEqual(get(stock_path), {"experiments": []})
+            run = root / "run"
+            run.mkdir(parents=True)
+            path = run / "experiment.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.executescript("""
+                    CREATE TABLE manifest(json TEXT);
+                    CREATE TABLE bars(day TEXT PRIMARY KEY, json TEXT);
+                    CREATE TABLE variants(name TEXT PRIMARY KEY, json TEXT);
+                    CREATE TABLE replay(day TEXT PRIMARY KEY, delta TEXT, meta TEXT);
+                """)
+                db.execute("INSERT INTO manifest VALUES (?)", (json.dumps(report),))
+                for day in (start, end):
+                    db.execute("INSERT INTO bars VALUES (?,?)", (day, json.dumps({"date": day})))
+                    delta = {"strokes": {"put": [{"id": "s", "start": start, "as_of": day}], "remove": [],
+                                         "stable_confirmed": 0, "changed_confirmed": []}}
+                    db.execute("INSERT INTO replay VALUES (?,?,?)", (day, json.dumps(delta), "{}"))
+                db.execute("INSERT INTO variants VALUES ('E',?)", (json.dumps({"strokes": []}),))
+                db.commit()
+            finally:
+                db.close()
+            original_bytes = path.read_bytes()
+            archive = get(stock_path)["experiments"]
+            self.assertEqual(len(archive), 1)
+            entry = archive[0]
+            self.assertEqual((entry["snapshotId"], entry["asOf"], entry["ruleVersion"]),
+                             (snapshot, end, "test-geometry"))
+            self.assertEqual(get("/api/market-monitor/experiments")["experiments"], archive)
+            self.assertEqual(get(stock_path + f"?snapshotId={snapshot}&asOf={end}&ruleVersion=test-geometry")["experiments"], archive)
+            self.assertEqual(get(stock_path + "?asOf=" + start), {"experiments": []})
+            self.assertEqual(get(stock_path.replace("601398.SH", "000001.SZ")), {"experiments": []})
+            self.assertEqual(get(stock_path.replace("601398.SH", "T000001.SH")), {"experiments": []})
+            with self.assertRaises(HTTPError) as invalid_symbol:
+                get(stock_path.replace("601398.SH", "T000001.SZ"))
+            self.assertEqual(invalid_symbol.exception.code, 422)
+            url = entry["viewerUrl"]
+            with urlopen(origin + url, timeout=5) as page:
+                self.assertEqual(page.headers.get_content_type(), "text/html")
+                self.assertIn('json("api/experiment")', page.read().decode())
+            self.assertEqual(get(url + "api/experiment"), {**report, "days": [start, end]})
+            replay = get(url + "api/observation?day=" + start)
+            self.assertEqual(replay["strokes"], [{"id": "s", "start": start, "as_of": start}])
+            self.assertEqual(replay["bars"], [{"date": start}])
+            self.assertEqual(get(url + "api/observation?variant=E")["bars"], [{"date": end}])
+            for invalid in (url.replace("601398.SH", "000001.SZ"), url + "api/observation?variant=E&day=" + start,
+                            url + "api/observation?day=2026-01-04"):
+                with self.assertRaises(HTTPError) as caught:
+                    get(invalid)
+                self.assertEqual(caught.exception.code, 404)
+            self.assertEqual(path.read_bytes(), original_bytes)
+
     def test_service_logs_filter_requests_and_link_to_the_research(self):
         endpoint = self.url.split("/api/")[0] + "/api/system/logs"
 

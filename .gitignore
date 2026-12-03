@@ -6,5 +6,6 @@ coverage/
 dist-bin/
 .venv/
 .research/
+reports/icbc-20261202/
 __pycache__/
 .pytest_cache/

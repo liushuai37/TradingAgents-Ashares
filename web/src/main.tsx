@@ -11,6 +11,7 @@ import {
   LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  MonitorOutlined,
   PlusOutlined,
   RightOutlined,
   SearchOutlined,
@@ -47,7 +48,9 @@ const WorkflowsPage = lazy(() =>
 const ReplayPage = lazy(() => import("./ReplayPage").then((m) => ({ default: m.ReplayPage })));
 const PortfolioPage = lazy(() => import("./PortfolioPage").then((m) => ({ default: m.PortfolioPage })));
 const RuntimeLogs = lazy(() => import("./RuntimeLogs"));
+const MarketMonitor = lazy(() => import("./MarketMonitor"));
 const pageTitles = {
+  monitor: "全市场监控驾驶舱",
   logs: "运行日志",
   replay: "历史回放与评估",
   portfolio: "交易复盘与组合",
@@ -162,6 +165,10 @@ function App() {
             发起研究
           </button>
           <nav className="navigation" aria-label="工作区">
+            <a href="#view=monitor" aria-current={page === "monitor" ? "page" : undefined}>
+              <MonitorOutlined />
+              全市场监控驾驶舱
+            </a>
             <a
               href={id ? taskHref(id) : "#view=overview"}
               aria-current={page === "task" ? "page" : undefined}
@@ -264,6 +271,11 @@ function App() {
             </div>
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
+          {page === "monitor" && (
+            <Suspense fallback={<p role="status">正在打开全市场监控驾驶舱…</p>}>
+              <MarketMonitor key={hash} stock={params.get("symbol")} />
+            </Suspense>
+          )}
           {page === "replay" && (
             <Suspense fallback={<p role="status">正在打开研究回放…</p>}>
               <ReplayPage hash={hash} />

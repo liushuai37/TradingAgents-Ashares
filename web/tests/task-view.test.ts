@@ -2,6 +2,11 @@ import { expect, test } from "bun:test";
 import type { EventEnvelope } from "../../src/contracts/events";
 import { datasetHref, overviewFacts, workspacePage } from "../src/task-data";
 
+test("the market monitor can be opened independently of research tasks", () => {
+  expect(workspacePage("monitor", true)).toBe("monitor");
+  expect(workspacePage("monitor", false)).toBe("monitor");
+});
+
 test("data navigation works on an empty desk and preserves a saved query's date range", () => {
   expect(workspacePage("data", true)).toBe("data");
   expect(workspacePage("history", true)).toBe("history");

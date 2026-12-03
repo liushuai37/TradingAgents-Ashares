@@ -1,0 +1,63 @@
+.monitor-page {
+  display: grid;
+  gap: 16px;
+}
+.monitor-panel {
+  padding: clamp(16px, 2.5vw, 28px);
+}
+.monitor-panel h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.monitor-panel .text-action + h2 {
+  margin-top: 8px;
+}
+.monitor-picker {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.monitor-picker .instrument-picker {
+  flex: 1 1 260px;
+  max-width: 36rem;
+}
+.monitor-picker .primary {
+  min-height: 40px;
+}
+.monitor-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.monitor-panel a {
+  color: var(--green);
+}
+.monitor-runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.monitor-runs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.monitor-runs li div {
+  display: grid;
+  gap: 3px;
+}
+.monitor-runs small {
+  color: #506259;
+  overflow-wrap: anywhere;
+}
+.monitor-baseline {
+  margin: 0 0 12px;
+}
+.monitor-digest {
+  overflow-wrap: anywhere;
+}

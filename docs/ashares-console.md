@@ -4,6 +4,16 @@
 
 控制台使用 TradingAgents v1.0.0 的研究引擎。离线模式使用五条合成日线和确定性模型，可以在安装依赖后断网运行。Tushare 研究模式由服务端模型按问题调用行情、财报和其他投研数据。数据查询接口也可独立运行。[新版研究接口复核](v1-research-contract.md)
 
+## 全市场监控驾驶舱
+
+侧栏的[全市场监控驾驶舱](http://127.0.0.1:8000/#view=monitor)支持按名称、拼音或代码选择沪深北股票。进入个股可查看日 K 线、对比行业与市场、打开该股的研究记录，以及按行情快照、规则版本和观察截止日查找已发布的回放。
+
+[工商银行个股页](http://127.0.0.1:8000/#view=monitor&symbol=601398.SH)保留了上市以来的固定后复权实验报告。选择“打开行情回放”可以核对五个起点的期末结构，并在 A 组逐日查看当时可见的证据。回放入口随本机已导入的实验库出现。其余股票可查询行情，有实验库后会列出相应回放。全市场批量初始化和收盘后的增量监控属于[引擎路线](https://github.com/liushuai37/TradingAgents-Ashares/blob/c29e3aff58055e5c66b0c8d2d8c9a5fd4162c938/docs/market-research-engine.md)的后续阶段。
+
+将已完成的格式 1 实验库放入 `.research/market-research/<实验目录>/experiment.sqlite`，刷新个股页即可查看。已有的 `reports/icbc-20261202/experiment.sqlite` 也可直接读取。若实验保存在其他位置，可在启动服务前设置 `RESEARCH_MARKET_EXPERIMENT_DIR` 指向其上级目录。股票归属、观察截止日和规则版本取自库内清单。同一只股票可以有多次实验。
+
+装入工行基准实验后，运行 `python -m unittest discover -s tests -p test_icbc_market_monitor.py -v`。验收用例按原报告的数据摘要匹配实验库，核对五组期末结果、上市首日可见行情和末日回放。回放页可通过“当前证据链接”重新打开同一实验、观察日和结构对象。
+
 ## 本地启动
 
 已配置的 Windows 工作站可双击桌面的「启动 A股研究控制台.cmd」。入口调用仓库中的 [start-console.ps1](../scripts/start-console.ps1)，复用或启动本地服务，确认可以读取研究记录后打开默认浏览器。在已安装依赖的 Windows 电脑上，也可以直接运行 `.\scripts\start-console.ps1`。通过 SSH 转发访问云数据库时，使用已验证主机指纹、可凭密钥登录的 `-SshTarget <SSH别名或用户@主机>`，脚本会按需建立隧道。加 `-NoBrowser` 可只启动并检查服务。

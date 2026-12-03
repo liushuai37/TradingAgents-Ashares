@@ -23,6 +23,7 @@ from .chart_layers import router as chart_router
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .log_capture import capture_logging
+from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
 from .process_logs import process_stderr
 from .reviews import router as review_router
@@ -130,6 +131,7 @@ app.include_router(service_log_router)
 app.include_router(settings_router)
 app.include_router(chart_router)
 app.include_router(chanlun_router)
+app.include_router(market_experiment_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(portfolio_router)
