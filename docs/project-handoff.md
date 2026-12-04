@@ -1,6 +1,6 @@
 # TradingAgents-Ashares：A 股 AI 投研工作台 Codex 项目交接文档
 
-> 本文保留旧版项目交接时的设计与阶段计划。合并后的 `develop` 同时提供 [Python CLI 和 API](../README.python.md)、[独立行情实验](icbc-experiment.md) 与 [A 股 Web 控制台](ashares-console.md)。v1.0.0 的接口见[新版研究接口复核](v1-research-contract.md)。
+> 本文归档早期项目交接、六阶段设想和历史数据需求。2026-12-04 合并后的执行顺序、已交付项和待验收项，以[全市场持续研究平台开发主规划](market-research-engine.md)为准。当前控制台接口见[v1 研究接口复核](v1-research-contract.md)。
 
 ## 1. 项目定位
 
@@ -79,6 +79,8 @@ flowchart TB
 | 部署         | Docker Compose                                                |
 
 初期不引入 Java 微服务、Redis、MQ 等非必要组件；后续独立数据或计算服务有明确需求时再评估。版本号、Python/Node 版本及依赖锁定以本地源码与实际运行结果为准。
+
+> 2026-12-04 的选型更新已确定将共享行情交给独立的 Spring Boot 应用，研究计算和工作台由本仓库继续承载。实施范围及工行首轮联调见[行情服务与研究项目的分工](market-research-engine.md#行情服务与研究项目的分工)。
 
 参考仓库（不代表已审计或已集成）：
 

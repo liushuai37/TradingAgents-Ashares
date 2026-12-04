@@ -1,5 +1,7 @@
 # Phase 2 · Web 控制台实施方案
 
+> 本文记录早期 Python Web 方案。合并后的控制台实际调用 TypeScript v1 引擎，当前执行链与开发顺序见[v1 研究接口复核](v1-research-contract.md)和[全市场平台主规划](market-research-engine.md)。
+
 本方案基于 `9fa1196fffbcfd9de5146d2dd2869df84ab99838` 的[执行链路](upstream-analysis.md)及[扩展点评估](extension-points.md)。复用原版研究流程与角色。交付 FastAPI、React + TypeScript + Vite + Ant Design、PostgreSQL 和 Docker Compose。后续 A 股数据与 KLineChart/ECharts、专项工作流、历史回放按交接路线进入各自阶段。
 
 ```mermaid

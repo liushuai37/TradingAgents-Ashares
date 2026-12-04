@@ -1,12 +1,14 @@
 # 独立部署研究控制台
 
-需要 Docker Engine 或 Docker Desktop（Linux 容器）与 Docker Compose 2.24 或更新版本。在包含 `compose.yaml` 的项目根目录运行：
+本手册用于远程部署。Windows 开发机直接运行服务，见[本地启动](ashares-console.md#本地启动)。
+
+远程主机需要 Docker Engine（Linux 容器）与 Docker Compose 2.24 或更新版本。在包含 `compose.yaml` 的项目根目录执行以下命令。
 
 ```sh
 docker compose up --build -d --wait
 ```
 
-打开[研究控制台](http://127.0.0.1:8000/)，可以立即用内置离线样本发起研究。API 默认只监听宿主机回环地址。若本地开发版已经占用 8000，例如在 PowerShell 执行 `$env:RESEARCH_WEB_PORT="8010"` 再启动，然后打开 [8010 端口](http://127.0.0.1:8010/)。
+API 默认只监听部署主机的回环地址。通过转发到该主机的端口打开[研究控制台](http://127.0.0.1:8000/)，即可用内置离线样本发起研究。部署端口可通过 `RESEARCH_WEB_PORT` 调整。
 
 ## 服务和存储
 

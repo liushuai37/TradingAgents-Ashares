@@ -2,13 +2,13 @@
 
 ## 项目上下文
 
-开始任务前阅读仓库 README、`docs/project-handoff.md` 和现有规范。上游为 TauricResearch/TradingAgents，Fork 为 liushuai37/TradingAgents-Ashares。Web 控制台基于 `v1.0.0`（`da95d501c9363f0a58bb0ce5746a6d31cc15df2f`），接口见 `docs/v1-research-contract.md`。Python 版保留金融角色、LangGraph 工具循环、CLI 和 Python API，使用说明见 `README.python.md`。独立行情引擎与可复现实验见 `docs/market-research-engine.md` 和 `docs/icbc-experiment.md`。
+开始任务前阅读仓库 README、`docs/project-handoff.md` 和现有规范。上游为 TauricResearch/TradingAgents，Fork 为 liushuai37/TradingAgents-Ashares。Web 控制台基于 `v1.0.0`（`da95d501c9363f0a58bb0ce5746a6d31cc15df2f`），接口见 `docs/v1-research-contract.md`。Python 版保留金融角色、LangGraph 工具循环、CLI 和 Python API，使用说明见 `README.python.md`。2026-12-04 合并后的开发顺序见[全市场持续研究平台主规划](docs/market-research-engine.md)，单股验收见[工商银行实验](docs/icbc-experiment.md)。
 
 ## 开发原则
 
 - 保留新版研究引擎、工具循环及 CLI。优先复用，最小侵入。
 - Python 版的源码审计、扩展点和控制台初始设计分别见 `docs/upstream-analysis.md`、`docs/extension-points.md`、`docs/phase-2-design.md`。根据已确认的阶段范围实施，保持 CLI、Python API 和独立行情实验可运行。
-- 此阶段聚焦研究入口、事件流、报告输出和数据源接口。Web 控制台先跑通离线研究，A 股正式行情使用 Tushare。后续阶段按确认的范围开展。
+- 既有 Web 控制台已跑通离线研究、事件流和报告。A 股正式行情使用 TuShare，全市场观察按主规划中的交付范围推进。
 - 区分已有能力、待验证能力和拟新增能力。源码分析必须注明实际路径、符号和 commit。
 - 数据适配与研究方法解耦；计算和规则由确定性程序执行，AI 负责解释及综合研究。
 - 保留数据来源、时间、口径、缺失状态；历史研究不得使用未来信息。
@@ -24,7 +24,7 @@
 ## 产品与分支决策
 
 - Web 控制台从 `v1.0.0` 开发，首版提交为 `6069989`，现与 Python 工程共同维护在 `develop`。旧页面可作为视觉参考，事件顺序、Agent 活动、报告字段及引用以对应引擎的实际输出为准。
-- 产品定位为个人 A 股 Agent 投研助手。界面围绕研究问题、数据查询、执行过程及证据展示设计。图表用于核对指标、过程和结论。公共证券选择器应让用户按名称、拼音或代码快速查询，切换数据集时尽量复用已选标的和适用的日期区间。
+- 产品面向个人 A 股投研，目标是通过共享行情、独立研究策略和 Agent 深研实现持续的全市场观察。界面围绕研究问题、数据查询、执行过程及证据展示设计。图表用于核对指标、过程和结论。公共证券选择器应让用户按名称、拼音或代码快速查询，切换数据集时尽量复用已选标的和适用的日期区间。
 - 项目安装了 `modern-web-guidance` 和 `ub-mode` 两个开发技能。Web 交互与无障碍设计参考前者，渐进式实现与验证参考后者。项目技能位于 `.agents/skills/`，研究引擎在运行时加载的方法另见 `src/extensions/methods/`。
 
 ## 阶段交付与入口（截至 2026-11-28）
@@ -44,7 +44,7 @@
 
 - A 股正式数据通过 Tushare 读取，排除 Yahoo 回退。账号积分由用户说明为 15,000，授权与覆盖逐接口核实。初次接入的 28 项投研数据涵盖行情估值、财报、资金流、龙虎榜、大宗交易、股东、分红回购、行业指数、公告及券商研报。2026-11-26 的联调有 27 项取得过真实记录，`anns_d` 成功返回空表，其权限和内容覆盖仍待确认。当前清单以 `GET /api/data/tushare/datasets` 为准。
 - 基础目录分别读取 `stock_basic`、`index_basic` 和申万 SW2021 行业分类，供各查询模块选股、选指数和选行业。直接查询无需模型。在线 Agent 研究使用服务端的 OpenAI 配置；已用 `000001.SZ`、`2026-09-30` 核对日线、报告中的收盘价和引用。合成离线样本用于不调用外部服务的验收。
-- **待实施的本机历史行情库。** 用户要求保留近三年日频回填方案。优先收录含退市记录的沪深北股票目录、交易日历、日线、复权因子、宽基和申万一级行业指数及行业归属变更；再考虑每日指标、交易限制、龙虎榜与涨停事件。后续可盘后增量、缺口补采与版本核验。当前只有目录缓存、研究证据、市场快照及回榜提醒的复用和补查。见[历史行情规划](docs/project-handoff.md#待实施的-tushare-本地历史数据方案)。
+- **已选型、待实施的共享行情。** 独立 Java / Spring Boot 应用负责盘中按股票和分钟共享 1 分钟 K 线，收盘后按股票和交易日归档正式日线。本仓库通过 HTTP 读取行情，保留指标、缠论、Agent、历史回放与 Web。历史日频首批回填近三年，优先收录含退市记录的沪深北股票目录、交易日历、日线、复权因子、宽基和申万一级行业指数及行业归属变更。随后可接入每日指标、交易限制、龙虎榜与涨停事件。当前已有目录缓存、研究证据、市场快照及回榜提醒的复用和补查。[服务分工与接口计划](docs/market-research-engine.md#行情服务与研究项目的分工) · [历史数据范围](docs/project-handoff.md#待实施的-tushare-本地历史数据方案)
 
 ## 运行与数据持久化
 

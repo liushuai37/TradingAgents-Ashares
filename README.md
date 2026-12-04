@@ -41,6 +41,8 @@
 
 此仓库在 `develop` 上同时维护 v1 Web 控制台、Python LangGraph 引擎和独立行情研究引擎。Python CLI、API 与 Docker 用法见 [Python 版说明](README.python.md)。行情快照、缠论计算与逐日回放见[工商银行实验](docs/icbc-experiment.md)。
 
+全市场观察平台已确定采用独立的 Java / Spring Boot 行情服务，共享当日分钟行情并在收盘后归档历史日线。缠论计算、Agent 研究和 Web 控制台继续在本仓库开发。先在 Windows 本地用工商银行联调，远程部署时再使用 Docker Compose。[开发主规划与验收顺序](docs/market-research-engine.md) · [行情服务分工与拟定接口](docs/market-research-engine.md#行情服务与研究项目的分工)
+
 本 Fork 的 A 股 Web 控制台可用离线样本发起研究、查看事件和阅读报告。正式行情通过 Tushare Pro 提供。[控制台启动与验证](docs/ashares-console.md)
 
 **1. Get an API key**
