@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A 股研究控制台使用手册</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <header class="tools"><a href="http://127.0.0.1:8000/">返回研究工作台</a><nav aria-label="手册工具"><a href="#start">手册目录</a><a href="console-guide.pdf" download="A股研究控制台使用手册.pdf">下载 PDF</a></nav></header>
+  <main>
+    <section class="chapter" id="start" aria-labelledby="title-start">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>01 / 10</span></div>
+      <p class="edition">2026 年 12 月 1 日版</p><h1 id="title-start">A 股研究控制台使用手册</h1>
+      <p class="intro">第一次使用，跟着第 2 页跑一份离线研究，再到第 4 页打开报告里的缠论明细。已有报告、想查一个数字，或想复盘一笔成交，都可以从下面直接跳转。</p>
+<h3>打开工作台</h3>
+<p>在已配置的 Windows 电脑上，双击桌面「启动 A股研究控制台.cmd」。等浏览器打开后，左侧可见「发起研究」和各功能菜单。窄屏时先点「展开导航」。本手册中的工作台链接使用本机地址，服务启动后即可打开。</p>
+<table class="contents"><thead><tr><th>你想做什么</th><th>控制台入口</th><th>手册页</th></tr></thead><tbody>
+<tr><td><a href="#first">第一次运行研究，看看 Agent 做了什么</a></td><td>发起研究 · 研究工作台</td><td>02</td></tr>
+<tr><td><a href="#flows">选择适合问题的专项方法，找回旧任务</a></td><td>研究工作流 · 研究记录</td><td>03</td></tr>
+<tr><td><a href="#report">打开报告引用，判断缠论分型是否确认</a></td><td>研究报告 → 行情证据</td><td>04</td></tr>
+<tr><td><a href="#data">查行情或财报，在 K 线上标出价位</a></td><td>投研数据 · 研究概览</td><td>05</td></tr>
+<tr><td><a href="#comparison">比较个股与行业，判断市场涨跌覆盖面</a></td><td>相对表现 · 市场广度</td><td>06</td></tr>
+<tr><td><a href="#rotation">看行业前五变化和下个交易日的提醒</a></td><td>行业轮动</td><td>07</td></tr>
+<tr><td><a href="#replay">回到过去某一天，评估当时已确认的信号</a></td><td>历史回放与评估</td><td>08</td></tr>
+<tr><td><a href="#trades">记一笔成交，检查持仓、成本和盈亏</a></td><td>交易复盘与组合</td><td>09</td></tr>
+<tr><td><a href="#help">改默认模型、查失败原因、找不到入口</a></td><td>研究设置 · 运行日志</td><td>10</td></tr></tbody></table>
+<div class="note"><strong>离线练习用哪只股票？</strong>用 <b>600519.SH</b>、截止日 <b>2026-11-20</b>。离线价格是教学样本。查真实证券时选择「Tushare Pro」并核对来源、日期和复权口径。</div>
+      <footer><a href="http://127.0.0.1:8000/" target="_blank" rel="noreferrer">打开本机工作台</a></footer>
+    </section>
+    <section class="chapter" id="first" aria-labelledby="title-first">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>02 / 10</span></div>
+      <p class="edition">第一次发起研究</p><h2 id="title-first">用离线样本从提问走到报告</h2>
+      <ol><li>点左侧「发起研究」，在「希望 Agent 查证什么？」填入：<b>请核对这段行情的顶底分型，列出端点日与确认日。</b></li><li>研究范围选「个股」，研究工作流选「缠论结构研究」。点「离线合成样本」，填证券代码 <b>600519.SH</b>，数据截止日 <b>2026-11-20</b>。</li><li>点表单底部「发起研究」。页面进入「像素研究室」，等待状态由「排队中」或「研究中」变为「已完成」。打开「研究报告」，查看该问题的结论。</li></ol>
+<figure><a class="image-link" href="media/new.png" target="_blank" rel="noreferrer" aria-label="查看大图：离线研究表单中的工作流、股票、行情来源与截止日"><img src="media/new.png" alt="离线研究表单中的工作流、股票、行情来源与截止日"></a><figcaption>离线示例的可选条件。在线个股表单可在「研究股票」中按名称或代码选股。</figcaption></figure>
+<h3>同一项任务有四个视图</h3>
+<table><thead><tr><th>视图</th><th>什么时候打开</th></tr></thead><tbody>
+<tr><td>研究概览</td><td>想看实际行情图、日线明细、图层、证据和研究摘要。</td></tr>
+<tr><td>像素研究室</td><td>想跟随当前进度。在议事记录中点证据编号；「回放」可重看已存事件。</td></tr>
+<tr><td>执行轨迹</td><td>想知道哪个 Agent 调了哪项工具。展开「节点耗时」，按时间检查失败位置。</td></tr>
+<tr><td>研究报告</td><td>想读最终正文。点引用编号核查来源，或在「行情证据」展开缠论明细。</td></tr></tbody></table>
+      <footer><a href="http://127.0.0.1:8000/#view=new" target="_blank" rel="noreferrer">打开研究表单</a><a href="#report">看如何核查报告</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="flows" aria-labelledby="title-flows">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>03 / 10</span></div>
+      <p class="edition">选择研究方法</p><h2 id="title-flows">按问题选工作流并管理任务</h2>
+      <p>在左侧「研究工作流」选择一项，阅读适用范围、所需数据、步骤和最低步数，再点「使用此流程发起研究」。也可直接在发起研究表单切换。个股问题填股票代码，行业轮动的研究范围选「A 股市场」。</p>
+<table><thead><tr><th>工作流</th><th>适合问什么</th><th>读结果时看什么</th></tr></thead><tbody>
+<tr><td>通用研究</td><td>这家公司的估值、业绩和近期行情如何？</td><td>逐项核对报告实际引用。</td></tr>
+<tr><td>行情证据复核</td><td>区间涨跌幅是多少，哪几天缺价？</td><td>对照原始日线、基准日及计算结果。</td></tr>
+<tr><td>缠论结构研究</td><td>截至研究日，哪些结构已确认，哪些仍为候选？</td><td>新版需 5 步。查日线、结构快照、对象证据和规则出处，再读报告。</td></tr>
+<tr><td>龙虎榜席位研究</td><td>近期因何上榜，披露席位有多集中？</td><td>分开上榜原因、买卖方向和金额单位。</td></tr>
+<tr><td>龙头候选观察</td><td>个股是否同时领先行业和市场？</td><td>比较同一基日的表现与成交量。</td></tr>
+<tr><td>涨停与情绪周期</td><td>首板、连板、炸板与上涨占比如何变化？</td><td>核对日终披露和市场覆盖。</td></tr>
+<tr><td>行业轮动研究</td><td>哪些申万一级行业进出涨幅前五？</td><td>查相邻交易日更换率、并列与缺失。</td></tr></tbody></table>
+<h3>找回、重试或修改研究</h3>
+<p>点「研究记录」，输入六位代码或完整代码，也可输入「A股市场」。选任务状态后点「筛选记录」。打开记录可回到对应的报告和证据。</p>
+<ul><li><b>还在排队：</b>「取消排队」取消这项任务。同库最多同时运行两项研究。</li><li><b>正在执行：</b>「停止研究」发出停止请求；待状态更新后再操作。</li><li><b>失败或已取消：</b>「重试研究」用原配置另起一次尝试，两条记录可互相追溯。</li><li><b>要换问题、日期或参数：</b>点「复用研究条件」，在新表单修改后提交。</li></ul>
+      <footer><a href="http://127.0.0.1:8000/#view=workflows" target="_blank" rel="noreferrer">浏览工作流目录</a><a href="http://127.0.0.1:8000/#view=history" target="_blank" rel="noreferrer">打开研究记录</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="report" aria-labelledby="title-report">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>04 / 10</span></div>
+      <p class="edition">读报告和核对缠论</p><h2 id="title-report">从报告正文找到分型和 MACD</h2>
+      <ol><li>在「研究报告 → 行情证据」展开<b>「缠论计算核对 · 股票代码 · 证据编号」</b>。上方是原始 K 线图，下方是缠论分析图。有多份行情时按代码和编号选。</li><li>在缠论分析图下的计算明细中选「合并 K 线与分型」，看极值来自哪一天。端点日是极值所在日，首次可见日是右侧证据出现的日期。确认日为空时，分型仍是候选。</li><li>切到「MACD」核对原始日线的 DIF、DEA 和 HIST。引擎从第 26 根有效收盘价开始给出 DIF，第 34 根开始给出 DEA 和双倍柱 HIST。样本较短时显示「预热中」。</li></ol>
+<figure><a class="image-link" href="media/chan.png" target="_blank" rel="noreferrer" aria-label="查看大图：平安银行冻结日线的缠论明细，显示候选底分型及确认日"><img src="media/chan.png" alt="平安银行冻结日线的缠论明细，显示候选底分型及确认日"></a><figcaption>平安银行 000001.SZ 的报告研究截止日为 11 月 27 日，冻结行情截至 11 月 26 日。4 根日线合成 3 根。11 月 25 日这一行的合并区间已确认，但价位 12.13 的底分型在 26 日才首次可见，「分型确认日」仍显示待确认。</figcaption></figure>
+<h3>在缠论分析图比较两个起点</h3>
+<p>展开「起点与范围对照」，选「调整起始点」缩短样本，或选「扩大范围」加入更早的冻结行情。选好日期后点「生成对照」。默认「同图叠加」，可分别开关蓝色基准和橙色对照，或切换为「并排双图」。两种视图都用来比较缠论结构，下方列出共同日期内的差异。在研究概览和历史回放，上方另有独立的「原始 K 线图」供核对量价。</p>
+<div class="note"><strong>报告里没有行情证据？</strong>先检查该任务有没有保存日线。只有财报、市场截面或文字报告的任务不会出现这个面板。可用第 2 页示例生成一份带日线的报告。</div>
+      <footer><a href="http://127.0.0.1:8000/#view=history" target="_blank" rel="noreferrer">从研究记录打开报告</a><a href="#first">练习离线研究</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="data" aria-labelledby="title-data">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>05 / 10</span></div>
+      <p class="edition">查询原始数据和看图</p><h2 id="title-data">查一张表或给日线添加标注</h2>
+      <h3>例　查询平安银行的历史日线</h3>
+<ol><li>点「投研数据」，在数据目录搜索 <b>daily</b>，选「个股未复权日线」。在股票选择器输入「平安银行」或 <b>000001.SZ</b> 并选定。输入起止日期，例如 2026-09-24 至 2026-09-30。</li><li>点「查询数据」。先看来源、单位、返回条数与匹配条数，再展开字段或明细。显示部分结果时可缩短区间或调整返回上限（1–200 行）。日线原表成交量按手，研究图表按股。</li><li>点「带入研究」可以把查询条件带进新表单，由 Agent 按问题再查。查财报时同时核对报告期和披露日；空表、权限不足和服务失败要分别处理。</li></ol>
+<p class="quiet">当前目录含 10 类、29 项数据，涵盖行情估值、财报、资金流、龙虎榜、公告、研报等。点「查看返回字段」可对照中文名和原字段。能否取得记录取决于所选日期和 Tushare 权限。</p>
+<h3>在研究概览核对价格和标注</h3>
+<p>点报告引用的「定位行情图表」进入「研究概览 → 行情证据」。上方「原始 K 线图」可切换日、周、月，有复权因子时还可切换价格口径。下方「缠论分析图」使用该证据的原始日线，可开关笔、线段和中枢，点图中对象查看依据。</p>
+<figure><a class="image-link" href="media/chart.png" target="_blank" rel="noreferrer" aria-label="查看离线样本的原始 K 线图"><img src="media/chart.png" alt="离线样本的原始 K 线及成交量"></a><figcaption>上图显示冻结日线和成交量。对照缠论结构时，可按端点日期回到这张图核对当日价格。</figcaption></figure>
+<p>在「指标与图层」选 MA、BOLL、MACD 或 RSI。「新增标注」可选文字、线段或矩形，用图上操作或「输入日期和价格」添加。任务图层随任务、证据、周期和价格口径保存；数据查询页的标注仅保留在当前视图。</p>
+      <footer><a href="http://127.0.0.1:8000/#view=data&amp;dataset=daily&amp;symbol=000001.SZ&amp;from=2026-09-24&amp;asOf=2026-09-30&amp;limit=50" target="_blank" rel="noreferrer">打开预填的日线查询</a><a href="http://127.0.0.1:8000/#view=data" target="_blank" rel="noreferrer">浏览全部投研数据</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="comparison" aria-labelledby="title-comparison">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>06 / 10</span></div>
+      <p class="edition">比较个股和市场</p><h2 id="title-comparison">判断相对强弱与市场涨跌覆盖面</h2>
+      <h3>相对表现：这只股票跑赢了谁</h3>
+<ol><li>点「相对表现」，先用「离线合成样本」试算。选择股票、起止日期及市场指数，点「比较区间表现」。真实查询可用 Tushare；市场基准默认沪深 300。</li><li>行业留空时，系统按历史成分记录寻找覆盖整个区间的申万一级行业。遇到行业变更或归属不明，先缩短区间，也可手选行业并记录选择原因。</li><li>三条线从首个共同有效日归零。看「个股相对行业」和「个股相对市场」的百分点差，再打开「逐日数据明细」核对收盘和复权因子。查询窗口最多 366 个自然日。</li></ol>
+<figure><a class="image-link" href="media/comp.png" target="_blank" rel="noreferrer" aria-label="查看大图：个股、申万行业及市场基准的离线相对表现图"><img src="media/comp.png" alt="个股、申万行业及市场基准的离线相对表现图"></a><figcaption>三线使用共同基日。即使个股区间下跌，如果基准跌得更多，相对表现仍可为正。</figcaption></figure>
+<h3>市场广度：上涨覆盖多少股票</h3>
+<p>点「市场广度」，选来源及日期区间（最多 31 个自然日），点「查询市场广度」。打开「逐日广度明细」，同时看上涨、下跌、平盘家数和缺失数量。上涨占比的分母是有涨跌判定的股票；净上涨家数等于上涨数减下跌数。</p>
+<div class="note"><strong>把屏幕上的这一份结果交给 Agent</strong>相对表现、市场广度和行业轮动结果页的「带入研究」会绑定当前快照。确认研究问题再提交，报告引用可回到同一份数据。</div>
+      <footer><a href="http://127.0.0.1:8000/#view=comparison" target="_blank" rel="noreferrer">打开相对表现</a><a href="http://127.0.0.1:8000/#view=breadth" target="_blank" rel="noreferrer">打开市场广度</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="rotation" aria-labelledby="title-rotation">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>07 / 10</span></div>
+      <p class="edition">查看行业轮动</p><h2 id="title-rotation">区分历史排名和下个交易日的回榜提醒</h2>
+      <h3>复盘某天哪些行业进入前五</h3>
+<p>点「行业轮动」，到「历史轮动查询」选择来源及起止日期，点「查询行业轮动」。选择「观察日」，看热力图，再到「当日行业明细」核对数值和名次。离线样本可练习 2026-11-16 至 11-20；真实历史查询自 2021-12-13 起，单次最多 366 个自然日。</p>
+<figure><a class="image-link" href="media/rotation.png" target="_blank" rel="noreferrer" aria-label="查看大图：行业轮动的离线热力图，按交易日和行业显示涨跌幅"><img src="media/rotation.png" alt="行业轮动的离线热力图，按交易日和行业显示涨跌幅"></a><figcaption>图为离线合成样本，仅展示部分行业。热力图显示截至观察日最近最多 8 个交易日。暖色上涨、冷色下跌，缺失格可在明细中核对。</figcaption></figure>
+<p>打开「逐日轮动与到期回顾」可比较相邻两个交易日的前五。前五中换掉 1 个行业，更换率为 20%；换掉 3 个为 60%。遇到截面不完整时先查看覆盖情况。</p>
+<h3>盘前看哪些行业到了历史回榜间隔</h3>
+<p>页面顶部「下个交易日回榜提醒」使用真实 Tushare 行情。先读<b>目标交易日</b>和<b>行情截至日</b>，再看「首次到期」「此前已到期的行业」和其他行业。下方历史查询即使选了离线样本，顶部提醒仍使用真实来源。</p>
+<p>系统统计滚动 365 个自然日内完整回榜周期，至少有 5 个周期才计算阈值。行业仍在榜外、距上次入榜达到其历史平均间隔向上取整时，同一轮首次提示一次。「到期」表示达到历史间隔，实际回榜要等目标日收盘后核对。</p>
+<div class="note"><strong>提醒何时更新？</strong>本机服务从开市日北京时间 18:45 起计算，开盘前可补算。浏览器可以关闭；服务需运行。点「更新提醒」后先看是否仍显示历史快照。</div>
+      <footer><a href="http://127.0.0.1:8000/#view=rotation" target="_blank" rel="noreferrer">打开行业轮动与回榜提醒</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="replay" aria-labelledby="title-replay">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>08 / 10</span></div>
+      <p class="edition">按过去的日期回放和评估</p><h2 id="title-replay">检查某一天实际能看到哪些证据</h2>
+      <ol><li>从已完成的任务点「回放与评估」，或在侧栏「历史回放与评估」选择一份已完成研究。</li><li>在「回到研究日」修改「回放截止日」。核对行情条数、已确认图层、信号和观察。勾选「显示候选」查看尾部结构，在「缠论计算核对 → 变更记录」查看确认、修订和撤销。</li><li>将日期往后移一日，对照新出现的证据。在原任务截止日可以阅读完整报告；点「返回研究截止日并查看战法评估」可回到评估入口。</li></ol>
+<figure class="short"><a class="image-link" href="media/replay.png" target="_blank" rel="noreferrer" aria-label="查看大图：选择回放日期的输入框与该日期的冻结行情"><img src="media/replay.png" alt="选择回放日期的输入框与该日期的冻结行情"></a><figcaption>回放控件使用上海日期。切换日期后，下方行情和图层会一起更新。</figcaption></figure>
+<div class="note"><strong>自己核对一次时间差</strong>在第 4 页的平安银行例子里，将回放日设为 11 月 25 日，只能看到前三根行情。改到 11 月 26 日才有第四根日线，此时才可看到端点在前一天的候选底分型。</div>
+<h3>评估专项研究里已经确认的信号</h3>
+<table><thead><tr><th>在「战法评估」填写</th><th>怎么选</th></tr></thead><tbody>
+<tr><td>验证行情快照</td><td>先用原研究快照。需要更多后续交易日时，选择同股、同来源且截止日不早于原任务的已完成研究。</td></tr>
+<tr><td>观察期限</td><td>选 1 或 5 个交易日。观察窗口还没走完时，看「待到期」和原因。</td></tr>
+<tr><td>费用和滑点</td><td>按基点填写；1 基点 = 0.01%。默认费用 3、滑点 5 基点，可按情景修改。</td></tr>
+<tr><td>评估并保存</td><td>查看到期、待到期、无法验证和可模拟的数量。以后从「已保存评估」重开原参数和结果。</td></tr></tbody></table>
+<h3>怎样读“观察涨跌”和“情景结果”</h3>
+<p>观察涨跌以确认日收盘和期末收盘比较。多头情景从确认后的下一交易日开盘考察入场，再核对 T+1、停复牌、涨跌停、费用与滑点。差异较大时，先看是否有足够顺延行情及可成交条件。实际交割记录在下一页单独录入。</p>
+      <footer><a href="http://127.0.0.1:8000/#view=replay" target="_blank" rel="noreferrer">打开历史回放与评估</a><a href="http://127.0.0.1:8000/#view=history&amp;status=succeeded" target="_blank" rel="noreferrer">查找已完成的研究</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="trades" aria-labelledby="title-trades">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>09 / 10</span></div>
+      <p class="edition">记录成交和查看持仓</p><h2 id="title-trades">把实际交割与当时的研究放在一起复盘</h2>
+      <ol><li>点「交易复盘与组合」，在「复盘范围」选择对应的记录来源和估值日期。离线演练与 Tushare 研究分别记账。</li><li>在「记录人工成交」选择研究关联。独立录入时选择股票；从已完成的个股任务点「记录人工成交」可带入任务，在表单中选择所依据的证据编号。</li><li>按交割记录填写成交日期、上海时间、买卖方向、股数、成交价、实际费用和当时判断。核对后点「保存人工成交」。这项操作只写个人复盘账本。</li></ol>
+<figure><a class="image-link" href="media/portfolio.png" target="_blank" rel="noreferrer" aria-label="查看大图：记录人工成交的表单和成交字段"><img src="media/portfolio.png" alt="记录人工成交的表单和成交字段"></a><figcaption>只在记录真实交割或有意进行离线演练时保存。实际费用以元填写；第 8 页的情景费率以基点填写。</figcaption></figure>
+<h3>核对数量、成本与估值</h3>
+<p>关联研究的成交日期须晚于研究截止日；卖出时会核对历史可售数量和 T+1。组合以人民币和移动平均成本记录已实现、未实现盈亏。</p>
+<p>查看「组合估值」时，先找每项持仓的报价日期和证据。估值采用截至估值日留存的未复权收盘价，可能早于估值日期。缺少报价会影响总市值和权重。用「打开此估值版本」留住当时口径；日后补录历史成交，应核对新的估值版本。</p>
+<p class="quiet">净现金流只反映已录入的成交。分红、送转及出入金请另与交割资料核对。</p>
+      <footer><a href="http://127.0.0.1:8000/#view=portfolio" target="_blank" rel="noreferrer">打开交易复盘与组合</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+    <section class="chapter" id="help" aria-labelledby="title-help">
+      <div class="folio"><span>TRADINGAGENTS · A 股研究控制台</span><span>10 / 10</span></div>
+      <p class="edition">设置和故障排查</p><h2 id="title-help">出问题时从屏幕上的现象找原因</h2>
+      <h3>调整以后发起的研究</h3>
+<p>点「研究设置 → 新任务默认值」，选择默认行情来源、供应商与模型、研究深度，需要时填「主 Agent 步数上限」，点「保存默认值」。在线任务可在「本次研究参数」单独调整。打开任务顶部「提交时的研究配置」，可核对它实际采用的设置。</p>
+<table><thead><tr><th>你看到的情况</th><th>下一步</th></tr></thead><tbody>
+<tr><td>不能点「发起研究」</td><td>补齐问题、标的和截止日。核对工作流支持「个股」还是「A 股市场」，并检查最低步数和服务端连接状态。要改已绑定快照的条件，先点「解除快照绑定」。</td></tr>
+<tr><td>想查真实行情，在线研究失败</td><td>先在「投研数据」单独查询，再到「研究设置 → 服务端连接」看数据源和模型状态。完整在线研究同时依赖这两类连接。</td></tr>
+<tr><td>报告找不到缠论入口</td><td>先确认本次研究有保存日线，再看报告「研究问题」下面。已打开的旧标签页可按 Ctrl + Shift + R 更新页面，再点开记录。</td></tr>
+<tr><td>看不到笔、中枢或 MACD 数值</td><td>打开研究概览的原始价格日线。图层数量为 0 时，可在「结构与信号」核对现有证据。MACD 柱值需要 34 根有效收盘价。</td></tr>
+<tr><td>回榜提醒显示上一期</td><td>读「目标交易日」和状态，确认已到计算时段且本机服务运行。点「更新提醒」，等待官方日历与完整行业行情。</td></tr>
+<tr><td>打开网页失败或看不到历史</td><td>双击桌面的一键启动入口。它会检查后端及数据库；本机数据库经隧道连接时，也需该连接可用。历史列表报错时优先保留错误信息。</td></tr></tbody></table>
+<h3>到「运行日志」找一次具体错误</h3>
+<p>先记下发生时间、任务编号和画面提示。「服务输出」按上海时间、来源、级别、错误关键词或任务编号筛选，点「查询日志」，必要时展开「异常堆栈」。「请求记录」可核查接口状态码和耗时。服务输出保留 14 天，最多 20,000 条。</p>
+      <footer><a href="http://127.0.0.1:8000/#view=settings" target="_blank" rel="noreferrer">打开研究设置</a><a href="http://127.0.0.1:8000/#view=logs" target="_blank" rel="noreferrer">打开运行日志</a><a href="#start" class="back">返回目录</a></footer>
+    </section>
+  </main>
+</body>
+</html>

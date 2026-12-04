@@ -4,6 +4,8 @@
 
 ## 从当前源码出发
 
+以下盘点对应上述审计基线。自 Web 分支合入 `develop` 起，`server/`、`src/` 和 `web/` 与独立 Python 引擎位于同一工作树。控制台可按快照版本读取本地实验库，入口见[全市场监控驾驶舱](ashares-console.md#全市场监控驾驶舱)。
+
 | 职责 | 当前可复用的路径和符号 | 需要补齐的能力 |
 | --- | --- | --- |
 | 深度研究 | `tradingagents/graph/trading_graph.py::TradingAgentsGraph.propagate/stream_run`，`graph/setup.py::_analyst_graph` 与 `GraphSetup`，`agents/tools.py` | 用证券、观察日、快照及候选证据启动既有研究，工具只读；批量候选调度尚未接入 |

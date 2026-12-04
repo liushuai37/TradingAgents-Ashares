@@ -13,3 +13,18 @@ results
 eval_results
 Dockerfile
 docker-compose.yml
+
+# Local research data and the separate Web console build context
+.cache
+.research
+reports
+**/node_modules
+web
+server
+src
+specs
+scripts
+deploy
+dist-bin
+**/*.pem
+**/*.key

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>实验回放证据链接回归</title>
+<!-- With the console and Vite running, open /tests/market-experiment-links.browser.html. -->
+<output id="result">正在检查已发布的工商银行实验…</output>
+<iframe title="实验查看器" style="display:block;width:100%;height:720px"></iframe>
+<script type="module">
+  const result = document.querySelector("#result");
+  const frame = document.querySelector("iframe");
+  const field = id => frame.contentDocument?.getElementById(id);
+  function expect(value, message) {
+    if (!value) throw Error(message);
+  }
+  async function waitFor(check) {
+    const until = Date.now() + 60_000;
+    while (!check()) {
+      if (Date.now() > until) throw Error("等待查看器超时：" + field("status")?.textContent);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  function choose(id, value) {
+    field(id).value = value;
+    field(id).dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  try {
+    const filters = new URLSearchParams({
+      snapshotId: "63a51c05a5efc8672d99f6bfa219b545934cfaa6ae85dc94c38b5e8c22685a27",
+      ruleVersion: "chan-l0-strict/1", asOf: "2026-12-02"
+    });
+    const list = await fetch("/api/market-monitor/stocks/601398.SH/experiments?" + filters).then(r => r.json());
+    expect(list.experiments.length, "本机须有已发布的工商银行实验库");
+    const viewer = list.experiments[0].viewerUrl;
+    const report = await fetch(viewer + "api/experiment").then(r => r.json());
+    const day = report.days[Math.min(60, report.days.length - 2)];
+    frame.src = viewer + "?variant=E";
+    await waitFor(() => field("status")?.textContent.startsWith("E 组"));
+    choose("mode", "replay");
+    choose("day", report.days.indexOf(day));
+    await waitFor(() => field("status")?.textContent.startsWith("A 组　T1 " + day));
+    choose("basis", "merged");
+    const selector = field("object");
+    const merged = Array.from(selector.options).find(o => o.textContent.includes("包含区间"));
+    expect(merged, "当前观察日应包含可核对的合并 K 线");
+    choose("object", merged.value);
+    field("links").querySelector("button").click();
+    const evidence = JSON.parse(field("detail").textContent);
+    expect(evidence.date && evidence.date <= day, "下钻应定位到当时可见的原始 K 线");
+    const link = new URL(field("permalink").href);
+    expect(link.href === frame.contentWindow.location.href, "地址栏应保存当前证据");
+    expect(link.searchParams.get("object") === evidence.date, "证据链接应包含原始交易日");
+    frame.src = "about:blank";
+    await waitFor(() => !field("detail"));
+    frame.src = link.href;
+    await waitFor(() => field("object")?.value === evidence.date);
+    expect(field("mode").value === "replay" && field("variant").value === "A", "重开链接应恢复 A 组回放");
+    expect(field("dateOut").value === day, "重开链接应恢复 T1");
+    expect(JSON.stringify(JSON.parse(field("detail").textContent)) === JSON.stringify(evidence),
+           "重开链接应恢复同一条证据的内容");
+    choose("mode", "final");
+    await waitFor(() => field("status")?.textContent.startsWith("E 组"));
+    frame.src = viewer + "?variant=A&window=custom&from=2025-12-31&to=2026-12-02&basis=merged";
+    await waitFor(() => field("range")?.textContent.includes("222 根"));
+    for (const [layer, count] of Object.entries({fractals: 68, strokes: 10, segments: 0, centers: 0, moves: 0})) {
+      expect(field("count-" + layer).textContent === String(count), "所选窗口的图例计数不符：" + layer);
+    }
+    expect(field("structureScope").textContent.includes("2018-03-21"), "应说明当前笔链的边界复核日期");
+    field("show-strokes").click();
+    expect(field("count-strokes").textContent === "10", "关闭显示后应保留可用结构数量");
+    expect(!Array.from(field("object").options).some(o => o.value.startsWith("stroke:")), "隐藏的笔应从图中移除");
+    result.textContent = "PASS · 逐日回放、证据链接与 222 根日线展示区间";
+  } catch (error) {
+    result.textContent = "FAIL · " + error.message;
+    console.error(error);
+  }
+</script>
+</html>

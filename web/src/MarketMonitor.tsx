@@ -1,0 +1,202 @@
+import { ArrowRightOutlined, MonitorOutlined } from "@ant-design/icons";
+import { type FormEvent, useEffect, useState } from "react";
+import { addDays } from "../../src/contracts/dates";
+import { shanghaiToday } from "./dataset-query";
+import { historyLocation } from "./history-query";
+import { IcbcExperiment } from "./IcbcExperiment";
+import { InstrumentPicker } from "./InstrumentPicker";
+import { instrumentPagePath, lookupInstrument, manualSymbol, readDirectory } from "./instrument-search";
+import { lastSymbol, rememberSymbol } from "./instrument-selection";
+import { datasetHref, request } from "./task-data";
+import "./market-monitor.css";
+
+const icbc = "601398.SH";
+const monitor = "#view=monitor";
+
+type Experiment = {
+  symbol: string;
+  snapshotId: string;
+  asOf: string;
+  ruleVersion: string;
+  morphologyVersion: string;
+  viewerUrl: string;
+};
+
+function stockHref(symbol: string) {
+  return `#${new URLSearchParams({ view: "monitor", symbol })}`;
+}
+
+function StockChoice({ current }: { current: string }) {
+  const [value, setValue] = useState(current || lastSymbol("stock") || "");
+  function open(event: FormEvent) {
+    event.preventDefault();
+    if (!value) return;
+    rememberSymbol("stock", value);
+    window.location.hash = stockHref(value);
+  }
+  return (
+    <form className="monitor-picker" onSubmit={open}>
+      <InstrumentPicker
+        id="monitor-stock"
+        kind="stock"
+        label="按名称、拼音或代码查找 A 股"
+        value={value}
+        onChange={setValue}
+        required
+      />
+      <button className="primary" type="submit" disabled={!value}>
+        进入个股 <ArrowRightOutlined />
+      </button>
+    </form>
+  );
+}
+
+function Experiments({ symbol }: { symbol?: string }) {
+  const [items, setItems] = useState<Experiment[]>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const scope = symbol ? `/stocks/${encodeURIComponent(symbol)}` : "";
+    setItems(undefined);
+    setError("");
+    request<{ experiments: Experiment[] }>(`/api/market-monitor${scope}/experiments`, {
+      signal: controller.signal,
+      cache: attempt ? "reload" : "no-store",
+    })
+      .then(({ experiments }) => {
+        if (!controller.signal.aborted) setItems(experiments);
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "实验库读取失败");
+      });
+    return () => controller.abort();
+  }, [symbol, attempt]);
+
+  return (
+    <section className="paper monitor-panel">
+      <h2>{symbol ? "历史结构回放" : "已发布的行情实验"}</h2>
+      {!symbol && (
+        <p className="monitor-baseline">
+          <a href={stockHref(icbc)}>
+            查看工商银行上市以来的实验报告 <ArrowRightOutlined />
+          </a>
+        </p>
+      )}
+      {error ? (
+        <p role="alert" className="error-note">
+          {error}{" "}
+          <button type="button" onClick={() => setAttempt(attempt + 1)}>
+            重试
+          </button>
+        </p>
+      ) : !items ? (
+        <p role="status">正在读取实验目录…</p>
+      ) : items.length === 0 ? (
+        <p className="muted">{symbol ? "这只股票暂无已导入的回放数据。" : "当前尚无已导入的回放数据。"}</p>
+      ) : (
+        <ul className="monitor-runs">
+          {items.map((run) => (
+            <li key={run.viewerUrl}>
+              <div>
+                {symbol ? (
+                  <strong>观察截止 {run.asOf}</strong>
+                ) : (
+                  <a href={stockHref(run.symbol)}>
+                    {run.symbol === icbc ? "工商银行 · " : ""}
+                    {run.symbol}
+                  </a>
+                )}
+                <small>
+                  {!symbol && `${run.asOf} · `}
+                  {run.ruleVersion} · {run.morphologyVersion}
+                </small>
+                <small title={run.snapshotId}>快照 {run.snapshotId.slice(0, 12)}</small>
+              </div>
+              <a className="plain-button" href={run.viewerUrl}>
+                打开行情回放 <ArrowRightOutlined />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function StockWorkspace({ symbol }: { symbol: string }) {
+  const [name, setName] = useState(
+    lookupInstrument("stock", symbol)?.name ?? (symbol === icbc ? "工商银行" : ""),
+  );
+  useEffect(() => {
+    if (name) return;
+    const controller = new AbortController();
+    readDirectory(instrumentPagePath("stock", symbol, 0), controller.signal).then((result) => {
+      if (controller.signal.aborted || !result || !("page" in result)) return;
+      setName(result.page.items.find((item) => item.symbol === symbol)?.name ?? "");
+    });
+    return () => controller.abort();
+  }, [name, symbol]);
+  const asOf = shanghaiToday();
+  return (
+    <>
+      <section className="paper monitor-panel">
+        <a className="text-action" href={monitor}>
+          返回全市场
+        </a>
+        <h2>{name ? `${name} · ${symbol}` : symbol}</h2>
+        <nav className="monitor-links" aria-label="个股研究">
+          <a href={`${datasetHref({ dataset: "daily", symbol, asOf, from: addDays(asOf, -29) })}&run=1`}>
+            近 30 天日 K 线
+          </a>
+          <a href={`#${new URLSearchParams({ view: "comparison", mode: "tushare", symbol })}`}>
+            对比行业与市场
+          </a>
+          <a href={historyLocation({ symbol, status: "", page: 1 })}>研究记录</a>
+        </nav>
+      </section>
+      <Experiments symbol={symbol} />
+      {symbol === icbc && <IcbcExperiment />}
+    </>
+  );
+}
+
+export default function MarketMonitor({ stock }: { stock: string | null }) {
+  const symbol = manualSymbol("stock", stock ?? "");
+  return (
+    <div className="monitor-page">
+      <header className="page-title">
+        <span className="tile-icon">
+          <MonitorOutlined />
+        </span>
+        <h1>全市场监控驾驶舱</h1>
+      </header>
+      <section className="paper monitor-panel" aria-label="选择股票">
+        <StockChoice current={symbol} />
+      </section>
+      {symbol ? (
+        <StockWorkspace symbol={symbol} />
+      ) : (
+        <>
+          {stock && (
+            <p className="error-note" role="alert">
+              股票代码无效，请从证券目录选择股票。
+            </p>
+          )}
+          <section className="paper monitor-panel">
+            <h2>市场概览</h2>
+            <nav className="monitor-links" aria-label="市场概览">
+              <a href="#view=breadth&mode=tushare">
+                市场广度 <ArrowRightOutlined />
+              </a>
+              <a href="#view=rotation&mode=tushare">
+                行业轮动 <ArrowRightOutlined />
+              </a>
+            </nav>
+          </section>
+          <Experiments />
+        </>
+      )}
+    </div>
+  );
+}

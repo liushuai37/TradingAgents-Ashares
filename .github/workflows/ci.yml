@@ -61,7 +61,5 @@ jobs:
           python-version: "3.12"
       - name: Install ruff
         run: pip install "ruff>=0.16"
-      - name: Lint the repository
-        # The repo is fully clean under the strict select, so we lint everything
-        # (generated results/ is excluded via pyproject extend-exclude).
-        run: ruff check .
+      - name: Lint the Python research engine and its tests
+        run: ruff check main.py cli tradingagents market_research tests

@@ -1,0 +1,331 @@
+.research-flow {
+  --rf-ink: #203931;
+  --rf-text: #506159;
+  --rf-border: #d5ded5;
+  --rf-accent: #175941;
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--rf-ink);
+  background: #fffefa;
+  border: 1px solid var(--rf-border);
+  border-radius: 12px;
+  padding: clamp(16px, 2vw, 25px);
+}
+.rf-heading,
+.rf-heading h2,
+.rf-overview,
+.rf-overview span,
+.rf-time,
+.rf-title-line,
+.rf-meta,
+.rf-output,
+.rf-provenance,
+.rf-provenance button,
+.rf-records summary {
+  display: flex;
+  align-items: center;
+}
+.rf-heading {
+  justify-content: space-between;
+  gap: 12px;
+}
+.rf-heading h2 {
+  color: var(--rf-ink);
+  gap: 9px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+}
+.rf-heading .anticon,
+.rf-output > .anticon,
+.rf-cited {
+  color: var(--rf-accent);
+}
+.rf-time,
+.rf-overview {
+  color: var(--rf-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rf-time {
+  gap: 6px;
+  white-space: nowrap;
+}
+.rf-overview {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 14px 0 20px;
+}
+.rf-overview > span {
+  gap: 6px;
+}
+.rf-tree,
+.rf-records ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rf-tree li {
+  position: relative;
+}
+.rf-tree :where(li + li) {
+  margin-top: 10px;
+}
+.rf-tree .rf-tree {
+  margin: 0 0 0 16px;
+  padding: 10px 0 0 18px;
+  border-left: 1px solid #b8c9bd;
+}
+.rf-tree .rf-tree > li::before {
+  content: "";
+  position: absolute;
+  inset: 18px auto auto -18px;
+  width: 18px;
+  border-top: 1px solid #b8c9bd;
+}
+.rf-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  background: #f7f9f3;
+  border: 1px solid #e0e6dc;
+  border-radius: 7px;
+  padding: 12px;
+}
+.rf-node-icon {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  color: #496254;
+  border: 1px solid #c8d6c8;
+  border-radius: 6px;
+  background: #fffefa;
+  font-size: 16px;
+}
+.rf-icon-agent {
+  background: #245640;
+  color: white;
+  border-color: #245640;
+}
+.rf-node-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rf-title-line {
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.rf-title-line strong,
+.rf-output strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+.rf-state {
+  color: #345541;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rf-state::before {
+  content: "";
+  background: currentColor;
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+}
+.rf-state-interrupted,
+.rf-state-failed,
+.rf-error {
+  color: #933f2b;
+}
+.rf-state-running,
+.rf-state-capped,
+.rf-state-unconfirmed {
+  color: #865319;
+}
+.rf-meta,
+.rf-provenance {
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  font-size: 12px;
+  color: var(--rf-text);
+  margin-top: 3px;
+}
+.rf-meta code,
+.rf-records code {
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.rf-summary,
+.research-flow .rf-error {
+  margin: 5px 0 0;
+  font-size: 13px;
+}
+.rf-provenance {
+  margin-top: 9px;
+  border-top: 1px solid #dbe3d9;
+  padding-top: 6px;
+}
+.rf-provenance button {
+  color: var(--rf-accent);
+  gap: 5px;
+  font: inherit;
+  font-weight: 600;
+  min-height: 28px;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.rf-provenance button:hover,
+.rf-records summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rf-provenance button:focus-visible,
+.rf-records summary:focus-visible {
+  outline: 2px solid #216b50;
+  outline-offset: 3px;
+}
+.rf-output {
+  border-top: 1px dashed var(--rf-border);
+  margin-top: 14px;
+  padding: 11px 0 2px;
+  gap: 8px;
+}
+.rf-output span:not(.anticon) {
+  font-size: 12px;
+  color: var(--rf-text);
+}
+.rf-output .anticon:last-child {
+  margin-inline-start: auto;
+}
+.rf-empty {
+  margin: 15px 0 5px;
+  color: var(--rf-text);
+  font-size: 13px;
+}
+.rf-timing {
+  margin: 12px 0 0;
+}
+.rf-timing figcaption {
+  margin-bottom: 10px;
+  color: var(--rf-text);
+  font-size: 12px;
+}
+.rf-clock-row {
+  display: grid;
+  grid-template-columns: minmax(50px, 1fr) minmax(40px, 2.5fr) minmax(53px, max-content);
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.rf-clock-track {
+  position: relative;
+  display: block;
+  height: 12px;
+  overflow: hidden;
+  background: #edf1e9;
+  border-radius: 2px;
+}
+.rf-clock-track i {
+  position: absolute;
+  inset-block: 2px;
+  min-width: 2px;
+  background: #719681;
+  border-radius: 2px;
+}
+.rf-clock-track i[data-kind="agent"] {
+  background: #315c46;
+}
+.rf-clock-time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.rf-records {
+  margin-top: 15px;
+  border-top: 1px solid var(--rf-border);
+}
+.rf-records summary {
+  padding: 13px 0 1px;
+  min-height: 36px;
+  font-size: 13px;
+  cursor: pointer;
+  gap: 8px;
+  justify-content: space-between;
+}
+.rf-records summary::-webkit-details-marker {
+  display: none;
+}
+.rf-records summary .anticon {
+  font-size: 11px;
+}
+.rf-records[open] summary .anticon {
+  transform: rotate(180deg);
+}
+.rf-records summary small {
+  margin-left: 4px;
+  color: var(--rf-text);
+  font-variant-numeric: tabular-nums;
+}
+.rf-records ol {
+  margin-top: 14px;
+}
+.rf-records li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid #e3e8e0;
+}
+.rf-records li time,
+.rf-records li code {
+  color: var(--rf-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.rf-records li code {
+  margin-inline-start: 8px;
+  overflow-wrap: anywhere;
+}
+.rf-records li strong {
+  font-size: 13px;
+}
+.rf-records li p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--rf-text);
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 400px) {
+  .rf-tree .rf-tree {
+    padding-left: 9px;
+    margin-left: 6px;
+  }
+  .rf-tree .rf-tree > li::before {
+    left: -9px;
+    width: 9px;
+  }
+  .rf-heading h2 {
+    font-size: 16px;
+  }
+  .rf-card {
+    padding: 8px;
+    gap: 7px;
+  }
+  .rf-node-icon {
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+  }
+  .rf-records li code {
+    display: block;
+    margin-left: 0;
+  }
+}

@@ -1,0 +1,74 @@
+.chart-controls {
+  border-block: 1px solid #dbe2d9;
+  margin-block: 8px;
+  padding-block: 8px;
+  font-size: 13px;
+  color: #294736;
+}
+.chart-controls summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.chart-controls summary span,
+.layer-list span {
+  font-size: 12px;
+  font-weight: normal;
+  color: #506355;
+}
+.chart-controls fieldset {
+  border: 0;
+  margin: 8px 0 0;
+  padding: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+  min-width: 0;
+}
+.chart-controls legend {
+  font-weight: 600;
+}
+.chart-controls input,
+.chart-controls select,
+.chart-controls button,
+.ev-provenance select {
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+}
+.chart-controls :is(select, button, input:not([type="checkbox"])),
+.ev-provenance select {
+  border: 1px solid #bbcabd;
+  border-radius: 4px;
+  padding: 4px 7px;
+  min-height: 30px;
+  background: #fffefa;
+}
+.chart-controls button {
+  cursor: pointer;
+}
+.chart-controls input[type="checkbox"] {
+  accent-color: #356d53;
+}
+.chart-controls .layer-coords {
+  flex-basis: 100%;
+}
+.chart-controls .layer-anchor input {
+  max-width: 9em;
+}
+.layer-list {
+  margin: 8px 0;
+  list-style: none;
+  padding: 0;
+}
+.layer-list li {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block: 4px;
+  overflow-wrap: anywhere;
+}
+.layer-list button {
+  margin-inline-start: auto;
+}

@@ -1,0 +1,172 @@
+.instrument-picker {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+}
+
+.instrument-picker > label {
+  color: #334c40;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.instrument-control {
+  position: relative;
+  min-width: 0;
+}
+
+.instrument-picker .instrument-control > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 9px 53px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.instrument-buttons {
+  position: absolute;
+  inset: 0 3px 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.instrument-buttons button,
+.instrument-pages button,
+.instrument-message button {
+  display: inline-grid;
+  place-items: center;
+  min-height: 28px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--green);
+}
+
+.instrument-buttons button {
+  width: 24px;
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.instrument-buttons button:hover,
+.instrument-pages button:not(:disabled):hover,
+.instrument-message button:hover {
+  background: #eaf0e6;
+}
+
+.instrument-popup {
+  position: absolute;
+  z-index: 12;
+  inset: calc(100% + 4px) auto auto 0;
+  width: max(100%, 292px);
+  max-width: calc(100vw - 44px);
+  border: 1px solid #b9c8bf;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 6px 18px #263b2d26;
+  overflow-wrap: anywhere;
+}
+
+.instrument-summary,
+.instrument-note,
+.instrument-message,
+.instrument-pages,
+.instrument-selected-name {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.instrument-summary,
+.instrument-note,
+.instrument-message {
+  padding: 8px 12px;
+}
+
+.instrument-summary {
+  background: #f3f6ef;
+  border-radius: 8px 8px 0 0;
+}
+
+.instrument-message p {
+  margin: 0 0 5px;
+}
+
+.instrument-options {
+  max-height: min(252px, 42dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.instrument-options button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.instrument-options button[aria-selected="true"] {
+  box-shadow: inset 3px 0 var(--green);
+}
+
+.instrument-options button:hover,
+.instrument-options button[data-active="true"] {
+  background: #e8efe3;
+}
+
+.instrument-option-name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.instrument-option-symbol {
+  color: #36583f;
+  font: 12px var(--data-mono, Consolas, monospace);
+}
+
+.instrument-option-meta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.instrument-option-meta:empty {
+  display: none;
+}
+
+.instrument-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.instrument-pages span {
+  margin-inline-end: auto;
+}
+
+.instrument-pages button:disabled {
+  cursor: default;
+}
+
+@media (max-width: 620px) {
+  .instrument-popup {
+    width: 100%;
+    min-width: min(238px, calc(100vw - 48px));
+  }
+}

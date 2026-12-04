@@ -1,0 +1,197 @@
+.logs-title .plain-button {
+  margin-inline-start: auto;
+}
+.logs-filters .log-keyword {
+  flex: 1 1 13rem;
+}
+.logs-filters .history-filter-field :is(input, select) {
+  width: 100%;
+}
+.logs-filters .log-validation {
+  flex-basis: 100%;
+  margin: 0;
+}
+.log-results {
+  overflow: hidden;
+}
+.log-results-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 1.15rem;
+  border-bottom: 1px solid var(--line);
+}
+.log-results-title h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.log-results-title span,
+.log-http {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.log-results > :is(.error-note, .loading-note) {
+  margin: 1rem;
+}
+.log-scroll {
+  container-type: inline-size;
+  overflow: auto;
+  max-height: 65vh;
+}
+.log-scroll:focus-visible {
+  outline-offset: -3px;
+}
+.log-table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+.log-table :is(th, td) {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.log-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: #edf2eb;
+  font-weight: 600;
+}
+.log-table tbody th,
+.log-table td:nth-child(3) {
+  white-space: nowrap;
+  font-weight: 400;
+}
+.log-table time,
+.log-http {
+  font-variant-numeric: tabular-nums;
+}
+.log-message,
+.log-logger,
+.log-traceback pre,
+.log-http code,
+.log-task {
+  overflow-wrap: anywhere;
+}
+.log-message,
+.log-traceback pre {
+  margin: 0;
+  font: 0.85rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+.log-logger {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+}
+.log-traceback {
+  margin-block-start: 0.45rem;
+}
+.log-traceback summary {
+  cursor: pointer;
+  color: var(--green);
+  width: fit-content;
+}
+.log-traceback pre {
+  margin-top: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  border-inline-start: 2px solid var(--line);
+  background: #f4f6f2;
+}
+.log-http {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+  margin-top: 0.3rem;
+}
+.log-level {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.log-info {
+  color: #255643;
+  background: #e4eee7;
+}
+.log-debug {
+  background: #ecf0f2;
+  color: #415763;
+}
+.log-critical {
+  background: #812c29;
+  color: #fff;
+}
+.log-warning {
+  color: #6d4912;
+  background: #faf0d8;
+}
+.log-error {
+  color: #8a3330;
+  background: #fae9e6;
+}
+.log-task {
+  display: inline-block;
+  margin-top: 0.3rem;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.log-pages {
+  padding: 0.8rem 1rem;
+}
+.log-pages button:disabled {
+  cursor: default;
+}
+@container (width < 40rem) {
+  .log-scroll {
+    max-height: none;
+  }
+  .log-table,
+  .log-table :is(tbody, tr, th, td) {
+    display: block;
+  }
+  .log-table thead {
+    display: none;
+  }
+  .log-table tr {
+    padding: 0.7rem 1rem;
+  }
+  .log-table tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .log-table :is(th, td) {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+  .log-table tbody th {
+    font-weight: 600;
+  }
+  .log-table td::before {
+    content: attr(data-label) " ";
+    display: inline-block;
+    min-width: 4.3rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+  .log-table td:has(.log-http, .log-task) :is(.log-http, .log-task) {
+    margin-inline-start: 4.3rem;
+  }
+}
+@container (width < 30rem) {
+  .logs-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .logs-filters .log-keyword,
+  .logs-filters .history-filter-field:has(input[type="datetime-local"]),
+  .logs-filters .log-validation {
+    grid-column: 1 / -1;
+  }
+}

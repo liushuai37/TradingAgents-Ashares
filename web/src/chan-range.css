@@ -1,0 +1,72 @@
+.chan-range {
+  container-type: inline-size;
+  min-width: 0;
+}
+.chan-range-form,
+.chan-range-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+  margin: 12px 0;
+}
+.chan-range-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.chan-range-form :is(input, select) {
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+.chan-range-result .ev-periods {
+  width: fit-content;
+  max-width: 100%;
+}
+.chan-range-legend {
+  border: 0;
+  padding: 0;
+}
+.chan-range-legend legend {
+  margin-bottom: 4px;
+}
+.chan-range-legend label,
+.chan-range-pane h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.chan-range-swatch {
+  display: inline-block;
+  width: 22px;
+  border-top: 4px solid #315c91;
+}
+.chan-range-swatch.comparison {
+  border-top: 2px solid #a64421;
+}
+.chan-range-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.chan-range-pane {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #dce3d8;
+  border-radius: 5px;
+}
+.chan-range-pane h4,
+.chan-range-pane p {
+  margin: 4px 0;
+}
+.chan-range-pane .ev-note a {
+  display: inline-block;
+  margin-inline-end: 8px;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 690px) {
+  .chan-range-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
