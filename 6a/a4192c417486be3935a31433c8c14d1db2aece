@@ -1,0 +1,1457 @@
+.agents/skills/modern-web-guidance/guides/ui-behaviors/swipe-to-remove.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-643
+web/src/WorkflowDetails.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-103
+web/tests/chan-range.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-218
+src/agents/budget.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-115
+src/data/ashares/execution-calendar.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-113
+src/web/evidence.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-137
+.agents/skills/modern-web-guidance/guides/performance/interactions-in-complex-layouts.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-78
+.github/site/translate.prompt.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+server/process_logs.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-67
+src/extensions/special-sample.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-45
+src/engine/engine.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-654
+web/src/ChanRangeCompare.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-462
+web/src/chan-range-data.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-133
+.agents/skills/modern-web-guidance/guides/ui-behaviors/anchor-positioning-tab-underline.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-111
+src/cli/rows.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-193
+src/data/polymarket/provider.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/extensions/methods/leader-stock/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-10
+server/log_capture.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-126
+web/tests/task-view.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-65
+.agents/skills/modern-web-guidance/guides/security/passkeys.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-39
+.github/site/build.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-136
+tests/market-methods.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+tests/special-methods.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-119
+src/data/polymarket/client.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-128
+web/tests/workflow-ui.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-86
+web/src/review-data.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-162
+.agents/skills/modern-web-guidance/guides/css/overflow-clipping-control.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-181
+server/workflows.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-38
+web/tests/breadth.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-19
+specs/skills/macro-outlook/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/cli/secret.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-113
+src/data/instrument-key.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+src/cli/preview-rows.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-84
+.agents/skills/modern-web-guidance/guides/forms/autofill-address-form.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-86
+.agents/skills/modern-web-guidance/guides/accessibility/accessibility.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-585
+src/tools/registry.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-442
+src/data/ashares/comparison-contract.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+web/tests/rotation-watch-ui.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-93
+tests/web-research.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-180
+src/tools/company.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-463
+CHANGELOG.python.md
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-763
+.agents/skills/modern-web-guidance/guides/visual-design/teaser.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-109
+.agents/skills/modern-web-guidance/guides/ui-behaviors/prevent-page-scroll-under-modal-dialog.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-59
+web/src/SpecialistEvidence.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-20
+.agents/skills/modern-web-guidance/guides/security/passkey-reauthentication.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-142
+.agents/skills/modern-web-guidance/guides/security/quick-sign-ins.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-248
+.agents/skills/modern-web-guidance/guides/built-in-ai/translator.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-196
+tests/workflow-live.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-120
+src/config/release.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-23
+.agents/skills/modern-web-guidance/guides/css/individual-transform-properties.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-94
+.agents/skills/modern-web-guidance/guides/css/content-based-styling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-120
+src/cli/form/form-step.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-135
+.agents/skills/modern-web-guidance/guides/html/prerendering-custom-elements.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-64
+src/methods/market-workflows.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-157
+src/agents/recovery.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-169
+web/src/workflow-data.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-27
+src/tools/screen.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-129
+.agents/skills/modern-web-guidance/guides/forms/switch.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-60
+scripts/npm-packages.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-128
+.agents/skills/modern-web-guidance/guides/user-experience/natural-interactions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-165
+specs/skills/technical-analysis/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/data/bounded.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-26
+docs/chanlun-cases/README.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-26
+src/methods/README.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-23
+src/cli/form/Form.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-285
+.agents/skills/modern-web-guidance/guides/privacy/privacy.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-247
+deploy/entrypoint.sh
+  s_3b545a03d0fc06::t_4315314ca7abab 1-29
+src/cli/form/question-state.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-80
+web/src/ChanlunEvidence.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-297
+.agents/skills/modern-web-guidance/guides/ui-behaviors/search-hidden-content.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-141
+web/public/guide/index.html
+  s_3b545a03d0fc06::t_4315314ca7abab 1-152
+.gitattributes
+  s_3b545a03d0fc06::t_4315314ca7abab 1
+src/agents/skill-dir.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-88
+docs/ashares-console.md
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-180
+src/tools/tushare-dataset.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-82
+web/src/market-monitor.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-63
+src/cli/links.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-22
+.agents/skills/modern-web-guidance/guides/js/support-global-calendar-systems.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-103
+src/extensions/methods/price-evidence-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-8
+web/src/HistoryPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-192
+.agents/skills/modern-web-guidance/guides/ui-components/hovercard.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-401
+src/models/chatgpt.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+src/cli/transcript-export.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-184
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scroll-snap-realtime-feedback.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-219
+web/src/ReportView.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-275
+server/chanlun/domain.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-26
+server/portfolio.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-289
+README.python.md
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-421
+src/compute/valuation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-187
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scoped-component-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-230
+src/contracts/citations.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-88
+src/tools/series.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-156
+.agents/skills/modern-web-guidance/guides/ui-behaviors/cross-document-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-129
+src/methods/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-3
+tests/workflow-audit.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-120
+.agents/skills/modern-web-guidance/guides/pwa/install-web-app.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-400
+.agents/skills/modern-web-guidance/guides/performance/lazy-load-video-and-audio.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-194
+server/chanlun/rules.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-28
+web/src/log-query.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+web/src/BreadthView.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-136
+src/engine/sync.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-274
+src/tools/correlation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-89
+.agents/skills/modern-web-guidance/guides/css/reduce-style-repetition.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-87
+.agents/skills/modern-web-guidance/guides/performance/improve-next-page-load-performance.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-121
+src/data/ashares/instruments.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-161
+.agents/skills/modern-web-guidance/guides/performance/out-of-order-html-streaming.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-169
+web/src/dataset-explorer.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-374
+src/tools/markets.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-153
+.agents/skills/modern-web-guidance/guides/ui-components/stack-drill-down.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-732
+src/cli/startup.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-114
+scripts/release-notes.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-13
+web/src/MarketMonitor.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-202
+web/src/MethodReadout.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-211
+web/src/ChartControls.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-195
+web/src/history-query.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-33
+src/agents/prompts.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-160
+src/data/tauric/provider.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-730
+tests/ashares-comparison.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-284
+.agents/skills/modern-web-guidance/guides/ui-behaviors/carousel-snap-highlights.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-147
+.gitignore
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 224-229
+.agents/skills/modern-web-guidance/guides/ui-components/checkbox.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-144
+src/cli/entities.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-31
+src/extensions/methods/sector-rotation/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-10
+src/data/tauric/transport.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-314
+src/agents/catalog.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-194
+.agents/skills/modern-web-guidance/guides/visual-design/visually-stable-mixed-fonts.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-63
+.agents/skills/modern-web-guidance/guides/forms/sms-otp-form.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-208
+docs/configuration.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-45
+tests/workflow-runtime.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-146
+web/src/ResearchFlow.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-255
+web/src/PortfolioPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-412
+.agents/skills/modern-web-guidance/guides/js/sort-high-precision-timestamps.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-92
+server/service_logs.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-91
+web/tests/market-experiment-links.browser.html
+  s_3b545a03d0fc06::t_4315314ca7abab 1-77
+specs/skills/portfolio-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/config/json.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-34
+.agents/skills/modern-web-guidance/guides/performance/performance.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-384
+server/chanlun/macd.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-76
+specs/skills/full-analysis/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-14
+server/chanlun/engine.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-61
+src/tools/tool.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-197
+src/data/ashares/catalog.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-468
+scripts/check-compose.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-93
+src/agents/skill-file.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-149
+.agents/skills/modern-web-guidance/guides/security/trusted-types.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-141
+.agents/skills/modern-web-guidance/guides/visual-design/typography.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-39
+docs/console-deployment.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-46
+src/cli/form/picker-state.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-151
+src/cli/ChoiceList.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-95
+docs/chanlun-engine.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-41
+.agents/skills/modern-web-guidance/guides/visual-design/equal-width-text-lines.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+src/models/catalog.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-137
+src/contracts/printable.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-20
+web/index.html
+  s_3b545a03d0fc06::t_4315314ca7abab 1-13
+tests/comparison-agent.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-201
+src/cli/whats-new.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-77
+src/cli/Status.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-90
+.agents/skills/modern-web-guidance/guides/ui-behaviors/custom-button-actions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-189
+deploy/init-database.sql
+  s_3b545a03d0fc06::t_4315314ca7abab 1-4
+src/methods/contract.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-90
+src/engine/restore.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-174
+src/data/ashares/market-calendar.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-78
+web/src/progress.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-64
+src/contracts/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-31
+.agents/skills/modern-web-guidance/guides/performance/batch-analytics-events.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-154
+SECURITY.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-10
+src/contracts/limits.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-302
+docs/market-research-engine.md
+  s_3b545a03d0fc06::t_72f05a41ef30ce 7-8
+scripts/tsconfig.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-9
+web/src/main.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-355
+.agents/skills/modern-web-guidance/guides/ui-components/spinner.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-179
+src/extensions/agents/chan_researcher.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+tests/ashares-breadth.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-134
+.agents/skills/modern-web-guidance/guides/ui-behaviors/dynamic-sort.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-131
+web/src/dataset-display.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-213
+server/chanlun/cli.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-21
+src/web/research.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-400
+src/data/ashares/rotation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-261
+web/src/ComparisonPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-181
+src/engine/delegation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-566
+src/tools/optimize.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-108
+src/cli/clipboard.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-91
+web/src/comparison.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-151
+src/extensions/agents/leader_observer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/cli/questions.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+.agents/skills/modern-web-guidance/guides/ui-components/copy-button.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-238
+tests/market-method-observations.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-47
+CONTRIBUTING.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-23
+web/src/chart-adjustment.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-30
+web/tests/chart-layers.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-78
+web/public/guide/guide.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-83
+.agents/skills/modern-web-guidance/guides/ui-behaviors/consistent-cross-document-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-259
+src/tools/indicators.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-214
+.agents/skills/modern-web-guidance/guides/security/passkey-management.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-310
+web/tests/instrument-picker.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-193
+src/data/ashares/provider.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-129
+tests/special-workflows.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+src/tools/evidence.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+web/tests/comparison-ui.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-139
+web/src/DatasetBreakdown.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-156
+web/src/rotation.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-149
+.agents/skills/modern-web-guidance/guides/ui-components/persistent-toast-notifications.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-195
+tests/tushare-instruments.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-224
+server/instruments.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-175
+web/src/instrument-search.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-93
+server/rotation_watch_service.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-175
+scripts/validate-chanlun-history.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-165
+.agents/skills/modern-web-guidance/guides/performance/schedule-tasks-by-priority.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-71
+.agents/skills/modern-web-guidance/guides/performance/resolution-optimized-pseudo-elements.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-49
+.agents/skills/modern-web-guidance/guides/html/accessible-web-components.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-61
+specs/skills/market-brief/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+web/tests/studio-playback.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-42
+web/src/flow.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-331
+src/methods/dragon.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-201
+.agents/skills/modern-web-guidance/guides/ui-atoms/single-line-overflow.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-393
+web/src/CandleChart.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-253
+src/engine/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-46
+.agents/skills/modern-web-guidance/guides/ui-atoms/scrollability-affordance-hints.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-278
+src/tools/quote.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-165
+src/tools/portfolio.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-104
+.agents/skills/modern-web-guidance/guides/css/dynamic-sibling-styling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+src/data/yahoo/provider.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-348
+.agents/skills/modern-web-guidance/guides/css/animate-to-intrinsic-sizes.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-134
+web/src/ResearchStudio.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-287
+.agents/skills/modern-web-guidance/guides/visual-design/precise-text-alignment.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-99
+src/data/ashares/breadth.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-185
+src/data/ashares/tushare.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-172
+.agents/skills/modern-web-guidance/guides/forms/brand-consistent-forms.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-255
+server/chanlun/strokes.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-73
+web/package.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-23
+src/engine/compaction.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-194
+web/src/chanlun-layers.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-82
+web/src/RuntimeLogs.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-314
+web/tsconfig.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-13
+.agents/skills/modern-web-guidance/guides/css/calculate-with-intrinsic-sizes.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-209
+.github/ISSUE_TEMPLATE/config.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-2,5,7,10
+.agents/skills/modern-web-guidance/guides/visual-design/adapt-scrollbar-to-contrast-preferences.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-76
+src/cli/output.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-56
+tests/mcp-research.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-27
+web/src/pixel-office.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-215
+web/vite.config.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5
+server/chanlun/snapshot.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+docs/chanlun-validation.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-38
+tests/tushare-catalog.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-175
+.agents/skills/modern-web-guidance/guides/performance/break-up-long-tasks.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-64
+.agents/skills/modern-web-guidance/guides/css/css-layout.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-321
+.agents/skills/modern-web-guidance/guides/ui-atoms/pull-to-reveal.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-84
+.agents/skills/modern-web-guidance/guides/visual-design/customize-scrollbar-color-and-thickness.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-67
+server/review_calculations.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-600
+src/tools/render.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-90
+src/tools/tool-text.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-258
+.agents/skills/modern-web-guidance/guides/security/restrict-outbound-connections.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-169
+src/data/router.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-249
+.agents/skills/modern-web-guidance/guides/html/custom-elements.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-132
+server/chanlun/segments.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-201
+src/models/chatgpt-auth.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-645
+src/compute/screen.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-186
+src/data/capabilities.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-896
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scroll-completion-effects.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-103
+.agents/skills/modern-web-guidance/guides/forms/autofill-sign-in-form.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-145
+.agents/skills/modern-web-guidance/guides/visual-design/visually-stable-font-fallbacks.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+specs/skills/company-snapshot/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/cli/CommandMenu.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-62
+.agents/skills/modern-web-guidance/guides/visual-design/interactive-content-in-3d-scenes.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-444
+.agents/skills/modern-web-guidance/guides/ui-behaviors/interactive-content-reveal.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-127
+specs/skills/relative-valuation/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/tools/evidence-store.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-243
+web/tests/dataset-results.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-147
+.agents/skills/modern-web-guidance/guides/ui-behaviors/animate-element-entry-exit.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-193
+.agents/skills/modern-web-guidance/guides/performance/efficient-background-processing.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-119
+src/cli/Welcome.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-140
+.agents/skills/modern-web-guidance/guides/html/html.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-428
+src/methods/board-tape.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+src/config/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-46
+src/cli/theme-context.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-16
+web/src/comparison-query.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-52
+compose.yaml
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-87
+.agents/skills/modern-web-guidance/guides/performance/deprioritize-background-fetches.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-37
+web/.gitignore
+  s_3b545a03d0fc06::t_4315314ca7abab 1-2
+.agents/skills/modern-web-guidance/guides/ui-atoms/shrinking-header-on-scroll.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-127
+web/src/chart-controls.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+.agents/skills/modern-web-guidance/guides/ui-components/context-menu.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-274
+web/src/TradingCalendar.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+src/engine/memory.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-494
+web/tests/research-config.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-40
+.agents/skills/modern-web-guidance/guides/security/sanitize-untrusted-html.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-105
+.agents/skills/modern-web-guidance/guides/ui-atoms/scroll-progress-indicator.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-131
+scripts/runtime.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-57
+.agents/skills/modern-web-guidance/guides/performance/conditional-async-dependencies.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+src/compute/indicators.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-698
+web/tests/study-layers.browser.html
+  s_3b545a03d0fc06::t_4315314ca7abab 1-83
+src/extensions/agents/ashare_analyst.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-11
+src/data/ashares/comparison.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-124
+web/tests/pixel-office.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-52
+.agents/skills/modern-web-guidance/guides/html/form-associated-custom-elements.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-83
+.agents/skills/modern-web-guidance/guides/forms/forms.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-415
+.agents/skills/modern-web-guidance/guides/ui-atoms/viewport-aware-dropdowns.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-188
+.agents/skills/modern-web-guidance/guides/css/size-aware-styling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-106
+server/settings.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-114
+tsconfig.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-19
+.agents/skills/modern-web-guidance/guides/css/css.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-250
+server/tests/test_chanlun_original_cases.py
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-71
+src/config/history.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-52
+package.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-58
+.agents/skills/modern-web-guidance/guides/visual-design/contrast-color.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-176
+src/extensions/agents/rotation_observer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/web/config-contract.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-17
+web/src/MarketResult.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-11
+web/src/TaskWorkspace.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-571
+.agents/skills/modern-web-guidance/guides/ui-atoms/carousel-slide-effects.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-207
+web/tests/dataset-query.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-156
+specs/skills/performance-comparison/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+web/src/chart-layers.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-133
+src/tools/price-history.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-336
+tests/ashares-data.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-191
+web/src/studio-playback.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-31
+web/src/PixelOffice.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-108
+src/extensions/methods/dragon-tiger/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-8
+src/cli/form/field-state.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-81
+server/snapshots.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-13
+web/src/rotation-heatmap.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-52
+src/cli/args.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+.agents/skills/modern-web-guidance/guides/performance/flicker-free-client-side-ab-testing.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-168
+web/src/useChartView.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+tests/chan-workflow-bridge.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-62
+tests/rotation-data.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-298
+.agents/skills/modern-web-guidance/guides/performance/defer-rendering-heavy-content.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-106
+src/cli/line-editor.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-213
+src/web/relative-closes.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-17
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scroll-entry-exit-effects.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-204
+.agents/skills/modern-web-guidance/guides/html/web-components.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-50
+server/log_redaction.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-91
+.agents/skills/modern-web-guidance/guides/ui-behaviors/interest-triggered-action-previews.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-103
+scripts/changelog-source.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-60
+web/src/ResearchForm.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-345
+src/tools/macro.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-237
+CHANGELOG.md
+  s_3b545a03d0fc06::t_4315314ca7abab 3,5,7,9-13,15,17-19,21,23-25,27,29
+web/src/evidence.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-285
+.agents/skills/modern-web-guidance/guides/ui-components/navigation-drawer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-429
+.agents/skills/modern-web-guidance/guides/ui-atoms/state-aware-sticky-headers.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-148
+.agents/skills/modern-web-guidance/guides/visual-design/shaped-cutouts.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-150
+src/tools/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-34
+.github/workflows/ci.yml
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 64-65
+tests/market-live.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-129
+server/rotation_watch_store.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-106
+.agents/skills/modern-web-guidance/guides/forms/autofill-payment-form.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-142
+.agents/skills/modern-web-guidance/guides/performance/identify-inp-causes.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-105
+server/chanlun/chart.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-63
+.agents/skills/modern-web-guidance/guides/pwa/migrate-web-app-origin.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-96
+.agents/skills/modern-web-guidance/guides/ui-behaviors/physics-based-easing.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-120
+server/chanlun/signals.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-214
+docs/project-handoff.md
+  s_3b545a03d0fc06::t_72f05a41ef30ce 3,22-31,39-45,69-79,84,93-100,104-105,121-128,131,156-159,187-197
+web/tests/specialist-ui.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-77
+biome.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-25
+src/data/ashares/market.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-25
+.agents/skills/modern-web-guidance/guides/visual-design/improve-text-layout-and-legibility.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-77
+src/tools/statements.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-191
+.agents/skills/modern-web-guidance/guides/visual-design/dark-mode.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-350
+src/models/providers.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-163
+src/config/env.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-34
+specs/agents/quant.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+web/src/WorkflowsPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-94
+src/cli/theme.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-236
+.agents/skills/modern-web-guidance/guides/ui-behaviors/interest-triggered-tooltips.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-307
+.agents/skills/modern-web-guidance/guides/ui-components/scrollspy.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-142
+src/extensions/agents/dragon_researcher.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/web/service-log.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+server/chanlun/__init__.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5
+src/data/routes.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-28
+specs/skills/earnings-preview/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/cli/setup/switching.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-59
+src/config/credentials.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-70
+src/cli/transcript-state.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-1145
+.agents/skills/modern-web-guidance/guides/security/digital-signatures.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-235
+server/chanlun/geometry.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-178
+.agents/skills/modern-web-guidance/guides/performance/identify-heavy-scripts.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+scripts/smoke.sh
+  s_3b545a03d0fc06::t_4315314ca7abab 1-67
+web/src/ComparisonResultView.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-163
+.agents/skills/modern-web-guidance/guides/security/verify-email-ownership.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-235
+src/data/tauric/compact.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-108
+.agents/skills/modern-web-guidance/guides/visual-design/visually-texture-content.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-79
+src/extensions/dragon-disclosures.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-109
+src/extensions/methods/limit-sentiment/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-10
+.agents/skills/modern-web-guidance/guides/ui-behaviors/declarative-dialog-popover-control.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-163
+.agents/skills/modern-web-guidance/guides/built-in-ai/language-detection.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-94
+src/web/extensions/mcp-method.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-21
+specs/skills/thesis-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-14
+src/store/lock.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-170
+src/contracts/errors.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-8
+src/extensions/registry.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-115
+src/data/tauric/client.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-285
+.agents/skills/modern-web-guidance/guides/js/calculate-event-differentials.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-117
+web/tests/dataset-breakdown.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-98
+.agents/skills/modern-web-guidance/guides/ui-behaviors/group-element-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-138
+tests/rotation.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-86
+web/src/dataset-results.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-142
+.agents/skills/modern-web-guidance/guides/performance/faster-spa-view-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-82
+.agents/skills/modern-web-guidance/guides/performance/full-session-analytics.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-135
+.agents/skills/modern-web-guidance/guides/performance/optimize-preload-priority.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-41
+server/chanlun/centers.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-234
+.github/workflows/release.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-170
+web/src/chan-range.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-72
+.agents/skills/modern-web-guidance/guides/forms/custom-select-picker-layouts.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-165
+server/worker.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-264
+src/extensions/review-role.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+src/cli/Transcript.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-1136
+.agents/skills/modern-web-guidance/guides/security/passkey-registration.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-186
+src/data/tauric/applications.openapi.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-1721
+web/src/DatasetExplorer.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-446
+src/extensions/special-workflow.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-118
+src/tools/report.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-22
+.agents/skills/modern-web-guidance/guides/ui-components/carousel.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-206
+.agents/skills/modern-web-guidance/guides/forms/slider.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-184
+.agents/skills/modern-web-guidance/guides/ui-components/app-menus.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-231
+.agents/skills/modern-web-guidance/guides/performance/interaction-paint-timing.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-200
+scripts/research-settings.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-14
+specs/skills/filing-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+.agents/skills/modern-web-guidance/guides/ui-components/accordion.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-343
+src/compute/portfolio.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-159
+.agents/skills/modern-web-guidance/guides/ui-behaviors/move-dom-element-without-losing-state.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+.agents/skills/modern-web-guidance/guides/built-in-ai/prompt-api.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-402
+.agents/skills/modern-web-guidance/guides/built-in-ai/language-model.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-402
+.agents/skills/modern-web-guidance/guides/forms/validate-input-after-interaction.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-406
+web/tests/review-desk.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-185
+src/cli/match.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-65
+src/tools/tauric-view.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-151
+src/tools/corporate-actions.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-84
+scripts/compile.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-53
+web/src/DatasetResults.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-177
+.agents/skills/modern-web-guidance/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-90
+.agents/skills/modern-web-guidance/guides/performance/optimize-script-priority.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-38
+web/src/review-desk.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+.agents/skills/modern-web-guidance/guides/css/responsive-design.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-16
+src/tools/news.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-263
+.agents/skills/modern-web-guidance/guides/css/usage-aware-component-variations.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-108
+web/tests/evidence-panel.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-208
+.agents/skills/ub-mode/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-152
+web/src/RotationView.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-208
+.agents/skills/modern-web-guidance/guides/ui-behaviors/platform-controls-dismiss-dialog.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-50
+src/engine/calendar.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-25
+.agents/skills/modern-web-guidance/guides/security/secure-external-subresources.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-202
+.agents/skills/modern-web-guidance/guides/ui-behaviors/light-dismiss-a-dialog.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-89
+src/cli/session-host.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-32
+.agents/skills/modern-web-guidance/guides/forms/autofill-highlight-inputs.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-63
+.agents/skills/modern-web-guidance/guides/webmcp/webmcp.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-45
+web/src/instrument-selection.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-30
+.agents/skills/modern-web-guidance/guides/ui-behaviors/sortable-table.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-157
+.github/dependabot.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-31
+server/comparisons.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-33
+.agents/skills/modern-web-guidance/guides/visual-design/apply-webgl-shaders.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-277
+src/data/tauric/openapi.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-22444
+web/src/style.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-1105
+web/src/pixel-state.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-179
+src/extensions/agents/limit_observer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+docs/usage.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-182
+.agents/skills/modern-web-guidance/guides/security/validate-origins.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-197
+.agents/skills/modern-web-guidance/guides/visual-design/custom-text-decorations.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-336
+tests/tushare-agent.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-98
+.agents/skills/modern-web-guidance/guides/accessibility/respect-os-text-scale.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-127
+src/methods/chan.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-37
+.agents/skills/modern-web-guidance/guides/ui-behaviors/drag.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-118
+.agents/skills/modern-web-guidance/guides/ui-components/progress.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-181
+.github/ISSUE_TEMPLATE/bug-report.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-2,4-5,11,15,17,19-21,24-25,27-48,52,54-55,57,59-60,64,66-75,77,79-81
+.agents/skills/modern-web-guidance/guides/security/security.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-429
+licenses/OFL-JetBrainsMono.txt
+  s_3b545a03d0fc06::t_4315314ca7abab 1-93
+.agents/skills/modern-web-guidance/guides/css/design-token-reactivity.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-176
+src/data/errors.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-53
+.agents/skills/modern-web-guidance/guides/security/passkey-conditional-create.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-139
+src/cli/report/layout.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-165
+tests/execution-calendar.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-95
+server/chanlun/comparison.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-129
+src/compute/risk.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-347
+src/agents/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-9
+.agents/skills/modern-web-guidance/guides/html/styling-web-components.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-130
+.agents/skills/modern-web-guidance/guides/forms/ime-safe-enter-submit.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-115
+src/cli/report/report.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-66
+web/src/StudyLayers.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-73
+.agents/skills/modern-web-guidance/guides/wasm/cpp-on-the-web.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-187
+.agents/skills/modern-web-guidance/guides/visual-design/expose-canvas-content-to-browser-features.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-432
+assets/tauric-logo-dark.svg
+  s_3b545a03d0fc06::t_4315314ca7abab 1-67
+.agents/skills/modern-web-guidance/guides/security/client-side-encryption.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-302
+web/tests/ResearchFlow.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-135
+docs/research-extensions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-22
+src/cli/markdown.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-448
+src/agents/agent-file.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-96
+src/data/tauric/markets.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-79
+web/src/ResearchSettings.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-325
+.agents/skills/modern-web-guidance/guides/user-experience/form-factor-adaptation.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-120
+scripts/npm/launcher.js
+  s_3b545a03d0fc06::t_4315314ca7abab 1-52
+.agents/skills/modern-web-guidance/guides/ui-behaviors/same-document-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-177
+src/methods/market-observations.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-173
+web/src/task-data.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-126
+.agents/skills/modern-web-guidance/LICENSE
+  s_3b545a03d0fc06::t_4315314ca7abab 1-202
+server/rotation_watch.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-121
+src/data/ashares/datasets.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-90
+src/tools/risk.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-215
+src/data/tauric/applications.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-181
+.agents/skills/modern-web-guidance/guides/performance/calculate-total-foreground-time.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+src/data/ashares/rotation-metrics.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-173
+.agents/skills/modern-web-guidance/guides/performance/deliver-optimized-decorative-images.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+src/cli/main.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-480
+src/extensions/methods/chan-theory/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-10
+web/src/EvidencePanel.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-336
+src/data/ashares/exchanges.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-8
+src/models/ai-sdk.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-485
+web/src/evidence-bars.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+pyproject.toml
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 9
+src/compute/series.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+src/cli/update-prompt.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+src/tools/technicals.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-84
+src/config/paths.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-83
+.agents/skills/modern-web-guidance/guides/js/capture-location-agnostic-data.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-149
+src/tools/prediction-markets.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-139
+src/contracts/agent-hues.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-31
+src/cli/Footer.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-95
+assets/tauric-logo.svg
+  s_3b545a03d0fc06::t_4315314ca7abab 1-67
+scripts/install.sh
+  s_3b545a03d0fc06::t_4315314ca7abab 1-110
+.agents/skills/modern-web-guidance/guides/ui-behaviors/drag-and-drop.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-108
+.github/workflows/pages.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+src/config/settings.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-523
+.agents/skills/modern-web-guidance/guides/visual-design/color.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-43
+src/extensions/price-review.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-48
+src/tools/calc.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+.agents/skills/modern-web-guidance/guides/css/selector-atrule-combinations.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-150
+.agents/skills/modern-web-guidance/guides/js/coordinate-global-events.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-80
+.agents/skills/modern-web-guidance/guides/ui-atoms/position-aware-tooltips.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-183
+.agents/skills/modern-web-guidance/guides/forms/required-field-feedback.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-317
+src/cli/updates.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-228
+src/tools/ashare-market.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-104
+src/cli/subcommands.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-205
+.agents/skills/modern-web-guidance/guides/visual-design/export-html-media-from-canvas.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-326
+.agents/skills/modern-web-guidance/guides/ui-behaviors/spatial-navigation.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-65
+src/data/ashares/comparison-data.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-211
+src/tools/valuation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-389
+src/engine/session.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-826
+.agents/skills/modern-web-guidance/guides/ui-behaviors/parallax-scroll-effects.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-233
+scripts/start-console.ps1
+  s_3b545a03d0fc06::t_4315314ca7abab 1-106
+src/extensions/audit-price-series.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-114
+web/tests/icbc-experiment.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-33
+docs/history-and-portfolio.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-26
+.github/workflows/build.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-37
+server/requirements.txt
+  s_3b545a03d0fc06::t_4315314ca7abab 1-3
+specs/agents/equity.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+web/tests/pixel-state.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-184
+.agents/skills/modern-web-guidance/guides/built-in-ai/summarizer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-160
+tests/tushare-datasets.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-89
+server/chanlun/comparison_diff.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-68
+server/market_experiments.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-179
+.agents/skills/modern-web-guidance/guides/css/child-state-based-styling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-103
+src/cli/report/pdf.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-422
+.agents/skills/modern-web-guidance/guides/ui-components/persistent-app-tours.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-194
+.agents/skills/modern-web-guidance/guides/visual-design/browser-ui-theming.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-43
+.github/ISSUE_TEMPLATE/data-issue.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5,10-11,14-15,17-18,22,24-25,28-29,31-32
+.agents/skills/modern-web-guidance/guides/ui-behaviors/motion.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-97
+web/src/flow-model.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-146
+.agents/skills/modern-web-guidance/guides/ui-atoms/responsive-table.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-122
+.agents/skills/ub-mode/README.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-20
+.agents/skills/modern-web-guidance/guides/ui-behaviors/2d-panning.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-153
+web/src/ChanlunChart.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-134
+src/cli/interactive.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-332
+src/tools/instruments.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-78
+src/models/provider-facts.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-3
+web/src/instrument-picker.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-172
+docs/chanlun-cases/original-054.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-14
+.github/ISSUE_TEMPLATE/feature-request.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-2,4-5,11,23-24
+src/cli/form/form-ui.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-61
+README.md
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 2-7,11-15,19,23-31,34,37,40,42,44,46,48-49,51,54,57,59,62,65,67,69-74,76-77,79,81-82,84-91,93,95,98,101,103-104,106-111,113,115-120,122-123,125,127-130,132,136-141,144-147
+src/models/model-default.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-75
+src/tools/references.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-203
+web/src/method-overlays.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-38
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scrollytelling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-185
+.agents/skills/modern-web-guidance/guides/ui-components/tabs.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-371
+src/store/private-file.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-98
+src/tools/fiscal.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-63
+web/src/RotationWatch.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-241
+.agents/skills/modern-web-guidance/guides/forms/autofill-sign-up-form.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-155
+src/models/scrub.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-32
+tsconfig.build.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5
+web/src/dataset-query.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-122
+src/engine/settlement.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-152
+src/compute/expression.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-374
+.agents/skills/modern-web-guidance/guides/ui-components/breadcrumbs.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-168
+src/extensions/methods/price-evidence-review/references/coverage.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1
+.agents/skills/modern-web-guidance/guides/ui-atoms/icons.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-291
+.agents/skills/modern-web-guidance/guides/user-experience/content-first-noise-reduction.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-157
+.agents/skills/modern-web-guidance/guides/webmcp/agentic-forms.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-127
+src/cli/ChatApp.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-1025
+server/chanlun/api.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-125
+src/tools/preview.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-319
+.agents/skills/ub-mode/LICENSE
+  s_3b545a03d0fc06::t_4315314ca7abab 1-21
+web/src/ReplayPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-368
+src/cli/lex.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+.agents/skills/modern-web-guidance/guides/ui-behaviors/swipe-to-reveal.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-224
+src/contracts/product.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-16
+web/src/return-line.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-73
+.agents/skills/modern-web-guidance/guides/ui-behaviors/animate-to-from-top-layer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-252
+web/src/research-settings.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-34
+tests/mcp-lifecycle.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-207
+src/extensions/chan-workflow.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-234
+.agents/skills/modern-web-guidance/guides/forms/select-menu-interaction.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-310
+.agents/skills/modern-web-guidance/guides/html/shadow-dom.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-79
+specs/agents/risk.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+src/data/ashares/symbols.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-6
+tests/market-agent.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-32
+.agents/skills/modern-web-guidance/NOTICE.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5
+specs/skills/dcf-valuation/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+server/api.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-344
+src/web/extensions/mcp-method-server.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-21
+src/contracts/events.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-318
+web/src/breadth.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-29
+.agents/skills/modern-web-guidance/guides/css/atrule-support-conditionals.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-146
+src/web/runtime-settings.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-51
+.agents/skills/modern-web-guidance/guides/ui-components/card.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-132
+AGENTS.md
+  s_3b545a03d0fc06::t_72f05a41ef30ce 1,5,9-11,20,22,24-63
+docs/install.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-48
+src/cli/setup/sync-question.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-23
+.agents/skills/modern-web-guidance/guides/forms/rich-media-picker.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-184
+.agents/skills/modern-web-guidance/guides/js/js.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-394
+.agents/skills/modern-web-guidance/guides/ui-atoms/component-specific-light-dark-theme.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-184
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scroll-target-on-load.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-56
+.agents/skills/modern-web-guidance/guides/webmcp/agentic-javascript-tools.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-495
+web/src/research-config.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-40
+.agents/skills/modern-web-guidance/guides/security/passkey-authentication.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-223
+src/cli/stream-split.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-130
+web/src/TaskActions.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-82
+src/store/index.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-5
+server/chart_layers.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-134
+tests/dragon-disclosures.test.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-55
+web/src/WorkflowExtensions.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-53
+src/tools/filings.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-242
+.agents/skills/modern-web-guidance/guides/ui-behaviors/dynamic-sibling-animations.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-86
+src/extensions/ordered-workflow.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-134
+web/src/runtime-logs.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-197
+.agents/skills/modern-web-guidance/guides/ui-components/dialog.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-230
+.agents/skills/modern-web-guidance/guides/accessibility/accessible-generated-content.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-41
+server/chanlun/projection.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-46
+.agents/skills/modern-web-guidance/guides/ui-components/dark-mode-toggle.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-138
+web/src/ChanObject.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-96
+scripts/tushare.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-166
+src/agents/loop.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-606
+src/tools/ashare-comparison.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-98
+web/tests/runtime-logs.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-119
+web/tests/task-management.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-69
+src/cli/list.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-54
+.github/workflows/npm.yml
+  s_3b545a03d0fc06::t_4315314ca7abab 1-74
+src/web/extensions/mcp.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-147
+src/models/openai-compatible.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-80
+.agents/skills/modern-web-guidance/guides/visual-design/complex-shapes.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-75
+docs/specialist-research.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+specs/skills/risk-assessment/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+server/chanlun/replay.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-42
+src/cli/setup/setup-actions.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-94
+.dockerignore
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 16-30
+server/store.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-335
+.agents/skills/modern-web-guidance/guides/accessibility/accessible-error-announcement.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-302
+.agents/skills/modern-web-guidance/guides/ui-behaviors/highlight-text-ranges.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-139
+.agents/skills/modern-web-guidance/guides/visual-design/visual-effects.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-114
+server/runtime_logs.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-213
+web/src/research-studio.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-265
+specs/skills/scenario-analysis/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/compute/correlation.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-73
+docs/v1-research-contract.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-39
+web/src/workflows.css
+  s_3b545a03d0fc06::t_4315314ca7abab 1-240
+web/src/useResearch.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-139
+.agents/skills/modern-web-guidance/guides/performance/optimize-image-priority.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-73
+.agents/skills/modern-web-guidance/guides/ui-atoms/scroll-position-aware-elements.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-136
+src/headless/run.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-118
+licenses/OFL-EncodeSansExpanded.txt
+  s_3b545a03d0fc06::t_4315314ca7abab 1-93
+web/tests/rotation-ui.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-17
+web/src/ReturnChart.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-95
+web/src/TradeChart.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-111
+src/cli/setup/SetupSteps.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-137
+src/compute/optimize.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-597
+deploy/console.Dockerfile
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-41
+docs/models.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-71
+web/src/InstrumentResults.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-124
+assets/taxonomy.svg
+  s_3b545a03d0fc06::t_4315314ca7abab 1-245
+specs/skills/sector-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+web/src/IcbcExperiment.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-81
+server/reviews.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-146
+src/cli/frame.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-58
+.agents/skills/modern-web-guidance/guides/ui-behaviors/directional-navigation-transitions.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-128
+src/store/log.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-154
+scripts/validate-chanlun-cases.py
+  s_3b545a03d0fc06::t_4315314ca7abab 1-147
+.agents/skills/modern-web-guidance/guides/forms/branded-select-styling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-115
+.agents/skills/modern-web-guidance/guides/ui-components/menu.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-430
+.agents/skills/modern-web-guidance/guides/performance/detect-initial-visibility-state.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-101
+.agents/skills/modern-web-guidance/guides/css/fluid-scaling.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-82
+src/contracts/dates.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-58
+.agents/skills/modern-web-guidance/guides/forms/animated-select-picker.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-185
+.agents/skills/modern-web-guidance/guides/css/style-parent-with-has.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-345
+web/tests/chanlun-layers.test.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-39
+.agents/skills/modern-web-guidance/guides/performance/defer-work-until-scroll-ends.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-78
+.agents/skills/modern-web-guidance/guides/ui-behaviors/scroll-snap-state-sync.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-123
+src/data/ashares/sample.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-13
+web/src/InstrumentPicker.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-227
+src/cli/commands.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-418
+src/contracts/model.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-227
+src/contracts/messages.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-908
+.agents/skills/modern-web-guidance/guides/security/local-network-access.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-192
+src/cli/Composer.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-89
+src/cli/setup/setup-flows.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-463
+specs/skills/earnings-review/SKILL.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+src/tools/catalog.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-101
+src/config/limits.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-167
+web/src/MarketPage.tsx
+  s_3b545a03d0fc06::t_4315314ca7abab 1-172
+.agents/skills/modern-web-guidance/guides/forms/form-fields-automatically-fit-contents.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-122
+deploy/console.Dockerfile.dockerignore
+  s_3b545a03d0fc06::t_e4f91bfeb47e8c 1-34
+src/cli/self-update.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-243
+src/engine/factory.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-373
+.agents/skills/modern-web-guidance/guides/ui-components/progress-ring.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-196
+server/market_experiment_viewer.html
+  s_3b545a03d0fc06::t_4315314ca7abab 1-295
+.agents/skills/modern-web-guidance/guides/ui-components/toolbar.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-286
+src/web/worker.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-39
+src/extensions/catalog.json
+  s_3b545a03d0fc06::t_4315314ca7abab 1-427
+.agents/skills/modern-web-guidance/guides/ui-behaviors/persistent-top-layer-ui.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-50
+src/models/hosted.ts
+  s_3b545a03d0fc06::t_4315314ca7abab 1-280
+src/extensions/agents/price_reviewer.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-12
+.agents/skills/modern-web-guidance/guides/ui-components/navbar.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-290
+specs/agents/macro.md
+  s_3b545a03d0fc06::t_4315314ca7abab 1-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "ai_metrics_version": "2.0.6",
+  "base_commit_sha": "6aa4192c417486be3935a31433c8c14d1db2aece",
+  "prompts": {},
+  "sessions": {
+    "s_3b545a03d0fc06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a4d-7a1c-7543-8ed2-91738f9d3d6e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "liushuai37 <m15503698480@163.com>"
+    }
+  }
+}
