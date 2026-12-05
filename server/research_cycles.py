@@ -13,6 +13,7 @@ from sqlalchemy import JSON, Column, ForeignKey, Index, Integer, String, Table, 
 from . import cockpit_archive, framework_instances, research_materials
 from .automatic_research import signals
 from .cycle_metrics import cycle_metrics
+from .cycle_risk import position_alerts
 from .market_collection import SHANGHAI
 from .portfolio import check_day, fills, ledger_query, public_fill
 from .portfolio_sessions import balance, monitor_samples, trade_links
@@ -221,7 +222,7 @@ def _evidence(conn, session, runs, rows, day, now):
     evidence = {"asOf": day, "knownAt": now.isoformat(), "runs": list(selected.values()),
                 "trades": [public_fill(r) for r in rows], "signals": [], "frameworks": [],
                 "materials": [], "observations": [], "cockpits": [], "evaluations": [],
-                "monitorAlerts": _risk_samples(conn, session, rows, day, now)}
+                "monitorAlerts": _risk_samples(conn, session, rows, day, now) + position_alerts(conn, session, rows, day, now)}
     evidence["coverage"] = {"reports": "captured" if any(r["reportAvailable"] for r in selected.values()) else "unrecorded",
                             "initialSignal": "unrecorded"}
     if not ids:
@@ -244,6 +245,7 @@ def _evidence(conn, session, runs, rows, day, now):
         run["materialCoverage"] = "captured" if rid in captured else "unrecorded"
     context = cockpit_archive.run_context
     snapshots = cockpit_archive.snapshots
+    seen_alerts = {(a["alertId"], a["kind"]) for a in evidence["monitorAlerts"] if a.get("alertId")}
     for r in conn.execute(select(context.c.task, snapshots.c.id, snapshots.c.payload)
                           .select_from(context.join(snapshots)).where(context.c.task.in_(ids)).order_by(context.c.task)):
         snapshot = cockpit_archive.decode(r)
@@ -254,7 +256,13 @@ def _evidence(conn, session, runs, rows, day, now):
                 continue
             if alert.get("runId") and alert["runId"] not in ids:
                 continue
-            evidence["monitorAlerts"].append({"source": "cockpit", "runId": r.task, "snapshotId": r.id,
+            alert_id = alert.get("alertId")
+            if alert_id:
+                identity = (alert_id, (alert.get("kind") or "").removeprefix("dynamic_exit_"))
+                if identity in seen_alerts:
+                    continue
+                seen_alerts.add(identity)
+            evidence["monitorAlerts"].append({"source": "cockpit", "runId": r.task, "snapshotId": r.id, "alertId": alert_id,
                                               "day": snapshot["asOf"], "kind": alert.get("kind"), "count": 1,
                                               "firstAt": alert.get("at"), "lastAt": alert.get("at"), "message": alert.get("message")})
     for r in conn.execute(select(evaluations).where(evaluations.c.task.in_(ids))

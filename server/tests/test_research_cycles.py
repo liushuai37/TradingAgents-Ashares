@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,9 +11,9 @@ from pydantic import ValidationError
 from sqlalchemy import func, insert, select
 
 from server import research_cycles as cycles
-from server import cockpit_archive, framework_instances, research_materials
+from server import cockpit_archive, framework_instances, position_risk, research_materials
 from server.automatic_research import rules, signals
-from server.portfolio import Fill, record_fill
+from server.portfolio import Fill, ledger_query, record_fill
 from server.portfolio_sessions import monitor_samples
 from server.reviews import evaluations
 from server.store import Store, price_series, session_archives, task_states, tasks
@@ -101,6 +101,36 @@ class ResearchCycleTests(unittest.TestCase):
         self.assertEqual(self.close(result["id"]), archive)
         with self.assertRaises(HTTPException):
             self.decision("trade", key="later")
+
+    def test_fixed_price_alerts_keep_their_own_session_and_rule_after_sale(self):
+        self.research(self.sid, "initial", "2025-11-03")
+        decision_id = self.decision("trade")["id"]
+        now = datetime.fromisoformat("2025-11-04T12:00:00+08:00")
+        self.enterContext(patch.object(position_risk, "_now", side_effect=lambda: now))
+        self.enterContext(patch("server.portfolio_sessions.utc_stamp", side_effect=lambda: position_risk._stamp(now)))
+        for sid, strategy in ((self.sid, "策略甲"), (self.other, "策略乙")):
+            self.trade(sid, "buy-" + strategy, "buy", "2025-11-04", strategy=strategy)
+            with self.store._write() as conn:
+                revision = position_risk.read_risk(conn, "offline", self.stock, strategy)["revision"]
+                position_risk.set_risk(conn, "offline", self.stock, strategy, position_risk.RiskInput(
+                    expectedRevision=revision, stopLoss="9", takeProfit=None, reason=strategy), strategy)
+        now = now.replace(hour=15, minute=1)
+        quote = {"kind": "saved-daily", "date": "2025-11-04", "price": "8.5", "currency": "CNY",
+                 "priceBasis": "unadjusted", "source": "隔离账本测试", "dataVersion": "offline/e1",
+                 "quotedAt": now.replace(minute=0).isoformat(), "availableAt": now.isoformat()}
+        with self.store._write() as conn:
+            sample = {"checkedAt": now.isoformat(), "asOf": "2025-11-04", "result": "observed", "quote": quote}
+            position_risk.evaluate_rules(conn, "offline", self.stock, sample, conn.execute(ledger_query("offline")).mappings())
+            fired = position_risk.read_risk(conn, "offline", self.stock, "策略甲")["lastEvaluation"]
+            self.assertIsNotNone(fired["alertId"])
+        now = datetime.fromisoformat("2025-11-06T11:00:00+08:00")
+        self.trade(self.sid, "sell", "sell", "2025-11-06")
+        with patch("server.cycle_prices.collect_cycle_prices", return_value=({}, None, None)):
+            review = self.review(decision_id)
+        alerts = review["evidence"]["monitorAlerts"]
+        self.assertEqual([(a["strategy"], a["alertId"]) for a in alerts], [("策略甲", fired["alertId"])])
+        self.assertEqual(alerts[0]["riskEvidence"]["rule"]["sessionId"], self.sid)
+        self.assertEqual(alerts[0]["riskEvidence"]["evaluation"]["quote"]["dataVersion"], "offline/e1")
 
     def test_no_trade_requires_frozen_later_observation_from_this_session_and_stock(self):
         self.research(self.sid, "initial", "2025-11-03")

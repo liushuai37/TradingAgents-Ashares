@@ -12,6 +12,7 @@ from .market_collection import SHANGHAI, _read_monitor
 from .portfolio import account_holdings, fills, ledger_query, marks, rounded, strategy_holdings
 from .portfolio_sessions import monitor_samples, monitors
 from .position_risk import evaluate_rules, needs_daily_check
+from .position_exit import evaluate_exit, prepare_exit
 from .store import run_checkpoints, task_states
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,8 @@ def _minute_with_previous(symbol, quote, previous):
 def shared_quote(symbol, now):
     local = now.astimezone(SHANGHAI)
     phase, previous = _market_session(symbol, local)
+    expected_close = local.date() if phase == "post_close" else previous if phase != "calendar_unknown" else None
+    expected_close = expected_close.isoformat() if expected_close else None
     minute_missing = False
     if phase in ("trading", "lunch"):
         try:
@@ -167,7 +170,7 @@ def shared_quote(symbol, now):
         except HTTPException:
             quote = None
         if quote:
-            return {**_minute_with_previous(symbol, quote, previous), "marketPhase": phase}
+            return {**_minute_with_previous(symbol, quote, previous), "marketPhase": phase, "expectedCloseDate": expected_close}
         minute_missing = True
     # Historical replays before the close must never use the current day's end-of-day quote.
     end = local.date() if local.time() >= time(15) else local.date() - timedelta(days=1)
@@ -181,9 +184,9 @@ def shared_quote(symbol, now):
             if previous and quote and quote["date"] == previous.isoformat():
                 minute.update(previousClose=quote["price"], previousCloseDate=quote["date"],
                               previousCloseVersion=quote["dataVersion"])
-            return {**minute, "marketPhase": "awaiting_daily_close"}
+            return {**minute, "marketPhase": "awaiting_daily_close", "expectedCloseDate": expected_close}
         minute_missing = True
-    return {**quote, "marketPhase": phase, "minuteMissing": minute_missing} if quote else None
+    return {**quote, "marketPhase": phase, "minuteMissing": minute_missing, "expectedCloseDate": expected_close} if quote else None
 
 
 def _suspension_status(symbol,quote,at):
@@ -249,6 +252,7 @@ def evaluate(store, mode, symbol, at=None):
     except (HTTPException, KeyError, TypeError, ValueError, InvalidOperation):
         failure = "无法读取或核验行情服务的报价。"
         quote = None
+    exits = prepare_exit(store,mode,symbol,started)
     with store._write() as conn:
         enabled = conn.scalar(select(monitors.c.enabled).where(monitors.c.mode == mode, monitors.c.symbol == symbol))
         if not enabled or conn.scalar(select(monitor_samples.c.minute).where(match)):
@@ -280,6 +284,7 @@ def evaluate(store, mode, symbol, at=None):
         conn.execute(insert(monitor_samples).values(mode=mode, symbol=symbol, minute=minute, day=day,
                                                     recorded_at=stamp, sample=sample))
         evaluate_rules(conn,mode,symbol,sample,rows)
+        evaluate_exit(conn,mode,symbol,sample,rows,exits)
         return sample
 
 

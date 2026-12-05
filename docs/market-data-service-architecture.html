@@ -58,6 +58,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#daily-framework-sync">13. 日终行情如何进入海龟研究</a></li>
 <li><a href="#research-history">14. 历史判断与交易结果检索</a></li>
 <li><a href="#position-risk">15. 分策略持仓的止盈止损监控</a></li>
+<li><a href="#research-exits">16. 持仓的动态研究退出条件</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -713,6 +714,27 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p>另一笔隔离测试使用工行 9.10 元的未复权收盘价模拟买入 100 股。研究助手通过 MCP 读到同一会话中已有的 10.20 元止盈价，并提交增设 8.75 元止损的草案。操作者确认前，原规则版本仍有效；确认后产生一个新版本，同时保留原止盈价。重复确认回到同一份修订记录。</p>
 <p>正式日线使用同一发布版本的停复牌表核对收盘价。本机共享行情版本 28 中，工行在 2007-04-04、2008-01-18 和 2008-03-26 同时留有报价和全天停牌标记，三天均标为冲突，风控等待核实。2026-12-04 的 9.16 元收盘价通过同版核验。</p>
 <p>止盈止损在本系统产生风险提醒。账户中的卖出成交、数量、价格及费用以实际录入的交易记录为准。<a href="http://127.0.0.1:8000/#view=portfolio">打开交易复盘与组合</a> · <a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=601398.SH&amp;minuteDate=2026-12-02&amp;minuteView=recovery">核对工行原始分钟归档</a></p>
+</section>
+<section aria-labelledby="research-exits"><h2 id="research-exits">16. 持仓的动态研究退出条件</h2>
+<p>在「交易复盘与组合」选择具体的股票和策略，打开持仓风控。固定止损以一个未复权人民币价格为阈值。动态条件则引用已启用的研究框架实例，随已发布的行情和框架状态重新判定。首批可选海龟日线 20/10、55/20 两种实例，每个持仓周期可选择全部退出、通道退出或保护性退出。</p>
+<div class="table-scroll" role="region" aria-label="动态退出监控的证据流" tabindex="0"><table>
+<thead><tr><th scope="col">环节</th><th scope="col">使用者可以核对的内容</th></tr></thead><tbody>
+<tr><th scope="row">设置</th><td>选择同股的框架实例和退出条件，填写人工理由或选择报告依据。报告可以单独作为依据，系统保存本会话已完成报告及其中实际读取的框架观察。研究助手通过会话提交的修改草案由操作者确认后生效。</td></tr>
+<tr><th scope="row">判断</th><td>海龟使用后复权收盘价和已归档的规则状态确定退出类型。界面同时提供框架版本、行情版本与数据取得时间。等待收盘、证据缺失或陈旧时会说明原因。</td></tr>
+<tr><th scope="row">留存</th><td>同一退出事件重复轮询保留首次提醒。判断、原始事件、适用的规则和来源可以从策略持仓查看。清仓后的会话复盘仍能核对当时的提醒。新的持仓周期需重新选择条件。</td></tr>
+</tbody></table></div>
+<p>退出提醒本身只记录研究条件的变化。框架中的单位数是模型状态，账户中的实际持仓、成交价及卖出数量仍由人工成交记录核算。</p>
+<h3>工行 2026-06-16 收盘退出复验</h3>
+<p>已校验的 601398.SH 日线整包于 12 月 3 日 23:44（上海）取得，不能用来声称系统 6 月 16 日曾实时收到信号。隔离回放保留整包的日线、复权因子、停牌和交易日历原始行，将截至 6 月 15 日、16 日的两次发布分别设为当日 15:02。两个模拟策略同股各持 100 股，均引用海龟 20/10。</p>
+<div class="table-scroll" role="region" aria-label="工商银行真实日线退出回放结果" tabindex="0"><table>
+<thead><tr><th scope="col">时点</th><th scope="col">实际观察</th></tr></thead><tbody>
+<tr><th scope="row">6 月 16 日 15:01</th><td>当日版本尚未发布，两组都没有当日退出提醒。</td></tr>
+<tr><th scope="row">15:03 至 15:05</th><td>未复权收盘 7.42 元，后复权收盘 18.95439。框架确认保护性退出，假设单位从 4 变为 0。监控保护性退出的策略出现 1 条提醒，只监控通道退出的策略为 0 条。重复轮询后提醒数量一致。</td></tr>
+<tr><th scope="row">6 月 17 日模拟清仓后</th><td>保护性退出策略的会话复盘保留了报警时的规则及原始框架事件，可核对数据版本；另一策略的复盘没有这条报警。</td></tr>
+</tbody></table></div>
+<p>安装工行 2026-12-02 日线归档后可从仓库根目录运行 <code>python -m unittest -v server.tests.test_icbc_position_exit</code> 复验。</p>
+<p>另用工行 12 月 2 日的真实收盘价 9.10 元在隔离账户模拟买入 100 股。第一轮研究经实际执行器和本机测试模型取得框架观察，报告引用证据 <code>e1</code>，其中后复权退出下轨为 23.01。第二轮在同一会话中读取该报告与冻结观察，提出动态退出条件草案。人工确认后才产生规则新版本，重复确认返回同一条修订，实际账本仍为 100 股。</p>
+<p><a href="http://127.0.0.1:8000/#view=portfolio&amp;panel=risk&amp;mode=tushare&amp;symbol=601398.SH">打开工行策略持仓风控</a></p>
 </section>
 <a class="back" href="#top">返回顶部</a>
 </main></div>

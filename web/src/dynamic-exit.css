@@ -1,0 +1,54 @@
+.exit-panel summary {
+  color: var(--green);
+  font-weight: 600;
+}
+.exit-panel details {
+  margin: 10px 0;
+}
+.exit-panel pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.exit-editor {
+  margin: 15px 0;
+}
+.exit-editor form {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.exit-editor .risk-fields label {
+  max-width: none;
+  flex: 1 1 190px;
+}
+.exit-editor select,
+.exit-editor input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.exit-source-mode,
+.exit-source-pick > label {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  max-width: 650px;
+}
+.exit-source-pick {
+  padding: 2px 12px 12px;
+  border-left: 2px solid var(--line);
+}
+.exit-editor .risk-reason {
+  margin-top: 12px;
+}
+.exit-log {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.exit-evidence {
+  font-size: 14px;
+}

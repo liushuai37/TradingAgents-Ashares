@@ -11,6 +11,7 @@ from .framework_instances import instance_changes, instances
 from .market_collection import SHANGHAI
 from .portfolio import Mode, check_day, portfolio, rounded
 from .portfolio_sessions import monitor_changes, monitor_samples, sample_state, set_monitor
+from .position_exit import exit_overview
 from .position_risk import risk_overview
 from .store import events, extension_evidence, run_checkpoints, session_runs, task_states, tasks
 
@@ -194,6 +195,7 @@ def portfolio_section(store, mode, as_of: date, known_at: datetime | None = None
         signals = _signals(conn, mode, day, at, symbols)
         activity = _recent_activity(conn, mode, day, at)
         alerts = risk_overview(conn, mode, as_of, at, book["strategyPositions"])
+        alerts.extend(exit_overview(conn, mode, as_of, at, book["strategyPositions"]))
 
     strategies = defaultdict(list)
     for position in book["strategyPositions"]:

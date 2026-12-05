@@ -33,6 +33,7 @@ from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
 from .session_risk import router as session_risk_router
+from .session_exit import router as session_exit_router
 from .minute_frameworks import monitor_minutes, router as minute_framework_router
 from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
@@ -181,6 +182,7 @@ app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)
 app.include_router(session_risk_router)
+app.include_router(session_exit_router)
 app.include_router(session_proposals_router)
 app.include_router(material_router)
 app.include_router(material_proposal_router)

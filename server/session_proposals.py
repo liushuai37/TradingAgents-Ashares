@@ -14,7 +14,7 @@ from .portfolio_cash import CashMovement, record_movement
 from .store import schema, session_archives
 
 router = APIRouter(prefix="/api/research/sessions")
-Operation = Literal["record_trade", "record_cash_flow", "set_stop_loss", "set_take_profit"]
+Operation = Literal["record_trade", "record_cash_flow", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]
 CycleOperation = Literal["record_decision", "record_review", "close_research_cycle"]
 Status = Literal["pending", "confirmed", "rejected", "expired"]
 proposals = Table("research_ledger_proposals", schema,
@@ -79,6 +79,11 @@ def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dic
         return create_draft(store, session_id, anchor_id, operation, lease,
                             lambda conn, job: risk_payload(conn, store, job, operation, supplied),
                             validate_new=check_current_position)
+    if operation == "set_dynamic_exit":
+        from .session_exit import check_latest, exit_payload
+        store = request.app.state.store
+        return create_draft(store, session_id, anchor_id, operation, lease,
+                            lambda conn, job: exit_payload(conn, store, job, supplied), validate_new=check_latest)
     return create_draft(request.app.state.store, session_id, anchor_id, operation, lease,
                         lambda _conn, job: draft_payload(operation, supplied, job))
 
@@ -133,6 +138,9 @@ def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reje
 
 
 def book_ledger(conn, store, row, key):
+    if row["operation"] == "set_dynamic_exit":
+        from .session_exit import apply_exit
+        return apply_exit(conn, row, key)
     if row["operation"] in ("set_stop_loss", "set_take_profit"):
         from .session_risk import apply_risk
         return apply_risk(conn, row, key)

@@ -100,15 +100,16 @@ class Visibility:
     def by(self, column):
         return self.timestamp(column) <= self.bound
 
-    def array(self, value, name):
+    def array(self, value, name, *, text=False):
         if self.pg:
             items = case((func.json_typeof(value) == "array", value), else_=literal([], JSON))
-            return func.json_array_elements(items).table_valued("value").alias(name)
+            expand = func.json_array_elements_text if text else func.json_array_elements
+            return expand(items).table_valued("value").alias(name)
         items = case((func.json_type(value) == "array", value), else_=literal("[]"))
         return func.json_each(items).table_valued("value").alias(name)
 
 
-def _runs(filters, vis, exclude):
+def visible_runs(filters, vis, exclude=None):
     d = tasks.c.input
     day, symbol, mode = d["date"].as_string(), d["symbol"].as_string(), d["mode"].as_string()
     present = and_(tasks.c.status == "succeeded", or_(tasks.c.report["title"].as_string().is_not(None),
@@ -260,7 +261,7 @@ def _bound_materials(runs, vis):
 
 
 def _search(conn, filters, vis, exclude=None):
-    runs = _runs(filters, vis, exclude)
+    runs = visible_runs(filters, vis, exclude)
     facet = _facets(runs, vis)
     materials = _bound_materials(runs, vis)
     review = _reviews(runs, vis)

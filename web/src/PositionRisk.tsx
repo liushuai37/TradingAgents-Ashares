@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shanghaiToday } from "./dataset-query";
+import { DynamicExit } from "./DynamicExit";
 import type { Portfolio } from "./review-data";
 import { sessionHref } from "./session-data";
 import { HttpError, request, taskHref } from "./task-data";
@@ -11,6 +12,8 @@ import {
   priceText,
   riskChange,
   riskHref,
+  inRiskScope,
+  riskMoment as moment,
   riskPath,
   riskStateLabels,
   type RiskCutoff,
@@ -22,17 +25,6 @@ import {
 } from "./risk-data";
 import "./position-risk.css";
 
-const clock = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  dateStyle: "medium",
-  timeStyle: "medium",
-  hour12: false,
-});
-function moment(value: string | null | undefined) {
-  return value && Number.isFinite(Date.parse(value))
-    ? clock.format(new Date(value)) + "（上海）"
-    : "时间未记录";
-}
 function Revision({ value }: { value: string | null }) {
   return value ? <code title={value}>{value.slice(0, 12)}</code> : <>无版本</>;
 }
@@ -413,19 +405,7 @@ export function RiskEditor({
 function RiskDetail({ scope }: { scope: RiskScope }) {
   const read = useMonitorSnapshot<RiskData>(riskPath(scope), !scope.cutoff);
   const data = read.data;
-  if (
-    data &&
-    (data.mode !== scope.mode ||
-      data.symbol !== scope.symbol ||
-      data.strategy !== scope.strategy ||
-      (scope.cutoff &&
-        (data.asOf !== scope.cutoff.asOf ||
-          Date.parse(data.knownAt) !==
-            Math.min(
-              Date.parse(scope.cutoff.knownAt),
-              Date.parse(scope.cutoff.asOf + "T23:59:59.999+08:00"),
-            ))))
-  )
+  if (data && !inRiskScope(data, scope))
     return <p role="alert">返回的策略、账户或历史截止时刻与所选范围不符。</p>;
   return (
     <>
@@ -506,7 +486,10 @@ export default function PositionRisk({ hash }: { hash: string }) {
             </p>
           )}
           {scope.strategy ? (
-            <RiskDetail key={riskPath(scope)} scope={scope} />
+            <div className="risk-desk" key={riskPath(scope)}>
+              <RiskDetail scope={scope} />
+              <DynamicExit scope={scope} />
+            </div>
           ) : (
             <RiskStrategies scope={scope} back={back} />
           )}

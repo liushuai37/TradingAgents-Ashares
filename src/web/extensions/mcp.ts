@@ -9,6 +9,7 @@ import { z } from "zod";
 import { defineTool, type Tool } from "../../tools/tool.js";
 import { priceMethodSchema } from "./mcp-method.js";
 import { riskReader } from "./position-risk.js";
+import { dynamicExitTools } from "./dynamic-exit.js";
 import { historyTools, renderHistoryRead, renderHistorySearch, type HistoryScope } from "./history-retrieval.js";
 import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
@@ -236,10 +237,12 @@ export function openSessionMcp(
     const stock = !selection || history;
     if (stock) bindings.push({name:"query_position_risk", remote:"query_position_risk", ...riskReader,
       source:"MCP:position-risk-archive"});
+    if (stock) for (const [name, reader] of Object.entries(dynamicExitTools))
+      bindings.push({name,remote:name,...reader,source:"MCP:position-exit-archive"});
     bindings.push({name:"update_skill_text", remote:"update_skill_text", description:editMaterialDescription,
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {
-      const risk = name === "set_stop_loss" || name === "set_take_profit";
+      const risk = name === "set_stop_loss" || name === "set_take_profit" || name === "set_dynamic_exit";
       if (risk && !stock) continue;
       bindings.push({
         name,

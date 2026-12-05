@@ -5,6 +5,7 @@ import { z } from "zod";
 import { afterTrigger, validateTrigger } from "../../tools/automatic-trigger.js";
 import { registerHistory } from "./history-retrieval.js";
 import { registerRiskReader, riskDraftInput } from "./position-risk.js";
+import { registerExitReaders, exitDraftInput } from "./dynamic-exit.js";
 import {
   archiveDay,
   archiveId,
@@ -201,6 +202,8 @@ if (lease && historySymbol && (historyMode === "offline" || historyMode === "tus
 }
 if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   registerRiskReader(server, origin, scope, lease, boundedJson);
+  registerExitReaders(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
+    ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, boundedJson);
   server.registerTool("update_skill_text", {
     description:editMaterialDescription, outputSchema:editMaterialReceipt,
     inputSchema:z.strictObject({materialId,
@@ -223,6 +226,7 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   const money = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/);
   const note = z.string().trim().min(1).max(2000);
   const schemas = {
+    set_dynamic_exit: exitDraftInput,
     set_stop_loss: riskDraftInput,
     set_take_profit: riskDraftInput,
     record_decision: z.strictObject({runId: archiveId.optional(), action: z.enum(["trade","abstain"]), reason: note}),

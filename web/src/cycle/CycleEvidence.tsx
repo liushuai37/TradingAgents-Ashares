@@ -240,7 +240,18 @@ export function CycleEvidence({ sid, evidence: e }: { sid: string; evidence: Evi
         items={e.monitorAlerts}
         show={(s) => (
           <>
-            {s.day} · {s.message || s.kind} {s.count != null && "（" + s.count + "）"}
+            {s.day} · {s.strategy && s.strategy + " · "}
+            {s.message || s.kind} {s.count != null && "（" + s.count + "）"}
+            {s.riskEvidence && (
+              <details>
+                <summary>查看触发时规则和证据</summary>
+                <p>
+                  核验时间 {s.firstAt} ·{" "}
+                  {s.relatedAlertId ? "关联原提醒 " + s.relatedAlertId : "提醒 " + s.alertId}
+                </p>
+                <pre>{JSON.stringify(s.riskEvidence, null, 2)}</pre>
+              </details>
+            )}
           </>
         )}
       />

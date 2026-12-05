@@ -98,7 +98,17 @@ export type Evidence = {
     fees: number;
   }[];
   cockpits: { snapshotId: string; runId?: string }[];
-  monitorAlerts: { kind: string; day: string; message: string; count?: number }[];
+  monitorAlerts: {
+    kind: string;
+    day: string;
+    message: string;
+    count?: number;
+    strategy?: string;
+    firstAt?: string;
+    alertId?: string | null;
+    relatedAlertId?: string | null;
+    riskEvidence?: { rule: Record<string, unknown>; evaluation: Record<string, unknown> };
+  }[];
 };
 export type Review = {
   id: string;

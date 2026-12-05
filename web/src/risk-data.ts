@@ -103,7 +103,11 @@ export function riskHref(scope: RiskScope, back?: string) {
   if (allowedBack(back ?? null)) p.set("back", back!);
   return "#" + p;
 }
-export function riskPath(scope: RiskScope, offset = 0) {
+export function riskPath(
+  scope: RiskScope,
+  offset = 0,
+  resource: "risk" | "exit-condition" | "exit-condition/sources" = "risk",
+) {
   const q = new URLSearchParams({ mode: scope.mode, symbol: scope.symbol, strategy: scope.strategy });
   if (scope.cutoff) {
     q.set("asOf", scope.cutoff.asOf);
@@ -111,7 +115,31 @@ export function riskPath(scope: RiskScope, offset = 0) {
   }
   q.set("limit", "20");
   if (offset) q.set("offset", String(offset));
-  return "/api/research/portfolio/risk?" + q;
+  return "/api/research/portfolio/" + resource + "?" + q;
+}
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  dateStyle: "medium",
+  timeStyle: "medium",
+  hour12: false,
+});
+export function riskMoment(value: string | null | undefined) {
+  return value && Number.isFinite(Date.parse(value))
+    ? clock.format(new Date(value)) + "（上海）"
+    : "时间未记录";
+}
+export function inRiskScope(
+  data: Pick<RiskData, "mode" | "symbol" | "strategy" | "asOf" | "knownAt">,
+  scope: RiskScope,
+) {
+  if (data.mode !== scope.mode || data.symbol !== scope.symbol || data.strategy !== scope.strategy)
+    return false;
+  return (
+    !scope.cutoff ||
+    (data.asOf === scope.cutoff.asOf &&
+      Date.parse(data.knownAt) ===
+        Math.min(Date.parse(scope.cutoff.knownAt), Date.parse(scope.cutoff.asOf + "T23:59:59.999+08:00")))
+  );
 }
 export function parseRisk(p: URLSearchParams): RiskScope | null {
   const mode = p.get("mode"),

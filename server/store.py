@@ -134,6 +134,7 @@ class Store:
         from . import framework_instances  # Register run evidence tables in standalone workers too.
         from . import daily_framework_sync  # Remember the last shared daily publication consumed by each series.
         from . import position_risk  # Register immutable per-cycle price limits and evaluations.
+        from . import position_exit  # Register strategy exit rules and archived event evaluations.
         from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
         from . import cycle_improvements, research_cycles, session_proposals  # Include review history in worker startup.
         from .portfolio import allow_unlinked_fills
