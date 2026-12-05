@@ -16,6 +16,9 @@ const prefix = "/api/research/sessions/session-a/archive/run-now";
 test("archive MCP pins its external scope, rejects later dates and bounds content", async () => {
   const requests: string[] = [];
   let triggerAnchor = "run-now";
+  let materialRun = "run-now";
+  const revision = "d".repeat(64);
+  const material = {id:"skill.chan-theory",kind:"skill",label:"缠论方法",owner:"chan-theory",version:revision};
   const http = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     requests.push(url.pathname + url.search);
@@ -23,6 +26,15 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     else if (url.pathname === `${prefix}/cockpit`) res.end(JSON.stringify({...scope,coverage:"unrecorded",observation:null}));
     else if (url.pathname === `${prefix}/trigger`) res.end(JSON.stringify({
       ...scope, anchorRunId:triggerAnchor, coverage:"unrecorded", trigger:null,
+    }));
+    else if (url.pathname === prefix + "/materials") res.end(JSON.stringify({
+      ...scope, anchorRunId:"run-now",targetRunId:materialRun,date:asOf,coverage:"captured",materials:[material],
+      materialId:url.searchParams.get("materialId"),text:url.searchParams.has("materialId") ? "已冻结原文" : null,nextOffset:null,
+    }));
+    else if (url.pathname === prefix + "/material-proposals" && req.method === "POST" &&
+      req.headers["x-research-run-lease"] === "test-fixture") res.end(JSON.stringify({
+      ...scope,runId:"run-now",id:"edit-1",materialId:material.id,baseVersion:revision,reason:"改正说明",
+      status:"pending",requestedAt:"2026-12-02T03:00:00Z",decidedAt:null,resultVersion:null,
     }));
     else if (url.pathname === `${prefix}/history`) {
       res.end(
@@ -91,11 +103,16 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
       "query_reports",
       "query_session",
       "query_session_history",
+      "query_skill",
       "query_trades",
     ]);
     assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
     assert.equal((await call("query_session", {})).structuredContent?.runCount, 2);
     assert.equal((await call("query_cockpit_snapshot", {})).structuredContent?.coverage, "unrecorded");
+    assert.equal((await call("query_skill", {materialId:material.id})).structuredContent?.text,"已冻结原文");
+    materialRun = "another-run";
+    assert.equal((await call("query_skill", {})).isError,true);
+    materialRun = "run-now";
     assert.equal((await call("query_automatic_trigger", {})).structuredContent?.coverage, "unrecorded");
     triggerAnchor = "different-run";
     assert.equal((await call("query_automatic_trigger", {})).isError,true);
@@ -142,6 +159,11 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
           const drafts = supervised.tools.filter((tool) => tool.name.startsWith("record_"));
           assert.deepEqual(drafts.map((tool) => tool.name).sort(), ["record_cash_flow", "record_trade"]);
           assert.ok(drafts.every((tool) => !tool.parallelSafe));
+          const edit = supervised.tools.find(t => t.name === "update_skill_text");
+          assert.ok(edit && !edit.parallelSafe);
+          const receipt = await edit.run({materialId:material.id,baseVersion:revision,content:"改后说明",reason:"改正说明"},
+            {signal:new AbortController().signal});
+          assert.equal((receipt.payload as {status:string}).status,"pending");
           assert.ok(supervised.tools.every((tool) => !tool.name.includes("confirm")));
         } finally {
           await supervised.close();

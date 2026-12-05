@@ -9,6 +9,7 @@ import type { ResearchInput } from "../web/research.js";
 import catalog from "./catalog.json" with { type: "json" };
 import { loadRole } from "./review-role.js";
 import { methodSampleBars } from "./special-sample.js";
+import type { RunMaterials } from "./research-materials.js";
 
 export type Workflow = (typeof catalog.workflows)[number];
 export const workflowCatalog = catalog;
@@ -33,6 +34,7 @@ export type WorkflowExecution = {
 };
 export type WorkflowContext = {
   input: ResearchInput;
+  materials?: RunMaterials;
   providers: Providers;
   evidence: EvidenceStore;
   initialHistory?: Message[];

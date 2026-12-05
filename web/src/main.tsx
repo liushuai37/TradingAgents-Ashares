@@ -56,7 +56,7 @@ const SessionsPage = lazy(() => import("./SessionsPage"));
 const ServiceMetricsMonitor = lazy(() => import("./ServiceMetricsMonitor"));
 const pageTitles = {
   monitor: "全市场监控驾驶舱",
-  frameworks: "研究框架",
+  frameworks: "研究框架与资料",
   sessions: "研究会话中心",
   "service-metrics": "服务运行监控",
   logs: "运行日志",
@@ -223,7 +223,7 @@ function App() {
             </a>
             <a href="#view=frameworks" aria-current={page === "frameworks" ? "page" : undefined}>
               <BranchesOutlined aria-hidden="true" />
-              研究框架
+              研究框架与资料
             </a>
             <a href="#view=replay" aria-current={page === "replay" ? "page" : undefined}>
               <HistoryOutlined />

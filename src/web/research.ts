@@ -10,6 +10,7 @@ import { route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
 import type { RemoteReview } from "../extensions/ordered-workflow.js";
 import { priceReview } from "../extensions/price-review.js";
+import { resolveRunMaterials, type FrozenMaterial } from "../extensions/research-materials.js";
 import {
   checkWorkflow,
   ResearchExtensions,
@@ -53,6 +54,7 @@ import { routeBindings } from "./runtime-settings.js";
 import { type ResearchSessionContext, sessionHistory } from "./session-context.js";
 
 export type ResearchInput = {
+  materials?: readonly FrozenMaterial[];
   symbol: string;
   date: string;
   question: string;
@@ -73,7 +75,7 @@ export type ResearchInput = {
 };
 
 /** The offline model exercises the same research tools and evidence stream as a model-backed task. */
-function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowContext): Engine {
+function offlineEngine({ input, providers, evidence, initialHistory, materials }: WorkflowContext): Engine {
   const { symbol, date } = input;
   const performance = comparisonTool(input);
   const market = marketTool(input);
@@ -171,10 +173,10 @@ function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowC
     ...(initialHistory ? { initialHistory } : {}),
     version: VERSION,
     signUpNudge: false,
-    registry: new ToolRegistry([history, performance, market, ...attachments]),
+    registry: new ToolRegistry([history, performance, market, ...attachments], materials?.toolNotes),
     main: {
       name: "main",
-      system: "离线投研样本摘要",
+      system: ["离线投研样本摘要", materials?.prompt].filter(Boolean).join("\n\n"),
       tools: [history.name, performance.name, market.name, ...attachments.map(t=>t.name)],
       caps: { steps: 2 },
     },
@@ -222,7 +224,7 @@ async function liveSettings(input: ResearchInput) {
 }
 
 async function liveEngine(
-  { providers, input, evidence, roles, initialHistory }: WorkflowContext,
+  { providers, input, evidence, roles, initialHistory, materials }: WorkflowContext,
   archiveTools: readonly Tool[],
 ): Promise<Engine> {
   const { model, settings, options, paths, context } = await liveSettings(input);
@@ -236,6 +238,7 @@ async function liveEngine(
   return createEngine({
     model,
     evidence,
+    ...(materials ? { systemAppendix: materials.prompt, toolUsageNotes: materials.toolNotes } : {}),
     ...(initialHistory ? { initialHistory } : {}),
     providers,
     sourceTools: [dataset, performance, market, ...archiveTools, ...(input.cockpitSnapshot ? [cockpitTool(input.cockpitSnapshot)] : []), ...(input.frameworkSnapshots?.length
@@ -420,8 +423,10 @@ export async function runResearch(
   try {
     for (const hook of hooks) hook.before?.(input, workflow.descriptor);
     const initialHistory = input.automaticTrigger ? [] : sessionHistory(input.sessionContext, input.date);
+    const materials = resolveRunMaterials(input);
     const ctx = {
       input,
+      ...(materials ? { materials } : {}),
       evidence: new EvidenceStore(),
       ...(initialHistory.length ? { initialHistory } : {}),
       providers: extensions.providersFor(input.mode, input.date, workflow.descriptor.id),

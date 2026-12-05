@@ -71,6 +71,12 @@ export const sample: ResearchInput = {
 export const modeText = (mode: ResearchInput["mode"]) =>
   mode === "offline" ? "离线合成样本" : "Tushare Pro";
 
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
   if (!response.ok) {
@@ -78,7 +84,7 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
     const detail = Array.isArray(body.detail)
       ? body.detail.map((e: { msg: string }) => e.msg).join("，")
       : body.detail;
-    throw new Error(typeof detail === "string" ? detail : `请求失败（HTTP ${response.status}）`);
+    throw new HttpError(response.status, typeof detail === "string" ? detail : `请求失败（HTTP ${response.status}）`);
   }
   return response.json();
 }

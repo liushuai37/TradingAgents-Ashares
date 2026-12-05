@@ -8,6 +8,7 @@ import { listSkillFiles, readSkillFiles } from "../agents/skill-dir.js";
 import { parseSkill } from "../agents/skill-file.js";
 import catalog from "./catalog.json" with { type: "json" };
 import type { Workflow } from "./registry.js";
+import type { RunMaterials } from "./research-materials.js";
 
 const installedRoot = fileURLToPath(new URL("./", import.meta.url));
 function checkedId(name: string) {
@@ -32,7 +33,7 @@ function loadMethod(id: string, version: string, root: string) {
 export function workflowRole(
   workflow: Workflow,
   role: AgentFile,
-  root = installedRoot,
+  source: string | RunMaterials = installedRoot,
   methods: readonly { id: string; version: string }[] = catalog.skills,
 ) {
   if (
@@ -41,10 +42,12 @@ export function workflowRole(
     role.skills.join() !== workflow.skills.join()
   )
     throw new Error("研究角色与工作流的工具或方法不一致。");
+  if (typeof source !== "string")
+    return { role, system: [role.prompt, source.prompt].filter(Boolean).join("\n\n") };
   const skills = role.skills.map((id) => {
     const version = methods.find((method) => method.id === id)?.version;
     if (!version) throw new Error(`工作流未指定研究方法 ${id} 的版本。`);
-    return loadMethod(id, version, root);
+    return loadMethod(id, version, source);
   });
   return {
     role,

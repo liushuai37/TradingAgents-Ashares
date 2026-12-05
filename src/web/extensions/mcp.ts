@@ -8,7 +8,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import { z } from "zod";
 import { defineTool, type Tool } from "../../tools/tool.js";
 import { priceMethodSchema } from "./mcp-method.js";
-import { archiveScope, archiveTools, proposalReceipt, proposalTools } from "./session-archive.js";
+import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
 /** A workflow declares its trusted names and output contracts in code. Discovery adds no other tools. */
 export type ReadOnlyMcpBinding = {
@@ -205,6 +205,8 @@ export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
     source: "MCP:research-session-archive",
   }));
   if (process.env.RESEARCH_PROPOSAL_LEASE) {
+    bindings.push({name:"update_skill_text", remote:"update_skill_text", description:editMaterialDescription,
+      source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {
       bindings.push({
         name,

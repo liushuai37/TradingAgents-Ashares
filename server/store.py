@@ -131,6 +131,7 @@ class Store:
         from . import automatic_research, research_notifications  # Register trigger and notification tables in workers.
         from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.
+        from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
         from .portfolio import allow_unlinked_fills
         from .portfolio_sessions import backfill_trade_sessions
 
@@ -304,6 +305,8 @@ class Store:
             bind_snapshot(conn, job_id, data)
         if captures or retry_of:
             attach(conn, job_id, captures, retry_of, require_enabled=source != "AUTO_SIGNAL")
+        from .research_materials import attach_materials
+        attach_materials(conn, job_id, data, config, retry_of)
         if retry_of and data.get("automaticEventId"):
             from .research_notifications import inherit_notification
             inherit_notification(conn, retry_of, job_id)

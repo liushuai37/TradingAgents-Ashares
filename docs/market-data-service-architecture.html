@@ -52,6 +52,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#operations">7. 容量、性能和运维</a></li>
 <li><a href="#acceptance">8. 工商银行验收和实施顺序</a></li>
 <li><a href="#cockpit-replay">9. 驾驶舱与工行分钟回放实测</a></li>
+<li><a href="#research-materials">10. 研究如何留存每轮使用的资料</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -649,6 +650,17 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p>研究端在分钟结构写入成功后登记首次可见时刻。每条策略分别配置触发实例、结构层、事件和参与研究的实例。命中的信号各自创建一个研究会话，同一源事件重复到达会命中原记录。报告冻结触发原件、所选框架及当时可引用的六项资料。邮件投递单独记账，失败后可重试。</p>
 <p>在隔离账户内将工行 240 根真实行情按受控时钟分三批重放，设置每日研究上限 2 次。验证得到 2 个独立会话，两个报告均可回查触发证据，本机邮件接收器收到 2 封。日后补采的历史包可供人工回看，首次安装实验和重建基础状态会保留各自的来源时间。</p>
 <p><a href="http://127.0.0.1:8000/#view=monitor">打开本机驾驶舱</a> · <a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=601398.SH&amp;minuteDate=2026-12-02&amp;minuteView=recovery">打开工行 12 月 2 日历史分钟回放</a></p>
+</section>
+<section aria-labelledby="research-materials"><h2 id="research-materials">10. 研究如何留存每轮使用的资料</h2>
+<p>研究工作台在同一笔数据库事务内保存排队任务及其选用的资料版本。执行器按绑定读取原文并核对 SHA-256，将方法和参考资料送入模型上下文，将工具说明附到该轮已注册的工具上。重试继承原轮绑定。行情服务继续通过原有的版本和时点提供数据。</p>
+<div class="table-scroll" role="region" aria-label="研究资料的保存与回查" tabindex="0"><table>
+<thead><tr><th scope="col">操作</th><th scope="col">保存内容</th><th scope="col">控制台入口</th></tr></thead>
+<tbody>
+<tr><td>人工编辑资料</td><td>研究库保存正文、摘要、修改人及时间。每版 UTF-8 原文另存一份本地 Markdown 文件。并发修改时校验打开编辑器时的摘要。</td><td>研究框架与资料 → 文字资料</td></tr>
+<tr><td>回查历史研究</td><td>逐轮按资料编号和摘要保存实际装配的原文。旧数据库缺少记录的轮次会显示留存情况。</td><td>会话逐轮记录或研究报告 → 本轮研究使用的资料与版本</td></tr>
+<tr><td>审核助手的建议</td><td>建议记录所属会话、原始版本、拟议原文和理由。人工批准时再次检查版本并发布。</td><td>研究框架与资料 → 待确认的资料修改</td></tr>
+</tbody></table></div>
+<p><a href="http://127.0.0.1:8000/#view=frameworks&amp;section=materials">打开研究文字资料</a> · <a href="http://127.0.0.1:8000/#view=frameworks&amp;section=proposals">打开待确认的资料修改</a></p>
 </section>
 <a class="back" href="#top">返回顶部</a>
 </main></div>

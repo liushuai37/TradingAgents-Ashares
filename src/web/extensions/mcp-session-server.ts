@@ -8,6 +8,8 @@ import {
   archiveId,
   archiveScope,
   archiveTools,
+  editMaterialDescription,
+  editMaterialReceipt,
   proposalReceipt,
   proposalTools,
 } from "./session-archive.js";
@@ -31,6 +33,7 @@ const annotations = { readOnlyHint: true, openWorldHint: false };
 const dateInput = { asOf: archiveDay.optional() };
 const paging = { offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(20).optional() };
 const pageInput = z.strictObject({ ...dateInput, ...paging, runId: archiveId });
+const materialId = z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/);
 
 async function boundedJson(response: Response) {
   const reader = response.body?.getReader();
@@ -64,6 +67,7 @@ async function read(
     offset?: number | undefined;
     limit?: number | undefined;
     runId?: string | undefined;
+    materialId?: string | undefined;
   },
 ) {
   const asOf = input.asOf ?? scope.asOf;
@@ -71,6 +75,10 @@ async function read(
   if (name === "query_automatic_trigger" && asOf !== scope.asOf) throw new Error("触发证据固定在本轮的观察日。");
   const url = new URL(base + path, origin);
   url.searchParams.set("asOf", asOf);
+  if (name === "query_skill") {
+    if (input.runId) url.searchParams.set("runId",input.runId);
+    if (input.materialId) url.searchParams.set("materialId",input.materialId);
+  }
   if (name !== "query_session" && name !== "query_automatic_trigger") {
     url.searchParams.set("offset", String(input.offset ?? 0));
     url.searchParams.set("limit", String(input.limit ?? 5));
@@ -85,6 +93,10 @@ async function read(
     throw new Error(`会话归档查询失败（HTTP ${response.status}）。`);
   }
   const value = archiveTools[name].output.parse(await boundedJson(response));
+  if ("targetRunId" in value && (value.anchorRunId !== scope.anchor || value.targetRunId !== (input.runId ?? scope.anchor) ||
+      value.date > asOf || value.materialId !== (input.materialId ?? null) ||
+      (input.materialId ? value.materials.length !== 1 || value.materials[0]?.id !== input.materialId || value.text === null
+                        : value.text !== null))) throw new Error("资料归档与指定运行或文件不符。");
   if ("trigger" in value) {
     if (value.anchorRunId !== scope.anchor || (value.coverage === "captured") !== Boolean(value.trigger) ||
         (value.trigger && value.trigger.signal.tradeDate !== asOf)) throw new Error("归档响应与当前运行不符。");
@@ -101,6 +113,15 @@ async function read(
   }
   return { structuredContent: value, content: [{ type: "text" as const, text: JSON.stringify(value) }] };
 }
+
+server.registerTool(
+  "query_skill",
+  { description:archiveTools.query_skill.description,
+    inputSchema:z.strictObject({...dateInput,...paging,runId:archiveId.optional(),
+      materialId:materialId.optional()}),
+    outputSchema:archiveTools.query_skill.output, annotations },
+  (args, {signal}) => read("query_skill", "/materials", signal, args),
+);
 
 server.registerTool(
   "query_automatic_trigger",
@@ -166,6 +187,25 @@ for (const [name, resource] of [
 }
 const lease = process.env.RESEARCH_PROPOSAL_LEASE;
 if (lease) {
+  server.registerTool("update_skill_text", {
+    description:editMaterialDescription, outputSchema:editMaterialReceipt,
+    inputSchema:z.strictObject({materialId,
+      baseVersion:z.string().regex(/^[a-f0-9]{64}$/), content:z.string().min(1).max(32768), reason:z.string().trim().min(1).max(800)}),
+    annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:true, openWorldHint:false},
+  }, async (args, {signal}) => {
+    const response = await fetch(new URL(base + "/material-proposals", origin), {
+      method:"POST", headers:{"Content-Type":"application/json", "X-Research-Run-Lease":lease},
+      body:JSON.stringify(args), redirect:"error", signal:AbortSignal.any([signal,AbortSignal.timeout(8000)]),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`资料修改草稿未被受理（HTTP ${response.status}）。`);
+    }
+    const receipt=editMaterialReceipt.parse(await boundedJson(response));
+    if (receipt.sessionId !== scope.sessionId || receipt.materialId !== args.materialId || receipt.baseVersion !== args.baseVersion)
+      throw new Error("资料修改回执与本次提案不符。");
+    return {structuredContent:receipt, content:[{type:"text" as const, text:JSON.stringify(receipt)}]};
+  });
   const money = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/);
   const schemas = {
     record_trade: z.strictObject({

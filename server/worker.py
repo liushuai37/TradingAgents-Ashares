@@ -172,6 +172,11 @@ class Workers:
             if self.closing.is_set() or self.store.heartbeat(job["id"], job["lease"]) != "running":
                 raise RuntimeError("研究执行已停止。")
             payload = {**job["input"], "config": job["config"]}
+            from .research_materials import read_run_materials
+            material_archive = read_run_materials(self.store, job["sessionId"], job["id"])
+            if material_archive["coverage"] == "captured":
+                payload["materials"] = [{"id": m["id"], "version": m["version"], "text": m["content"]}
+                                        for m in material_archive["materials"]]
             if payload.get("automaticEventId"):
                 from .automatic_research import run_trigger
                 payload["automaticTrigger"] = run_trigger(self.store, job["sessionId"], job["id"])

@@ -1,0 +1,277 @@
+{
+  "materials": [
+    {
+      "id": "skill.price-evidence-review",
+      "kind": "skill",
+      "label": "行情复核方法",
+      "owner": "price-evidence-review",
+      "sourcePath": "src/extensions/methods/price-evidence-review/SKILL.md",
+      "workflows": [
+        "price-review"
+      ]
+    },
+    {
+      "id": "skill.chan-theory",
+      "kind": "skill",
+      "label": "缠论结构研究",
+      "owner": "chan-theory",
+      "sourcePath": "src/extensions/methods/chan-theory/SKILL.md",
+      "workflows": [
+        "chan-theory"
+      ],
+      "frameworks": [
+        "chanlun"
+      ]
+    },
+    {
+      "id": "skill.dragon-tiger",
+      "kind": "skill",
+      "label": "龙虎榜席位研究",
+      "owner": "dragon-tiger",
+      "sourcePath": "src/extensions/methods/dragon-tiger/SKILL.md",
+      "workflows": [
+        "dragon-tiger"
+      ]
+    },
+    {
+      "id": "skill.leader-stock",
+      "kind": "skill",
+      "label": "龙头候选观察",
+      "owner": "leader-stock",
+      "sourcePath": "src/extensions/methods/leader-stock/SKILL.md",
+      "workflows": [
+        "leader-stock"
+      ]
+    },
+    {
+      "id": "skill.limit-sentiment",
+      "kind": "skill",
+      "label": "涨停与情绪周期",
+      "owner": "limit-sentiment",
+      "sourcePath": "src/extensions/methods/limit-sentiment/SKILL.md",
+      "workflows": [
+        "limit-sentiment"
+      ]
+    },
+    {
+      "id": "skill.sector-rotation",
+      "kind": "skill",
+      "label": "行业轮动研究",
+      "owner": "sector-rotation",
+      "sourcePath": "src/extensions/methods/sector-rotation/SKILL.md",
+      "workflows": [
+        "sector-rotation"
+      ]
+    },
+    {
+      "id": "reference.price-evidence-review.coverage",
+      "kind": "reference",
+      "label": "行情覆盖检查",
+      "owner": "price-evidence-review",
+      "sourcePath": "src/extensions/methods/price-evidence-review/references/coverage.md",
+      "workflows": [
+        "price-review"
+      ]
+    },
+    {
+      "id": "tool.quote",
+      "kind": "tool",
+      "label": "最新报价",
+      "owner": "quote",
+      "toolName": "quote",
+      "seedText": "读取研究截止日可用报价。",
+      "workflows": [
+        "general"
+      ],
+      "modes": [
+        "tushare"
+      ]
+    },
+    {
+      "id": "tool.price_history",
+      "kind": "tool",
+      "label": "日线行情",
+      "owner": "price_history",
+      "toolName": "price_history",
+      "seedText": "保留研究窗口中的原始日线、价格口径和覆盖情况。",
+      "workflows": [
+        "general",
+        "price-review",
+        "chan-theory",
+        "dragon-tiger",
+        "leader-stock",
+        "limit-sentiment"
+      ]
+    },
+    {
+      "id": "tool.tushare_dataset",
+      "kind": "tool",
+      "label": "投研数据查询",
+      "owner": "tushare_dataset",
+      "toolName": "tushare_dataset",
+      "seedText": "按数据集的可用日期规则查询。",
+      "workflows": [
+        "general"
+      ],
+      "modes": [
+        "tushare"
+      ]
+    },
+    {
+      "id": "tool.ashare_market",
+      "kind": "tool",
+      "label": "市场广度与行业轮动",
+      "owner": "ashare_market",
+      "toolName": "ashare_market",
+      "seedText": "计算市场汇总和历史行业排名。",
+      "workflows": [
+        "general",
+        "limit-sentiment",
+        "sector-rotation"
+      ]
+    },
+    {
+      "id": "tool.ashare_comparison",
+      "kind": "tool",
+      "label": "相对表现",
+      "owner": "ashare_comparison",
+      "toolName": "ashare_comparison",
+      "seedText": "比较个股与行业、市场指数表现。",
+      "workflows": [
+        "general",
+        "leader-stock"
+      ]
+    },
+    {
+      "id": "tool.mcp_price_method",
+      "kind": "tool",
+      "label": "读取复核方法",
+      "owner": "mcp_price_method",
+      "toolName": "mcp_price_method",
+      "seedText": "从本机 MCP 服务读取有版本的检查项。",
+      "workflows": [
+        "price-review"
+      ]
+    },
+    {
+      "id": "tool.audit_price_series",
+      "kind": "tool",
+      "label": "核验行情证据",
+      "owner": "audit_price_series",
+      "toolName": "audit_price_series",
+      "seedText": "从已保存的原始证据核对日期、缺值和首末收盘变化。",
+      "workflows": [
+        "price-review"
+      ]
+    },
+    {
+      "id": "tool.analyze_chan",
+      "kind": "tool",
+      "label": "计算资料空间结构快照",
+      "owner": "analyze_chan",
+      "toolName": "analyze_chan",
+      "seedText": "以研究截止时点可见的日线计算版本化结构快照。",
+      "workflows": [
+        "chan-theory"
+      ]
+    },
+    {
+      "id": "tool.get_chanlun_evidence",
+      "kind": "tool",
+      "label": "核对缠论结构证据",
+      "owner": "get_chanlun_evidence",
+      "toolName": "get_chanlun_evidence",
+      "seedText": "按编号取得结构、父对象、规则与来源。",
+      "workflows": [
+        "chan-theory"
+      ]
+    },
+    {
+      "id": "tool.get_chanlun_theory",
+      "kind": "tool",
+      "label": "读取缠论规则出处",
+      "owner": "get_chanlun_theory",
+      "toolName": "get_chanlun_theory",
+      "seedText": "查阅冻结规则的设计资料、原著课号和校勘状态。",
+      "workflows": [
+        "chan-theory"
+      ]
+    },
+    {
+      "id": "tool.analyze_dragon",
+      "kind": "tool",
+      "label": "分析已披露席位",
+      "owner": "analyze_dragon",
+      "toolName": "analyze_dragon",
+      "seedText": "按历史披露记录观察买卖集中度、连续上榜与已出现的后续价格。",
+      "workflows": [
+        "dragon-tiger"
+      ]
+    },
+    {
+      "id": "tool.dragon_disclosures",
+      "kind": "tool",
+      "label": "龙虎榜披露",
+      "owner": "dragon_disclosures",
+      "toolName": "dragon_disclosures",
+      "seedText": "保留近十个报价日的龙虎榜汇总、上榜原因和营业部席位原始记录。",
+      "workflows": [
+        "dragon-tiger"
+      ]
+    },
+    {
+      "id": "tool.board_event_tape",
+      "kind": "tool",
+      "label": "日终涨跌停披露",
+      "owner": "board_event_tape",
+      "toolName": "board_event_tape",
+      "seedText": "保留个股封板时间、开板次数和连板数。",
+      "workflows": [
+        "limit-sentiment"
+      ]
+    },
+    {
+      "id": "tool.evaluate_market_method",
+      "kind": "tool",
+      "label": "专项观察规则",
+      "owner": "evaluate_market_method",
+      "toolName": "evaluate_market_method",
+      "seedText": "从本次任务的原始证据计算每日观察、确认时间与失效条件。",
+      "workflows": [
+        "leader-stock",
+        "limit-sentiment",
+        "sector-rotation"
+      ]
+    },
+    {
+      "id": "tool.read_automatic_trigger",
+      "kind": "tool",
+      "label": "自动研究触发证据",
+      "owner": "read_automatic_trigger",
+      "toolName": "read_automatic_trigger",
+      "seedText": "核对触发条件、时间和来源版本，说明未触发框架和缺失证据。",
+      "workflows": [],
+      "usage": "automatic"
+    },
+    {
+      "id": "tool.read_framework_snapshots",
+      "kind": "tool",
+      "label": "当轮框架观察",
+      "owner": "read_framework_snapshots",
+      "toolName": "read_framework_snapshots",
+      "seedText": "按实际观察时点、采样周期与规则版本解释每个框架。",
+      "workflows": [],
+      "usage": "frameworks"
+    },
+    {
+      "id": "tool.read_cockpit_snapshot",
+      "kind": "tool",
+      "label": "驾驶舱冻结快照",
+      "owner": "read_cockpit_snapshot",
+      "toolName": "read_cockpit_snapshot",
+      "seedText": "引用当轮冻结的证券范围、行情覆盖和账户观察。",
+      "workflows": [],
+      "usage": "cockpit"
+    }
+  ]
+}

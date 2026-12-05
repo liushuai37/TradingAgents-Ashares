@@ -110,9 +110,9 @@ export function orderedWorkflow(
   offlineReport: OfflineReport,
   remote?: RemoteReview,
 ): WorkflowExecution {
-  const { role, system } = workflowRole(workflow, ctx.roles.resolve(workflow.roles[0] ?? "")());
+  const { role, system } = workflowRole(workflow, ctx.roles.resolve(workflow.roles[0] ?? "")(), ctx.materials);
   verifySteps(workflow, steps);
-  const registry = new ToolRegistry(steps.map((step) => step.tool));
+  const registry = new ToolRegistry(steps.map((step) => step.tool), ctx.materials?.toolNotes);
   registry.specs(role.tools);
   const engine = new Engine({
     client: orderedClient(steps, offlineReport, remote?.client),

@@ -84,6 +84,14 @@ const monitor = z.object({
 });
 
 export const archiveTools = {
+  query_skill: {
+    description: "列出本次运行或同会话历史运行冻结的研究资料。传 materialId 可分段读取原文，将 nextOffset 用于续读。",
+    output: z.object({ ...fields, anchorRunId: archiveId, targetRunId: archiveId, date: archiveDay,
+      coverage: z.enum(["captured","unrecorded"]), materialId: z.string().nullable(),
+      materials: z.array(z.object({id:z.string(), kind:z.enum(["skill","tool","reference"]), label:z.string(),
+        owner:z.string(), version:z.string().regex(/^[a-f0-9]{64}$/)})).max(20),
+      text:z.string().nullable(), nextOffset }),
+  },
   query_automatic_trigger: {
     description: "读取本会话当前运行绑定的自动研究信号与触发证据，包括各研究维度的已知来源和缺失情况。",
     output: z.object({ ...fields, anchorRunId: archiveId, coverage: z.enum(["captured", "unrecorded"]),
@@ -150,3 +158,12 @@ export const proposalTools = {
   record_cash_flow:
     "根据用户提供的完整人民币资金流水创建待核对提案。缺少金额、日期、类型或事由时先向用户核实。待用户在会话页确认后才写入台账。",
 };
+
+export const editMaterialDescription =
+  "按用户的修改指示提交文字资料草稿。须提供资料编号、当前版本、完整新正文及理由，供用户核对后生效。";
+export const editMaterialReceipt = z.object({
+  id: archiveId, sessionId: archiveId, runId: archiveId, materialId: z.string(),
+  baseVersion: z.string().regex(/^[0-9a-f]{64}$/), reason: z.string(),
+  status: z.enum(["pending","confirmed","rejected"]), requestedAt: z.string(), decidedAt: z.string().nullable(),
+  resultVersion: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+});

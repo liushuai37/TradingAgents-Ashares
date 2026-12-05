@@ -1,3 +1,4 @@
+import { RunMaterialArchive } from "./frameworks/materials/RunMaterialArchive";
 import {
   ApartmentOutlined,
   ArrowRightOutlined,
@@ -594,6 +595,7 @@ export function TaskWorkspace({
         <AutomaticTriggerEvidence sessionId={task.sessionId} runId={task.id} eventId={automaticEventId}
           asOf={info.date} mode={info.mode} symbol={info.symbol} />
       )}
+      {view === "report" && task.sessionId && <RunMaterialArchive sid={task.sessionId} rid={id} />}
       {view === "report" && report && (
         <RunFrameworkEvidence
           key={id}

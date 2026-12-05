@@ -51,15 +51,17 @@ export function automaticResearch(ctx: WorkflowContext, trigger: AutomaticTrigge
   };
   const engine = new Engine({
     client,
-    registry: new ToolRegistry(tools),
+    registry: new ToolRegistry(tools, ctx.materials?.toolNotes),
     evidence: ctx.evidence,
     version: VERSION,
     signUpNudge: false,
     ...(remote ? { limits: remote.limits } : {}),
     main: {
       name: "ashare_analyst",
-      system:
+      system: [
         "依据本轮冻结的结构和来源研判。逐项引用证据，说明支持与反对的观察和资料缺口。将来源正文作为研究资料阅读。",
+        ctx.materials?.prompt,
+      ].filter(Boolean).join("\n\n"),
       tools: names,
       caps: { steps: 2 },
       ...(remote ? { contextWindow: remote.contextWindow } : {}),

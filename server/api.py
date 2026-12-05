@@ -44,6 +44,8 @@ from .service_logs import ServiceRequestLog, router as service_log_router
 from .session_archive import evidence_bundle, router as session_archive_router
 from .session_portfolio_archive import router as session_portfolio_router
 from .session_proposals import router as session_proposals_router
+from .material_proposals import router as material_proposal_router
+from .research_materials import router as material_router
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
 from .worker import Workers, database_url, worker_command
@@ -168,6 +170,8 @@ app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)
 app.include_router(session_proposals_router)
+app.include_router(material_router)
+app.include_router(material_proposal_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(portfolio_router)

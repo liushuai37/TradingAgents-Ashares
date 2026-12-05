@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { type AutomaticTrigger } from "../src/tools/automatic-trigger.js";
@@ -165,7 +166,13 @@ test("automatic research pins the event and only acquired observations, includin
 });
 
 test("live adapter receives frozen facts and cannot query later daily data, external news or business MCP", async () => {
-  const task = fixture("tushare"),
+  const materials = ["skill.chan-theory", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map(
+    (id) => {
+      const text = id + "-自动研究固定资料";
+      return { id, text, version: createHash("sha256").update(text).digest("hex") };
+    },
+  );
+  const task = { ...fixture("tushare"), materials },
     base = "http://127.0.0.1:19191/v1",
     model = "test-automatic";
   const env = {
@@ -196,6 +203,10 @@ test("live adapter receives frozen facts and cannot query later daily data, exte
         "read_framework_snapshots",
       ]);
       const messages = JSON.stringify(body.messages);
+      const system = body.messages.find((m: { role: string }) => ["system", "developer"].includes(m.role));
+      assert.match(JSON.stringify(system), /skill.chan-theory-自动研究固定资料/);
+      for (const tool of body.tools)
+        assert.ok(tool.function.description.includes("tool." + tool.function.name + "-自动研究固定资料"));
       assert.match(messages, /stroke:0936/);
       assert.match(messages, /2.5/);
       const delta = unexpected

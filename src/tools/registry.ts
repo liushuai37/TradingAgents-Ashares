@@ -51,8 +51,14 @@ type CallOutcome = {
 export class ToolRegistry {
   private readonly tools = new Map<string, Tool>();
 
-  constructor(tools: Tool[] = []) {
-    for (const tool of tools) this.add(tool);
+  constructor(tools: Tool[] = [], usageNotes?: ReadonlyMap<string, string>) {
+    for (const tool of tools) {
+      const note = usageNotes?.get(tool.name);
+      this.add(note ? { ...tool, description: tool.description + "\n\n" + note } : tool);
+    }
+    for (const name of usageNotes?.keys() ?? []) {
+      if (!this.tools.has(name)) throw new Error(`冻结的工具说明与本轮注册工具不符：${name}`);
+    }
   }
 
   add(tool: Tool): void {

@@ -54,6 +54,8 @@ type EngineSettings = {
   providers?: Providers;
   /** For a source-specific session, offer only served native tools plus this source's own tools. */
   sourceTools?: readonly Tool[];
+  systemAppendix?: string;
+  toolUsageNotes?: ReadonlyMap<string, string>;
   /** The model's context window in tokens; requests of the main agent and sub-agents are kept within it. */
   contextWindow?: number;
   /** What the model takes in and writes at most, when its catalog entry says. */
@@ -191,7 +193,7 @@ export function createEngine(settings: EngineSettings): Engine {
   const capabilityOf = new Map(offered.map(([capability, tool]) => [tool.name, capability]));
   const hasMarketData = served.has("priceHistory");
   const missing = [...new Set(offered.map(([capability]) => capability))].filter((c) => !served.has(c));
-  const registry = new ToolRegistry(tools);
+  const registry = new ToolRegistry(tools, settings.toolUsageNotes);
 
   // The main agent thinks: it gets that mode's sampling, and the server is told to think when it can be.
   const main: AgentSpec = {
@@ -216,6 +218,7 @@ export function createEngine(settings: EngineSettings): Engine {
     ...(settings.contextWindow ? { contextWindow: settings.contextWindow } : {}),
     ...(modelLimits.input ? { inputLimit: modelLimits.input } : {}),
   };
+  if (settings.systemAppendix) main.system += "\n\n" + settings.systemAppendix;
   // An agent is offered only when every data tool it names has a source here (a pattern, at least one).
   const available = tools
     .map((tool) => tool.name)
