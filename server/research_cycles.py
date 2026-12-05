@@ -309,8 +309,10 @@ def _metrics(conn, session, rows, day, now):
 
 
 def _basis(runs, rows, did):
+    # Initial fills retain the fingerprint used by reviews saved before trade revisions existed.
+    trades = [r["id"] if r["revision"] == 1 else [r["id"], r["revision"]] for r in rows]
     return request_hash([[(r["runId"], r["status"], r["reportDigest"]) for r in runs],
-                         [r["id"] for r in rows], did], None)
+                         trades, did], None)
 
 
 def _framework_day(item, symbol):
@@ -448,6 +450,10 @@ def close_after_refresh(conn, sid, body: CloseInput, key, *, acknowledged_run, e
     older = {k: ([item for item in value if item.get("runId") != acknowledged_run] if isinstance(value, list) else value)
              for k, value in updated["evidence"].items() if k not in ("knownAt", "coverage")}
     expected = {k: value for k, value in review["evidence"].items() if k not in ("knownAt", "coverage")}
+    if "trades" in expected:
+        # A saved review predating amendments contains only original fills.
+        expected["trades"] = [{"revision": 1, "correctedAt": None, "correctionReason": None, **trade}
+                              for trade in expected["trades"]]
     if older != expected or updated["metrics"] != review["metrics"]:
         raise HTTPException(409, "原复盘的证据或成交指标也已变化，请另行记录人工复盘。")
     updated["reviewedChange"] = reviewed_change

@@ -7,12 +7,13 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Path, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import JSON, Column, ForeignKey, Integer, MetaData, String, Table, insert, inspect, select
 
 from .snapshots import retain_snapshot
 from .portfolio_cash import account_cash, flows, known_by
-from .portfolio_sessions import link_fill, read_monitors, session_trades, set_monitor, trade_links, visible_trade_rows
+from .portfolio_ledger import ledger_query, original_query, partition_ledger
+from .portfolio_sessions import link_fill, read_monitors, session_trades, set_monitor
 from .store import events, price_series, run_checkpoints, schema, task_states, tasks
 
 router = APIRouter(prefix="/api/research/portfolio")
@@ -121,13 +122,9 @@ def public_fill(row):
             "price": float(row["payload"]["price"]), "fees": float(row["payload"]["fees"]),
             "sessionId": row["session_id"], "recordedAt": row["recorded_at"],
             "actualAt": f'{row["date"]}T{row["time"]}+08:00',
+            "revision": row.get("revision", 1), "correctedAt": row.get("corrected_at"),
+            "correctionReason": row.get("correction_reason"),
             "id": row["id"], "researchDate": row["research_date"]}
-
-
-def ledger_query(mode):
-    return (select(fills, trade_links.c.session_id, trade_links.c.recorded_at)
-            .outerjoin(trade_links, trade_links.c.trade == fills.c.id)
-            .where(fills.c.mode == mode).order_by(fills.c.date, fills.c.time, fills.c.seq))
 
 
 @dataclass
@@ -190,31 +187,38 @@ def account_holdings(strategies):
     return positions
 
 
-def record_fill(store, key, fill, *, connection=None):
+def fill_data(fill):
     data = fill.model_dump(mode="json")
     data.update(price=format(fill.price.normalize(), "f"), fees=format(fill.fees.normalize(), "f"))
     if len(data["time"]) == 5:
         data["time"] += ":00"
+    return data
+
+
+def checked_fill(conn, fill, data):
+    research_date, completed_at = check_observation(conn, fill)
+    opening_day = conn.scalar(select(flows.c.day).where(flows.c.mode == fill.mode, flows.c.kind == "opening"))
+    if opening_day and data["date"] < opening_day:
+        raise HTTPException(409, "成交日期不能早于该账户的期初资金日期。")
+    execution = datetime.fromisoformat(f"{data['date']}T{data['time']}+08:00")
+    if execution > datetime.now(timezone.utc):
+        raise HTTPException(422, "人工成交时间不得晚于当前时间。")
+    timing = research_timing(completed_at, execution) if fill.taskId else "unlinked"
+    return dict(date=data["date"], time=data["time"], task=fill.taskId, research_date=research_date,
+                payload={**data, "researchAvailableAt": completed_at, "researchTiming": timing})
+
+
+def record_fill(store, key, fill, *, connection=None):
+    data = fill_data(fill)
     with (store._write() if connection is None else nullcontext(connection)) as conn:
-        existing = conn.execute(ledger_query(fill.mode).where(fills.c.request_key == key)).mappings().first()
-        if not existing and conn.scalar(select(fills.c.id).where(fills.c.request_key == key)):
-            raise HTTPException(409, "此提交标识已用于另一笔成交。")
+        existing = conn.execute(original_query().where(fills.c.request_key == key)).mappings().first()
         if existing:
             recorded = {"strategy": UNASSIGNED_STRATEGY, **existing["payload"]}
             if any(recorded.get(field) != value for field, value in data.items()):
                 raise HTTPException(409, "此提交标识已用于另一笔成交。")
             return public_fill(existing)
-        research_date, completed_at = check_observation(conn, fill)
-        opening_day = conn.scalar(select(flows.c.day).where(flows.c.mode == fill.mode, flows.c.kind == "opening"))
-        if opening_day and data["date"] < opening_day:
-            raise HTTPException(409, "成交日期不能早于该账户的期初资金日期。")
-        execution = datetime.fromisoformat(f"{data['date']}T{data['time']}+08:00")
-        if execution > datetime.now(timezone.utc):
-            raise HTTPException(422, "人工成交时间不得晚于当前时间。")
-        timing = research_timing(completed_at, execution) if fill.taskId else "unlinked"
-        data.update(researchAvailableAt=completed_at, researchTiming=timing)
-        row = dict(id=str(uuid4()), request_key=key, mode=fill.mode, symbol=fill.symbol, date=data["date"],
-                   time=data["time"], task=fill.taskId, research_date=research_date, payload=data)
+        row = dict(id=str(uuid4()), request_key=key, mode=fill.mode, symbol=fill.symbol,
+                   **checked_fill(conn, fill, data))
         conn.execute(insert(fills).values(**row))
         # Recheck every later sale too. The existing write transaction serializes concurrent fills.
         rows = conn.execute(ledger_query(fill.mode).where(fills.c.symbol == fill.symbol)).mappings().all()
@@ -307,8 +311,7 @@ def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quote
     transaction = (nullcontext(connection) if connection is not None else
                    store._write() if known_at is None else store.db.connect())
     with transaction as conn:
-        rows = conn.execute(ledger_query(mode).where(fills.c.date <= as_of)).mappings().all()
-        rows, unknown = visible_trade_rows(rows, known_at)
+        rows, unknown, voids = partition_ledger(conn, ledger_query(mode, known_at, through=as_of, include_voids=True), known_at)
         uncertain_strategies = {strategy_key(r) for r in unknown}
         strategies = strategy_holdings(r for r in rows if strategy_key(r) not in uncertain_strategies)
         book = account_holdings(strategies)
@@ -339,6 +342,7 @@ def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quote
                 pos["weightPct"] = None
             totals = dict.fromkeys(totals)
         payload = {"version": "2.0.0", "mode": mode, "asOf": as_of, "trades": [public_fill(r) for r in rows],
+            "voidedTrades": [public_fill(r) for r in voids],
             "account": account_cash(conn, mode, as_of, totals, known_at),
             "strategyPositions": strategy_positions,
             "positions": positions, "totals": totals, "notes": [
@@ -368,8 +372,11 @@ def add_trade(fill: Fill, request: Request, idempotency_key: str = Header(min_le
 
 
 @router.get("")
-def get_portfolio(request: Request, mode: Mode, asOf: Date):
-    return portfolio(request.app.state.store, mode, asOf)
+def get_portfolio(request: Request, mode: Mode, asOf: Date, knownAt: AwareDatetime | None = None):
+    report = portfolio(request.app.state.store, mode, asOf, known_at=knownAt)
+    if knownAt is not None:
+        report["knownAt"] = knownAt.isoformat()
+    return report
 
 
 @router.get("/snapshots/{ref}")

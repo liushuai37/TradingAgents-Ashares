@@ -73,6 +73,8 @@ async function read(
     limit?: number | undefined;
     runId?: string | undefined;
     materialId?: string | undefined;
+    tradeId?: string | undefined;
+    includeVoided?: boolean | undefined;
   },
 ) {
   const asOf = input.asOf ?? scope.asOf;
@@ -83,6 +85,10 @@ async function read(
   if (name === "query_skill") {
     if (input.runId) url.searchParams.set("runId",input.runId);
     if (input.materialId) url.searchParams.set("materialId",input.materialId);
+  }
+  if (name === "query_trades") {
+    if (input.tradeId) url.searchParams.set("tradeId", input.tradeId);
+    if (input.includeVoided) url.searchParams.set("includeVoided", "true");
   }
   if (name !== "query_session" && name !== "query_automatic_trigger") {
     url.searchParams.set("offset", String(input.offset ?? 0));
@@ -97,7 +103,20 @@ async function read(
     await response.body?.cancel();
     throw new Error(`会话归档查询失败（HTTP ${response.status}）。`);
   }
-  const value = archiveTools[name].output.parse(await boundedJson(response));
+  const value = archiveTools[name].output.parse(await boundedJson(response, name === "query_trades" ? 256 * 1024 : undefined));
+  if ("tradeId" in value) {
+    const wrongPage = value.tradeId !== (input.tradeId ?? null) ||
+      (process.env.RESEARCH_HISTORY_SYMBOL && value.symbol !== process.env.RESEARCH_HISTORY_SYMBOL);
+    const outside = value.items.some(row => {
+      if (row.symbol !== value.symbol || row.date > asOf) return true;
+      if (input.tradeId && row.id !== input.tradeId) return true;
+      if (!input.tradeId && (row.status === "superseded" || (row.status === "voided" && !input.includeVoided))) return true;
+      if (row.revision > 1 && !row.correctedAt) return true;
+      return [row.versionKnownAt, row.actualAt, row.recordedAt, row.correctedAt]
+        .some(at => at && afterTrigger(at, value.knownAt));
+    });
+    if (wrongPage || outside) throw new Error("成交版本与本轮会话或已知时点不符。");
+  }
   if ("records" in value && (value.anchorRunId !== scope.anchor || value.records.some(row =>
       (row.asOf ?? row.researchAsOf ?? "") > asOf || afterTrigger(row.recordedAt, value.knownAt))))
     throw new Error("复盘记录超出本轮研究时点。");
@@ -160,6 +179,12 @@ server.registerTool(
   (args, { signal }) => read("query_session_history", "/history", signal, args),
 );
 
+server.registerTool("query_trades", {
+  description: archiveTools.query_trades.description,
+  inputSchema: z.strictObject({ ...dateInput, ...paging, tradeId: archiveId.optional(), includeVoided: z.boolean().optional() }),
+  outputSchema: archiveTools.query_trades.output, annotations,
+}, (args, {signal}) => read("query_trades", "/trades", signal, args));
+
 for (const [name, resource] of [
   ["query_reports", "report"],
   ["query_evidence", "evidence"],
@@ -179,7 +204,6 @@ for (const [name, resource] of [
   ["query_cockpit_snapshot", "cockpit"],
   ["query_positions", "positions"],
   ["query_account_assets", "account-assets"],
-  ["query_trades", "trades"],
   ["query_monitor_status", "monitor-status"],
   ["query_cycle_records", "cycle"],
 ] as const) {
@@ -230,6 +254,21 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   });
   const money = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/);
   const note = z.string().trim().min(1).max(2000);
+  const execution = {
+    date: archiveDay,
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
+    side: z.enum(["buy", "sell"]),
+    quantity: z.int().min(1).max(1_000_000_000),
+    price: z.string().regex(/^\d{1,13}(?:\.\d{1,4})?$/),
+    fees: money,
+    judgment: z.string().trim().max(2000).optional(),
+  };
+  const correction = {
+    tradeId: archiveId,
+    expectedRevision: z.int().positive(),
+    reason: note,
+    replacement: z.strictObject(execution).nullable(),
+  };
   const schemas = {
     set_dynamic_exit: exitDraftInput,
     set_stop_loss: riskDraftInput,
@@ -241,15 +280,10 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
       suggestions: z.array(note).max(20).optional(),
     }),
     close_research_cycle: z.strictObject({reviewId: archiveId, reason: note}),
+    correct_trade: z.strictObject(correction),
     record_trade: z.strictObject({
-      date: archiveDay,
-      time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
-      side: z.enum(["buy", "sell"]),
-      quantity: z.int().min(1).max(1_000_000_000),
-      price: z.string().regex(/^\d{1,13}(?:\.\d{1,4})?$/),
-      fees: money,
+      ...execution,
       strategy: z.string().trim().min(1).max(80),
-      judgment: z.string().trim().max(2000).optional(),
     }),
     record_cash_flow: z.strictObject({
       date: archiveDay,
@@ -274,7 +308,8 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
         },
       },
       async (args: z.infer<(typeof schemas)[keyof typeof schemas]>, { signal }: { signal: AbortSignal }) => {
-        if (("date" in args && args.date > scope.asOf) || ("asOf" in args && args.asOf > scope.asOf))
+        if (("date" in args && args.date > scope.asOf) || ("asOf" in args && args.asOf > scope.asOf) ||
+            ("replacement" in args && args.replacement && args.replacement.date > scope.asOf))
           throw new Error("业务日期晚于本轮研究截止日。");
         const path = cycle ? "/cycle/proposals/" : "/proposals/";
         const response = await fetch(new URL(base + path + name, origin), {
@@ -288,9 +323,22 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
           await response.body?.cancel();
           throw new Error(`提案未被受理（HTTP ${response.status}）。`);
         }
-        const receipt = proposalReceipt.parse(await boundedJson(response));
+        const raw = await boundedJson(response);
+        const receipt = proposalReceipt.parse(raw);
         if (receipt.sessionId !== scope.sessionId || receipt.operation !== name)
           throw new Error("提案回执与会话不符。");
+        if ("replacement" in args) {
+          const booked = z.object({ ...correction, replacement: z.object(execution).nullable(),
+            mode: z.enum(["tushare", "offline"]), symbol: z.string() }).parse(raw.payload);
+          const sent = args.replacement, got = booked.replacement;
+          if (booked.tradeId !== args.tradeId || booked.expectedRevision !== args.expectedRevision ||
+              booked.reason !== args.reason || (historySymbol && booked.symbol !== historySymbol) ||
+              (historyMode && booked.mode !== historyMode) || Boolean(sent) !== Boolean(got) ||
+              (sent && got && (sent.date !== got.date || sent.time.padEnd(8, ":00") !== got.time.padEnd(8, ":00") ||
+                sent.side !== got.side || sent.quantity !== got.quantity || Number(sent.price) !== Number(got.price) ||
+                Number(sent.fees) !== Number(got.fees) || (sent.judgment !== undefined && sent.judgment !== got.judgment))))
+            throw new Error("成交更正回执与提交内容不符。");
+        }
         return {
           structuredContent: receipt,
           content: [{ type: "text" as const, text: JSON.stringify(receipt) }],

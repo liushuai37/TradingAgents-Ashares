@@ -17,13 +17,18 @@ import {
 } from "./review-data";
 import { type ResearchSession, sessionHref, sessionsApi } from "./session-data";
 import { TradeChart } from "./TradeChart";
+import { TradeCorrections } from "./TradeCorrections";
 import { api, modeText, request, type Task, taskHref } from "./task-data";
 import "./review-desk.css";
 
 const path = "/api/research/portfolio";
 const PositionRisk = lazy(() => import("./PositionRisk"));
 const cashKinds = { opening: "期初资金", deposit: "转入资金", withdrawal: "转出资金" } as const;
-export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfolio; riskCutoff?: RiskCutoff | "live" }) {
+export function PortfolioResult({ snapshot: p, riskCutoff, openTrade }: {
+  snapshot: Portfolio;
+  riskCutoff?: RiskCutoff | "live";
+  openTrade?: (id: string) => void;
+}) {
   const t = p.totals;
   return (
     <section className="paper review-section">
@@ -141,6 +146,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
           "研究来源",
           "研究生成时点",
           "会话复盘",
+          "成交修订",
         ]}
         rows={p.trades.map((x) => [
           x.date,
@@ -149,7 +155,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
           x.symbol,
           x.side === "buy" ? "买入" : "卖出",
           x.quantity,
-          shown(x.price),
+          x.price.toLocaleString("zh-CN", { maximumFractionDigits: 4 }),
           shown(x.fees),
           x.judgment,
           x.taskId ? (
@@ -170,6 +176,19 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
             unknown: "生成时间未知",
           }[x.researchTiming] ?? "生成时间未知",
           x.sessionId ? <a key="cycle" href={cycleHref(x.sessionId)}>打开会话复盘</a> : "归属未记录",
+          openTrade ? (
+            <button type="button" onClick={() => openTrade(x.id)}>
+              查看 / 更正{x.revision ? " · v" + x.revision : ""}
+            </button>
+          ) : [x.revision ? "版本 " + x.revision : "版本未记录", x.correctedAt, x.correctionReason].filter(Boolean).join(" · "),
+        ])}
+      />
+      <MethodTable
+        caption="已作废的成交"
+        headings={["成交编号", "证券 / 策略", "作废前成交日期", "作废版本", "作废时间", "作废原因", "修订记录"]}
+        rows={(p.voidedTrades ?? []).map(x => [
+          x.id, x.symbol + " / " + (x.strategy ?? "未分配"), x.date, x.revision, x.correctedAt, x.correctionReason,
+          openTrade ? <button type="button" onClick={() => openTrade(x.id)}>查看作废记录</button> : "已作废",
         ])}
       />
       {p.notes.map((n) => (
@@ -177,7 +196,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
           {n}
         </p>
       ))}
-      <a href={reviewLink("portfolio", { snapshot: p.snapshotId })}>打开此估值版本</a>
+      {p.snapshotId && <a href={reviewLink("portfolio", { snapshot: p.snapshotId })}>打开此估值版本</a>}
     </section>
   );
 }
@@ -468,12 +487,13 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
     [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState(params.get("task") ?? ""),
     [saved, setSaved] = useState("");
+  const [tradeId, setTradeId] = useState(params.get("trade") ?? "");
+  const selectedKnownAt = params.get("knownAt");
   const snapshot = useSnapshot<Portfolio>(
-    day ? path + "?" + new URLSearchParams({ mode, asOf: day }) : "",
+    day ? path + "?" + new URLSearchParams({ mode, asOf: day, ...(selectedKnownAt ? { knownAt: selectedKnownAt } : {}) }) : "",
     revision,
   );
   const available = tasks.filter((t) => t.input.mode === mode && t.input.symbol !== "A股市场");
-  const selectedKnownAt = params.get("knownAt");
   const riskCutoff = selectedKnownAt
     ? {asOf:day,knownAt:selectedKnownAt}
     : day===shanghaiToday() ? "live" : {asOf:day,knownAt:day+"T23:59:59.999999+08:00"};
@@ -505,10 +525,15 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
         </div>
       </section>
       {snapshot.data ? (
-        <PortfolioResult snapshot={snapshot.data} riskCutoff={riskCutoff} />
+        selectedKnownAt && Date.parse(snapshot.data.knownAt ?? "") !== Date.parse(selectedKnownAt) ? (
+          <p role="alert">返回的组合记录与所选知识时点不符。</p>
+        ) : <PortfolioResult snapshot={snapshot.data} riskCutoff={riskCutoff} openTrade={selectedKnownAt ? undefined : setTradeId} />
       ) : (
         <p role="status">{snapshot.error || "正在读取组合…"}</p>
       )}
+      {selectedKnownAt ? <p>截至 {selectedKnownAt} 已知的组合记录。 <a href={reviewLink("portfolio",{mode, asOf:shanghaiToday()})}>查看当前组合</a></p> : <>
+      {tradeId && <TradeCorrections key={tradeId} tradeId={tradeId} mode={mode} onClose={() => setTradeId("")}
+        onSaved={() => setRevision(n => n+1)}/>}
       <PositionMonitors key={"monitor-" + mode} mode={mode} revision={revision} />
       <CashEntry
         key={mode}
@@ -554,6 +579,7 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
           />
         )}
       </section>
+      </>}
     </>
   );
 }

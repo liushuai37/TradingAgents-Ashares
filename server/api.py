@@ -41,6 +41,7 @@ from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
 from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
+from .trade_correction_api import router as trade_correction_router
 from .portfolio_cash import router as portfolio_cash_router
 from .position_monitor import run_monitor
 from .position_disclosures import run_disclosures
@@ -208,6 +209,7 @@ app.include_router(backtests_router)
 app.include_router(cycle_proposals_router)
 app.include_router(cycle_improvements_router)
 app.include_router(portfolio_router)
+app.include_router(trade_correction_router)
 app.include_router(portfolio_cash_router)
 app.include_router(position_risk_router)
 

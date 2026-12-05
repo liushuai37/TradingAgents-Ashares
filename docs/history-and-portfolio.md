@@ -22,5 +22,7 @@
 | `POST /api/research/evaluations` | 保存评估，接收 `taskId`、可选 `verificationTaskId`、`horizon`、`feeBps`、`slippageBps` |
 | `GET /api/research/evaluations?taskId=...`、`GET /api/research/evaluations/{id}` | 查看研究的评估记录，或重开一个不可变结果 |
 | `POST /api/research/portfolio/trades` | 携带 `Idempotency-Key` 录入人工成交，仅保存至所选模式的账本 |
+| `GET /api/research/portfolio/trades/{id}/corrections` | 读取原始成交、当前修订号和历次回执，可用带时区的 `knownAt` 回看当时可见版本 |
+| `POST /api/research/portfolio/trades/{id}/corrections` | 携带 `Idempotency-Key`、`expectedRevision`、`reason` 和完整 `replacement` 录入更正；`replacement: null` 作废该成交 |
 | `GET /api/research/portfolio?mode=offline&asOf=YYYY-MM-DD` | 取指定日期的成交、持仓、估值及其快照编号 |
 | `GET /api/research/portfolio/snapshots/{id}` | 重开对应的组合快照 |

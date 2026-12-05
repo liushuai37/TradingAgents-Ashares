@@ -1,6 +1,6 @@
 import { isCalendarDate } from "../../src/contracts/dates";
 import { shanghaiToday } from "./dataset-query";
-import type { Trade } from "./review-data";
+import { reviewLink, type Trade } from "./review-data";
 import { sessionHref, type sessionRoute } from "./session-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
 
@@ -11,6 +11,7 @@ type SessionLedger = {
   stockQuantity: number | null;
   unknownRecordedAtCount?: number;
   trades: (Trade & { actualAt: string; recordedAt: string | null })[];
+  voidedTrades?: Trade[];
   messages: { type: string; tradeId: string; actualAt: string; recordedAt: string | null; text: string }[];
 };
 function shares(quantity: number | null) {
@@ -32,11 +33,13 @@ export function LedgerFacts({ data }: { data: SessionLedger }) {
             <caption>本会话实际成交</caption>
             <thead>
               <tr>
-                {["成交时间", "录入时间", "策略", "方向", "股数", "成交价", "费用"].map((item) => (
-                  <th key={item} scope="col">
-                    {item}
-                  </th>
-                ))}
+                {["成交时间", "录入时间", "策略", "方向", "股数", "成交价", "费用", "成交修订"].map(
+                  (item) => (
+                    <th key={item} scope="col">
+                      {item}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>
@@ -49,6 +52,19 @@ export function LedgerFacts({ data }: { data: SessionLedger }) {
                   <td>{trade.quantity}</td>
                   <td>{trade.price}</td>
                   <td>{trade.fees}</td>
+                  <td>
+                    {trade.revision ? "版本 " + trade.revision : "版本未记录"} {trade.correctedAt}{" "}
+                    {trade.correctionReason}
+                    {!data.knownAt && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <a href={reviewLink("portfolio", { mode: trade.mode, trade: trade.id })}>
+                          打开当前成交记录
+                        </a>
+                      </>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -57,12 +73,31 @@ export function LedgerFacts({ data }: { data: SessionLedger }) {
       ) : (
         <p>该时点没有可核实的关联成交。</p>
       )}
+      {!!data.voidedTrades?.length && (
+        <details>
+          <summary>已作废的关联成交（{data.voidedTrades.length}）</summary>
+          <ul>
+            {data.voidedTrades.map((trade) => (
+              <li key={trade.id}>
+                {trade.id} · 版本 {trade.revision} · {trade.correctedAt} · {trade.correctionReason}
+                {!data.knownAt && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <a href={reviewLink("portfolio", { mode: trade.mode, trade: trade.id })}>打开作废记录</a>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {data.messages.length > 0 && (
         <details className="session-trade-messages">
           <summary>成交流水生成的会话消息（{data.messages.length}）</summary>
           <ul>
             {data.messages.map((msg) => (
-              <li key={msg.tradeId}>{msg.text}</li>
+              <li key={msg.tradeId + msg.type + msg.recordedAt}>{msg.text}</li>
             ))}
           </ul>
         </details>

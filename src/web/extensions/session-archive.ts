@@ -61,6 +61,8 @@ const assets = z.object({
 });
 const trade = z.object({
   scope: z.literal("session"),
+  status: z.enum(["active", "superseded", "voided"]),
+  versionKnownAt: z.iso.datetime({ offset: true }),
   id: archiveId,
   symbol: z.string(),
   strategy: z.string(),
@@ -72,6 +74,9 @@ const trade = z.object({
   time: z.string(),
   actualAt: z.string(),
   recordedAt: z.string().nullable(),
+  revision: z.int().positive(),
+  correctedAt: z.iso.datetime({ offset: true }).nullish(),
+  correctionReason: z.string().nullish(),
 });
 const monitor = z.object({
   scope: z.literal("stock"),
@@ -136,8 +141,9 @@ export const archiveTools = {
     output: z.object({ ...portfolioFields, scope: z.literal("account"), items: z.array(assets).max(1) }),
   },
   query_trades: {
-    description: "分页读取本会话的已登记成交明细，保留实际成交时点与录入时点。",
-    output: z.object({ ...portfolioFields, scope: z.literal("session"), items: z.array(trade).max(20) }),
+    description: "分页读取本会话可见的有效成交，voidedCount 为已作废笔数。传 includeVoided=true 可列出作废记录编号，传 tradeId 可逐版核对原始成交、改价或作废理由、版本和登记时间。作废行保留作废前的成交明细。",
+    output: z.object({ ...portfolioFields, scope: z.literal("session"), tradeId: archiveId.nullable(),
+      voidedCount: z.int().nonnegative().nullable(), items: z.array(trade).max(20) }),
   },
   query_monitor_status: {
     description: "读取本股在研究时点的持仓监控义务、已登记开关和执行状态。缺少历史执行证据时显示未核实。",
@@ -157,7 +163,7 @@ export const proposalReceipt = z.object({
   id: archiveId,
   sessionId: archiveId,
   runId: archiveId,
-  operation: z.enum(["record_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]),
+  operation: z.enum(["record_trade", "correct_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]),
   status: z.enum(["pending", "confirmed", "rejected", "expired"]),
   requestedAt: z.string(),
   expiresAt: z.string(),
@@ -173,6 +179,8 @@ export const proposalTools = {
   close_research_cycle: "请求用户复核并关闭已完成复盘的会话。须给出复盘编号和理由，用户阅读新增报告并确认后才能归档。",
   record_trade:
     "根据用户提供的完整实际成交资料创建待核对提案。成交时间按上海时区。缺少方向、数量、价格、费用、时间或归属策略时先向用户核实。待用户在会话页确认后才登记成交。",
+  correct_trade:
+    "按用户指示更正本会话一笔已登记成交。先用 query_trades 读取 tradeId 和当前 revision。提供更正理由及完整替换成交，作废时传 replacement=null。待用户在会话页确认后才生效。",
   record_cash_flow:
     "根据用户提供的完整人民币资金流水创建待核对提案。缺少金额、日期、类型或事由时先向用户核实。待用户在会话页确认后才写入台账。",
 };

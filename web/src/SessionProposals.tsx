@@ -4,13 +4,20 @@ import { request, taskHref } from "./task-data";
 import { priceText } from "./risk-data";
 import { exitConditions } from "./dynamic-exit-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
+import { FillTerms, isFillTerms } from "./TradeCorrections";
 
 const states = { pending: "待确认", confirmed: "已确认", rejected: "已拒绝", expired: "已过期" };
 type Proposal = {
   id: string;
   sessionId: string;
   runId: string;
-  operation: "record_trade" | "record_cash_flow" | "set_stop_loss" | "set_take_profit" | "set_dynamic_exit";
+  operation:
+    | "record_trade"
+    | "correct_trade"
+    | "record_cash_flow"
+    | "set_stop_loss"
+    | "set_take_profit"
+    | "set_dynamic_exit";
   status: keyof typeof states;
   payload: Record<string, unknown>;
   requestedAt: string;
@@ -21,6 +28,7 @@ type Proposal = {
 type Page = { proposals: Proposal[]; nextOffset: number | null };
 const operations = {
   record_trade: "实际成交",
+  correct_trade: "成交更正",
   record_cash_flow: "资金流水",
   set_stop_loss: "止损价调整",
   set_take_profit: "止盈价调整",
@@ -49,7 +57,15 @@ export function ProposalReview({
   decide: (item: Proposal, decision: "confirm" | "reject") => void;
 }) {
   const trade = item.operation === "record_trade";
+  const correction = item.operation === "correct_trade";
   const payload = item.payload;
+  const completeCorrection =
+    isFillTerms(payload.previous) &&
+    (payload.replacement === null || isFillTerms(payload.replacement)) &&
+    typeof payload.tradeId === "string" &&
+    Number.isInteger(payload.expectedRevision) &&
+    typeof payload.reason === "string" &&
+    Boolean(payload.reason.trim());
   const risk = item.operation === "set_stop_loss" || item.operation === "set_take_profit";
   const dynamic = item.operation === "set_dynamic_exit";
   const dynamicCondition =
@@ -72,54 +88,62 @@ export function ProposalReview({
   const kind = kinds[payload.kind as keyof typeof kinds] ?? value(payload, "kind");
   const fields = [
     ["账户", account(payload.mode)],
-    ...(dynamic
+    ...(correction
       ? [
+          ["成交编号", value(payload, "tradeId")],
           ["标的", value(payload, "symbol")],
           ["策略", value(payload, "strategy")],
-          ["研究观察日", value(payload, "asOf")],
-          ["拟调整为", dynamicCondition],
-          ["来源框架实例", payload.instanceId == null ? "无" : value(payload, "instanceId")],
-          ["依据", source ? "引用已完成报告" : "人工说明"],
-          ...(source
-            ? [
-                ["来源轮次", value(source, "runId")],
-                ["来源证据", value(source, "evidenceId")],
-              ]
-            : []),
-          ["人工说明", value(payload, "reason")],
-          ["持仓周期", value(payload, "cycleId")],
           ["依据版本", value(payload, "expectedRevision")],
+          ["更正原因", value(payload, "reason")],
         ]
-      : risk
+      : dynamic
         ? [
             ["标的", value(payload, "symbol")],
             ["策略", value(payload, "strategy")],
             ["研究观察日", value(payload, "asOf")],
-            ["原阈值", threshold("previousPrice")],
-            ["拟调整至", threshold("price")],
-            ["生效后的止损价（未复权）", threshold("stopLoss")],
-            ["生效后的止盈价（未复权）", threshold("takeProfit")],
-            ["变更原因", value(payload, "reason")],
+            ["拟调整为", dynamicCondition],
+            ["来源框架实例", payload.instanceId == null ? "无" : value(payload, "instanceId")],
+            ["依据", source ? "引用已完成报告" : "人工说明"],
+            ...(source
+              ? [
+                  ["来源轮次", value(source, "runId")],
+                  ["来源证据", value(source, "evidenceId")],
+                ]
+              : []),
+            ["人工说明", value(payload, "reason")],
             ["持仓周期", value(payload, "cycleId")],
             ["依据版本", value(payload, "expectedRevision")],
           ]
-        : trade
+        : risk
           ? [
               ["标的", value(payload, "symbol")],
               ["策略", value(payload, "strategy")],
-              ["方向", direction],
-              ["实际成交时间（上海）", `${value(payload, "date")} ${value(payload, "time")}`],
-              ["股数", value(payload, "quantity")],
-              ["成交价（元）", value(payload, "price")],
-              ["费用（元）", value(payload, "fees")],
-              ["成交理由", value(payload, "judgment")],
+              ["研究观察日", value(payload, "asOf")],
+              ["原阈值", threshold("previousPrice")],
+              ["拟调整至", threshold("price")],
+              ["生效后的止损价（未复权）", threshold("stopLoss")],
+              ["生效后的止盈价（未复权）", threshold("takeProfit")],
+              ["变更原因", value(payload, "reason")],
+              ["持仓周期", value(payload, "cycleId")],
+              ["依据版本", value(payload, "expectedRevision")],
             ]
-          : [
-              ["资金类型", kind],
-              ["发生日期（上海）", value(payload, "date")],
-              ["金额（元）", value(payload, "amount")],
-              ["备注", value(payload, "note")],
-            ]),
+          : trade
+            ? [
+                ["标的", value(payload, "symbol")],
+                ["策略", value(payload, "strategy")],
+                ["方向", direction],
+                ["实际成交时间（上海）", `${value(payload, "date")} ${value(payload, "time")}`],
+                ["股数", value(payload, "quantity")],
+                ["成交价（元）", value(payload, "price")],
+                ["费用（元）", value(payload, "fees")],
+                ["成交理由", value(payload, "judgment")],
+              ]
+            : [
+                ["资金类型", kind],
+                ["发生日期（上海）", value(payload, "date")],
+                ["金额（元）", value(payload, "amount")],
+                ["备注", value(payload, "note")],
+              ]),
     ["提案时间", item.requestedAt],
     ["到期时间", item.expiresAt],
     ...(item.decidedAt ? [["处理时间", item.decidedAt]] : []),
@@ -130,19 +154,21 @@ export function ProposalReview({
     <details className="session-proposal">
       <summary>
         {states[item.status]} · {operations[item.operation] || item.operation} ·{" "}
-        {dynamic
-          ? value(payload, "symbol") + " · " + value(payload, "strategy") + " · " + dynamicCondition
-          : risk
-            ? value(payload, "symbol") +
-              " · " +
-              value(payload, "strategy") +
-              " · " +
-              threshold("previousPrice") +
-              " → " +
-              threshold("price")
-            : trade
-              ? `${value(payload, "symbol")} ${direction} ${value(payload, "quantity")} 股`
-              : `${kind} ${value(payload, "amount")} 元`}
+        {correction
+          ? value(payload, "symbol") + " · " + (payload.replacement === null ? "作废" : "修改交割明细")
+          : dynamic
+            ? value(payload, "symbol") + " · " + value(payload, "strategy") + " · " + dynamicCondition
+            : risk
+              ? value(payload, "symbol") +
+                " · " +
+                value(payload, "strategy") +
+                " · " +
+                threshold("previousPrice") +
+                " → " +
+                threshold("price")
+              : trade
+                ? `${value(payload, "symbol")} ${direction} ${value(payload, "quantity")} 股`
+                : `${kind} ${value(payload, "amount")} 元`}
       </summary>
       <dl className="session-proposal-fields">
         {fields.map(([name, text]) => (
@@ -152,6 +178,23 @@ export function ProposalReview({
           </div>
         ))}
       </dl>
+      {correction && (
+        <>
+          <p>
+            更正前 · {isFillTerms(payload.previous) ? <FillTerms fill={payload.previous} /> : "缺少原始明细"}
+          </p>
+          <p>
+            更正后 ·{" "}
+            {payload.replacement === null ? (
+              "作废整笔成交"
+            ) : isFillTerms(payload.replacement) ? (
+              <FillTerms fill={payload.replacement} />
+            ) : (
+              "缺少拟更正明细"
+            )}
+          </p>
+        </>
+      )}
       {source && typeof source.runId === "string" && inSession && (
         <a className="text-action" href={taskHref(source.runId, "report")}>
           查看条件依据报告
@@ -168,10 +211,12 @@ export function ProposalReview({
       </details>
       {inSession && item.status === "pending" && operations[item.operation] && (
         <div className="session-decision">
-          {!archived && (
+          {!archived && (!correction || completeCorrection) && (
             <>
               <p>
-                {dynamic ? (
+                {correction ? (
+                  "确认后将记录本次更正并按修订后的交割记录重算持仓与现金。"
+                ) : dynamic ? (
                   "确认后按所示框架条件监控本次持仓周期，触发时记录退出提醒。"
                 ) : risk ? (
                   "确认后将按以上价格更新该策略当前持仓周期的风控规则。"
@@ -187,7 +232,7 @@ export function ProposalReview({
                 disabled={pending}
                 onClick={() => decide(item, "confirm")}
               >
-                {risk || dynamic ? "确认" : "确认登记"}
+                {risk || dynamic || correction ? "确认" : "确认登记"}
                 {operations[item.operation]}
               </button>
             </>

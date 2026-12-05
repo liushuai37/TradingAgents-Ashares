@@ -31,7 +31,6 @@ from . import position_risk as risk
 from .held_disclosure_tables import DisclosureSource, ledger_tables
 from .market_collection import SHANGHAI
 from .portfolio import fills, ledger_query
-from .portfolio_sessions import trade_links
 
 log = logging.getLogger(__name__)
 SOURCE = "fina_audit"
@@ -343,11 +342,7 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
             )
         )
     }
-    opening = conn.execute(
-        select(fills.c.symbol, fills.c.date, trade_links.c.recorded_at)
-        .join(trade_links, trade_links.c.trade == fills.c.id)
-        .where(fills.c.id == cycle)
-    ).one()
+    opening = conn.execute(ledger_query("tushare", risk._instant(stamp)).where(fills.c.id == cycle)).one()
     had_cover = (
         conn.scalar(
             select(links.c.seq)
@@ -380,7 +375,7 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
         material = severity in feed.material_classes
         related = (prior.get("alertId") or prior.get("relatedAlertId")) if prior else None
         first_seen = prior["firstSeenAt"] if absent else firsts[risk._hash(raw)]
-        known_before_open = risk._instant(first_seen) <= risk._instant(opening.recorded_at)
+        known_before_open = risk._instant(first_seen) <= risk._instant(opening.recorded_at or opening.corrected_at)
         opened_before = not known_before_open and ann > opening.date
         new_evidence = ann >= opening.date and first_seen == stamp
         if absent:
@@ -637,37 +632,28 @@ def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare", feed=AUDIT
 def held_symbols(store, at):
     local = at.astimezone(SHANGHAI)
     day = local.date().isoformat()
-    quantity = fills.c.payload["quantity"].as_integer()
-    signed = case((fills.c.payload["side"].as_string() == "buy", quantity), else_=-quantity)
+    ledger = ledger_query("tushare", at, through=day).order_by(None).cte("disclosure_ledger")
+    f = ledger.c
+    recorded = func.coalesce(f.corrected_at, f.recorded_at)
+    quantity = f.payload["quantity"].as_integer()
+    signed = case((f.payload["side"].as_string() == "buy", quantity), else_=-quantity)
     open_symbols = (
-        select(fills.c.symbol)
-        .outerjoin(trade_links, trade_links.c.trade == fills.c.id)
+        select(f.symbol)
         .where(
-            fills.c.mode == "tushare",
-            (fills.c.date < day)
-            | ((fills.c.date == day) & (fills.c.time <= local.strftime("%H:%M:%S"))),
-            trade_links.c.recorded_at <= risk._stamp(at),
+            (f.date < day) | ((f.date == day) & (f.time <= local.strftime("%H:%M:%S"))),
+            recorded <= risk._stamp(at),
         )
-        .group_by(fills.c.symbol, fills.c.payload["strategy"].as_string())
+        .group_by(f.symbol, f.payload["strategy"].as_string())
         .having(func.sum(signed) > 0)
     )
     # Earlier imports can have a timezone offset instead of the canonical UTC text
     # used by the grouped fast path. Recheck their stocks against the actual clock.
     imported = (
-        select(fills.c.symbol)
-        .join(trade_links, trade_links.c.trade == fills.c.id)
-        .where(
-            fills.c.mode == "tushare",
-            fills.c.date <= day,
-            (func.length(trade_links.c.recorded_at) != 27)
-            | (~trade_links.c.recorded_at.endswith("Z")),
-        )
+        select(f.symbol).where((func.length(recorded) != 27) | (~recorded.endswith("Z")))
     )
     with store.db.connect() as conn:
         rows = conn.execute(
-            ledger_query("tushare").where(
-                fills.c.date <= day, fills.c.symbol.in_(open_symbols.union(imported))
-            )
+            select(ledger).where(f.symbol.in_(open_symbols.union(imported))).order_by(f.date, f.time, f.seq)
         ).mappings()
         return sorted(
             {

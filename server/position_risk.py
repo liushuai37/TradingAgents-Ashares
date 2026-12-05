@@ -133,7 +133,7 @@ def _positions(rows, at):
     positions = {}
     for row in rows:
         execution = _instant(f"{row['date']}T{row['time']}+08:00")
-        recorded = _instant(row["recorded_at"])
+        recorded = _instant(row.get("corrected_at") or row["recorded_at"])
         if not execution or execution > at or (recorded and recorded > at):
             continue
         key = row["symbol"], row["payload"].get("strategy", UNASSIGNED_STRATEGY)
@@ -158,7 +158,7 @@ def _positions(rows, at):
 
 
 def _load_positions(conn, mode, symbols, day, at):
-    q = ledger_query(mode).where(fills.c.symbol.in_(symbols), fills.c.date <= day.isoformat())
+    q = ledger_query(mode, at, through=day.isoformat()).where(fills.c.symbol.in_(symbols))
     return _positions(conn.execute(q).mappings(), at)
 
 

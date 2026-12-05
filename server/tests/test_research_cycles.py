@@ -14,8 +14,10 @@ from server import research_cycles as cycles
 from server import cockpit_archive, framework_instances, position_risk, research_materials
 from server.automatic_research import rules, signals
 from server.portfolio import Fill, ledger_query, record_fill
+from server.portfolio_corrections import CorrectTrade, correct_trade
 from server.portfolio_sessions import monitor_samples
 from server.reviews import evaluations
+from server.session_portfolio_archive import read_trades
 from server.store import Store, price_series, session_archives, task_states, tasks
 
 
@@ -101,6 +103,65 @@ class ResearchCycleTests(unittest.TestCase):
         self.assertEqual(self.close(result["id"]), archive)
         with self.assertRaises(HTTPException):
             self.decision("trade", key="later")
+
+    def test_corrected_execution_requires_new_review_and_preserves_original_evidence(self):
+        self.research(self.sid, "initial", "2025-11-03")
+        decision = self.decision("trade")["id"]
+        self.trade(self.sid, "opening", "buy", "2025-11-04")
+        sale = self.trade(self.sid, "closing", "sell", "2025-11-06", price=12)
+        self.enterContext(patch("server.cycle_prices.collect_cycle_prices", return_value=({}, None, None)))
+        original = self.review(decision)
+        replacement = {key: sale.get(key) for key in Fill.model_fields}
+        correct_trade(self.store, sale["id"], "confirm-correction", CorrectTrade.model_validate({
+            "expectedRevision": 1, "reason": "交割单卖价为十一元。", "replacement": {**replacement, "price": "11"},
+        }))
+        current = self.view()
+        self.assertEqual(current["state"], "open")
+        self.assertEqual(current["reviews"][-1]["metrics"]["totals"]["realized"], 198)
+        self.assertEqual(current["reviews"][-1]["evidence"]["trades"][-1]["revision"], 1)
+        self.assertEqual(current["metrics"]["totals"]["realized"], 98)
+        self.assertEqual(current["evidence"]["trades"][-1]["revision"], 2)
+        with self.assertRaises(HTTPException):
+            self.close(original["id"])
+        revised = self.review(decision, key="review-correction")
+        self.assertEqual(self.close(revised["id"])["reviewId"], revised["id"])
+
+    def test_session_archive_pages_visible_revisions_and_discovers_voids(self):
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=self.store)))
+        day = date.fromisoformat("2025-11-07")
+        def run(name, at):
+            self.research(self.sid, name, day.isoformat())
+            with self.store._write() as conn:
+                conn.execute(tasks.update().where(tasks.c.id == name).values(created_at=at))
+        def page(run_id, **kwargs):
+            return read_trades(request, self.sid, run_id, day, **kwargs)
+        with patch("server.portfolio_sessions.utc_stamp", return_value="2025-11-04T04:00:00.000000Z"):
+            fill = self.trade(self.sid, "open-a", "buy", "2025-11-04")
+            foreign = self.trade(self.other, "open-b", "buy", "2025-11-04", strategy="乙")
+        first, second = "2025-11-06T07:00:00.000000Z", "2025-11-07T05:00:00.000000Z"
+        with patch("server.portfolio_corrections.utc_stamp", return_value=first):
+            replacement = {k: fill.get(k) for k in Fill.model_fields}
+            correct_trade(self.store, fill["id"], "amend", CorrectTrade.model_validate({
+                "expectedRevision":1, "reason":"核对原始买价", "replacement":{**replacement, "price":"9"}}))
+        with patch("server.portfolio_corrections.utc_stamp", return_value=second):
+            correct_trade(self.store, fill["id"], "void", CorrectTrade(expectedRevision=2,
+                reason="交割单撤销此笔记录", replacement=None))
+        run("pre-void", first)
+        run("post-void", second)
+        old = page("pre-void", tradeId=fill["id"])
+        self.assertEqual([(r["revision"],r["status"]) for r in old["items"]], [(1,"superseded"),(2,"active")])
+        self.assertEqual(page("post-void")["items"], [])
+        self.assertEqual(page("post-void")["voidedCount"], 1)
+        self.assertEqual(page("post-void",includeVoided=True)["items"][0]["status"], "voided")
+        numbered = [page("post-void", tradeId=fill["id"], offset=n, limit=1) for n in range(3)]
+        self.assertEqual([p["nextOffset"] for p in numbered], [1, 2, None])
+        self.assertEqual([(p["items"][0]["status"],p["items"][0]["price"]) for p in numbered],
+                         [("superseded",10),("superseded",9),("voided",9)])
+        self.assertEqual(numbered[-1]["items"][0]["correctionReason"], "交割单撤销此笔记录")
+        self.assertNotIn("judgment", numbered[-1]["items"][0])
+        with self.assertRaises(HTTPException) as denied:
+            page("post-void", tradeId=foreign["id"])
+        self.assertEqual(denied.exception.status_code, 404)
 
     def test_fixed_price_alerts_keep_their_own_session_and_rule_after_sale(self):
         self.research(self.sid, "initial", "2025-11-03")

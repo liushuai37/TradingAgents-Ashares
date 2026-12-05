@@ -95,3 +95,20 @@
 .review-result {
   margin-block: 1rem;
 }
+.trade-correction-dialog {
+  width: min(46rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 3rem);
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid #b6c6bd;
+  border-radius: 10px;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  color: #233a2e;
+  overflow-wrap: anywhere;
+}
+.trade-correction-dialog::backdrop { background: rgb(20 37 27 / 42%); }
+.trade-correction-dialog header { display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+.trade-correction-dialog h2 { margin: 0; font-size: 1.2rem; }
+.trade-revisions { padding-inline-start: 1.5rem; }
+.trade-revisions li { margin-block: .65rem; }
+.trade-revisions p { margin-block: .3rem; }

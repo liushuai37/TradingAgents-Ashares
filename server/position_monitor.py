@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .market_collection import SHANGHAI, _read_monitor
 from .portfolio import account_holdings, fills, ledger_query, marks, rounded, strategy_holdings
-from .portfolio_sessions import monitor_samples, monitors
+from .portfolio_sessions import monitor_samples, monitors, visible_trade_rows
 from .position_risk import evaluate_rules, needs_daily_check
 from .position_exit import evaluate_exit, prepare_exit
 from .store import run_checkpoints, task_states
@@ -257,8 +257,9 @@ def evaluate(store, mode, symbol, at=None):
         enabled = conn.scalar(select(monitors.c.enabled).where(monitors.c.mode == mode, monitors.c.symbol == symbol))
         if not enabled or conn.scalar(select(monitor_samples.c.minute).where(match)):
             return
-        rows = conn.execute(ledger_query(mode).where(fills.c.symbol == symbol, fills.c.date <= day)).mappings().all()
-        holding = account_holdings(strategy_holdings(rows)).get(symbol)
+        rows = conn.execute(ledger_query(mode, started, through=day).where(fills.c.symbol == symbol)).mappings().all()
+        visible, _ = visible_trade_rows(rows, started)
+        holding = account_holdings(strategy_holdings(visible)).get(symbol)
         qty, cost = (holding.quantity, holding.cost) if holding else (0, Decimal(0))
         value = qty * price if quote else None
         completed = at or datetime.now(timezone.utc)

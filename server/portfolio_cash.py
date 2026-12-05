@@ -33,7 +33,7 @@ def public_movement(row):
 
 
 def record_movement(store, key, data, *, connection=None):
-    from .portfolio import check_day, fills
+    from .portfolio import check_day, ledger_query
     check_day(data.date)
     if data.amount == 0 and data.kind != "opening":
         raise HTTPException(422, "转入或转出金额须大于零。")
@@ -51,7 +51,8 @@ def record_movement(store, key, data, *, connection=None):
             raise HTTPException(409, "每个账户仅有一笔期初资金，后续流水日期须在期初日或之后。")
         if data.kind == "opening":
             earlier_flow = conn.scalar(select(flows.c.id).where(flows.c.mode == data.mode, flows.c.day < day).limit(1))
-            earlier_fill = conn.scalar(select(fills.c.id).where(fills.c.mode == data.mode, fills.c.date < day).limit(1))
+            ledger = ledger_query(data.mode).order_by(None).subquery()
+            earlier_fill = conn.scalar(select(ledger.c.id).where(ledger.c.date < day).limit(1))
             if earlier_flow or earlier_fill:
                 raise HTTPException(409, "期初资金的日期须早于或等于首笔成交及资金流水的日期。")
         row = dict(id=str(uuid4()), request_key=key, mode=data.mode, day=day, kind=data.kind, payload=payload,

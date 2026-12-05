@@ -1,5 +1,6 @@
 """One archive query contract, exercised on SQLite and an isolated PostgreSQL 17 cluster."""
 from contextlib import contextmanager
+from datetime import date, datetime
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -16,6 +17,9 @@ from sqlalchemy import URL, insert, update
 
 from server import automatic_research as automatic, framework_instances as fw, research_cycles as cycles, research_materials as materials
 from server.research_search import SearchInput, SourceRead, agent_read, agent_search, search_history
+from server.session_portfolio_archive import read_trades
+from server.portfolio import Fill, record_fill
+from server.portfolio_sessions import trade_links
 from server.store import Store, events, extension_evidence, research_sessions, run_checkpoints, session_runs, tasks, task_states
 
 
@@ -225,6 +229,16 @@ class ResearchSearchTest(unittest.TestCase):
             original_input = {"symbol":stock,"mode":"offline","date":day,"question":"自动研究","automaticEventId":trigger}
             conn.execute(update(tasks).where(tasks.c.id.in_((original,retry))).values(input=original_input))
         self.assertEqual(search(), [])
+        booked = record_fill(store, "booked-between-trigger-and-dispatch", Fill(mode="offline", symbol=stock,
+            strategy="海龟", sessionId=anchor_sid, date=date.fromisoformat(day), time="14:30",
+            side="buy", quantity=100, price="6", fees="1"))
+        with store._write() as conn:
+            conn.execute(update(trade_links).where(trade_links.c.trade == booked["id"])
+                         .values(recorded_at=day + "T15:01:00.000001+08:00"))
+        for anchor in (original, retry):
+            page = read_trades(request, anchor_sid, anchor, date.fromisoformat(day), offset=0, limit=5)
+            self.assertEqual(page["knownAt"], datetime.fromisoformat(day + "T15:01:00+08:00"))
+            self.assertEqual(page["items"], [])
         self.assertEqual(ids(operator(frameworkId="turtle",ruleVersion="auto-rule",signalKind="turtleExit")["items"]), {original})
         with store._write() as conn:
             conn.execute(update(tasks).where(tasks.c.id==original).values(created_at=None))

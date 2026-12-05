@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from server import position_disclosures as audits, position_risk as risk
 from server.portfolio import Fill, fills, ledger_query, record_fill
+from server.portfolio_corrections import CorrectTrade, correct_trade
 from server.store import Store
 from server.tests.test_research_search import private_pg
 
@@ -91,6 +92,24 @@ class DisclosureTests(unittest.TestCase):
 
     def advance(self, hours=1):
         self.now += timedelta(hours=hours)
+
+    def test_voided_sale_resumes_held_stock_polling_only_after_correction_receipt(self):
+        self.start("sqlite:///" + (self.folder / "correction.db").as_posix())
+        opened = self.fill("open")
+        self.advance(hours=24)
+        sold = self.fill("sell", side="sell", session=opened["sessionId"])
+        before = self.now
+        self.assertEqual(audits.held_symbols(self.store, before), [])
+        self.advance()
+        with patch("server.portfolio_corrections.utc_stamp", return_value=risk._stamp(self.now)):
+            correct_trade(self.store, sold["id"], "void-sale", CorrectTrade(
+                expectedRevision=1, reason="核对交割单，卖出成交重复录入。", replacement=None))
+        self.assertEqual(audits.held_symbols(self.store, before), [])
+        self.assertEqual(audits.held_symbols(self.store, self.now), [self.symbol])
+        self.assertEqual(self.view(known_at=before)["state"], "no_position")
+        self.assertEqual(self.view()["state"], "waiting")
+        self.assertEqual(self.poll()["state"], "observed")
+        self.assertEqual(self.view()["records"][0]["cycleId"], opened["id"])
 
     def test_exact_opinions(self):
         for v in ["否定意见", "否定意見之查核報告", "审计意见：否定意见", "Adverse Opinion"]:

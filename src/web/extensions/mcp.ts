@@ -253,13 +253,13 @@ export function openSessionMcp(
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {
       const risk = name === "set_stop_loss" || name === "set_take_profit" || name === "set_dynamic_exit";
-      if (risk && !stock) continue;
+      if ((risk || name === "correct_trade") && !stock) continue;
       bindings.push({
         name,
         remote: name,
         description,
         source: risk ? "MCP:position-risk-proposal"
-          : name === "record_trade" || name === "record_cash_flow" ? "MCP:ledger-proposal" : "MCP:cycle-proposal",
+          : ["record_trade", "correct_trade", "record_cash_flow"].includes(name) ? "MCP:ledger-proposal" : "MCP:cycle-proposal",
         output: proposalReceipt,
         draft: true,
       });

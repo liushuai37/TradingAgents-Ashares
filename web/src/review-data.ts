@@ -64,6 +64,10 @@ export type Trade = {
   id: string;
   sessionId?: string;
   strategy?: string;
+  revision?: number;
+  recordedAt?: string | null;
+  correctedAt?: string | null;
+  correctionReason?: string | null;
   symbol: string;
   mode: string;
   date: string;
@@ -99,9 +103,11 @@ type Holding = {
 };
 export type Portfolio = {
   asOf: string;
+  knownAt?: string;
   mode: string;
-  snapshotId: string;
+  snapshotId?: string;
   trades: Trade[];
+  voidedTrades?: Trade[];
   positions: Holding[];
   strategyPositions?: (Holding & { strategy: string; sellableQuantity: number })[];
   account?: {

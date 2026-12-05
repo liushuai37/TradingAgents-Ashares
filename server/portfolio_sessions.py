@@ -36,7 +36,7 @@ def utc_stamp():
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def _change_monitor(conn, mode, symbol, enabled, origin, day, trade=None):
+def _change_monitor(conn, mode, symbol, enabled, origin, day, trade=None, *, recorded_at=None):
     condition = (monitors.c.mode == mode) & (monitors.c.symbol == symbol)
     previous = conn.scalar(select(monitors.c.enabled).where(condition))
     if previous == enabled:
@@ -46,7 +46,7 @@ def _change_monitor(conn, mode, symbol, enabled, origin, day, trade=None):
     else:
         conn.execute(update(monitors).where(condition).values(enabled=enabled))
     conn.execute(insert(monitor_changes).values(mode=mode, symbol=symbol, enabled=enabled,
-                 recorded_at=utc_stamp(), effective_date=day, origin=origin, trade=trade))
+                 recorded_at=recorded_at or utc_stamp(), effective_date=day, origin=origin, trade=trade))
 
 
 def balance(row):
@@ -127,9 +127,8 @@ def backfill_trade_sessions(conn, store):
 
 
 def session_has_open_position(conn, session_id):
-    from .portfolio import fills
-    rows = conn.execute(select(fills.c.payload).join(trade_links, trade_links.c.trade == fills.c.id)
-                        .where(trade_links.c.session_id == session_id)).mappings()
+    from .portfolio import ledger_query
+    rows = conn.execute(ledger_query().where(trade_links.c.session_id == session_id)).mappings()
     return sum(balance(row) for row in rows) > 0
 
 
@@ -144,35 +143,42 @@ def visible_trade_rows(rows, known_at):
     for r in rows:
         if datetime.fromisoformat(f'{r["date"]}T{r["time"]}+08:00') > known_at:
             continue
-        if not r["recorded_at"]:
+        recorded = entry_instant(r.get("corrected_at") or r["recorded_at"])
+        if recorded is None:
             missing.append(r)
-        elif datetime.fromisoformat(r["recorded_at"].replace("Z", "+00:00")) <= known_at:
+        elif recorded <= known_at:
             visible.append(r)
     return visible, missing
 
 
+def entry_instant(stamp):
+    try:
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+        return at if at and at.tzinfo is not None else None
+    except ValueError:
+        return None
+
+
 def session_trades(store, session_id, as_of, known_at=None):
     from .portfolio import check_day, fills, ledger_query, public_fill
+    from .portfolio_corrections import session_trade_messages
+    from .portfolio_ledger import partition_ledger
     check_day(as_of)
     with store.db.connect() as conn:
         session = conn.execute(select(research_sessions).where(research_sessions.c.id == session_id)).mappings().first()
         if session is None:
             raise HTTPException(404, "找不到该研究会话。")
-        rows = conn.execute(ledger_query(session["mode"]).where(fills.c.symbol == session["symbol"],
-                            fills.c.date <= as_of.isoformat())).mappings().all()
-        rows, unknown = visible_trade_rows(rows, known_at)
+        query = ledger_query(session["mode"], known_at, through=as_of.isoformat(), include_voids=True)
+        rows, unknown, voids = partition_ledger(conn, query.where(fills.c.symbol == session["symbol"]), known_at)
         linked = [r for r in rows if r["session_id"] == session_id]
         trades = [public_fill(r) for r in linked]
-        messages = [{"type": "trade.recorded", "tradeId": trade["id"], "actualAt": trade["actualAt"],
-                     "recordedAt": trade["recordedAt"], "text": f'{trade["actualAt"]} {trade["symbol"]} '
-                     + ("买入" if trade["side"] == "buy" else "卖出")
-                     + f' {trade["quantity"]} 股，价格 {trade["price"]} 元。' + (trade.get("judgment") or "")}
-                    for trade in trades]
+        messages = session_trade_messages(conn, session_id, as_of.isoformat(), known_at)
         return {"sessionId": session_id, "symbol": session["symbol"], "mode": session["mode"], "asOf": as_of.isoformat(),
                 "knownAt": known_at.isoformat() if known_at else None,
                 "stockQuantity": None if unknown else sum(balance(r) for r in rows),
                 "sessionQuantity": None if any(r["session_id"] == session_id for r in unknown) else sum(balance(r) for r in linked),
-                "unknownRecordedAtCount": len(unknown), "trades": trades, "messages": messages}
+                "unknownRecordedAtCount": len(unknown), "trades": trades, "messages": messages,
+                "voidedTrades": [public_fill(row) for row in voids if row["session_id"] == session_id]}
 
 
 def _monitor_records(conn, mode, symbol=None):
@@ -227,8 +233,8 @@ def monitor_at(store, mode, symbol, as_of, known_at):
         raise HTTPException(422, "历史监控需要指定带时区的已知时点。")
     stamp = known_at.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     with store.db.connect() as conn:
-        rows = conn.execute(ledger_query(mode).where(fills.c.symbol == symbol,
-                            fills.c.date <= as_of.isoformat())).mappings().all()
+        rows = conn.execute(ledger_query(mode, known_at, through=as_of.isoformat())
+                            .where(fills.c.symbol == symbol)).mappings().all()
         visible, missing = visible_trade_rows(rows, known_at)
         balances = {}
         for row in visible:

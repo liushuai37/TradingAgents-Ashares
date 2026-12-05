@@ -19,6 +19,10 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
   let materialRun = "run-now";
   let reviewRecorded = "2026-12-02T02:00:00Z";
   let riskCycle = "position-a";
+  let correctedAt = "2026-12-02T02:59:00Z";
+  let tradeStatus = "active";
+  let draftedTrade = "fill-a";
+  const correctedExecution = {date: asOf, time: "10:00", side: "buy", quantity: 200, price: "6.10", fees: "1.00"};
   const revision = "d".repeat(64);
   const material = {id:"skill.chan-theory",kind:"skill",label:"缠论方法",owner:"chan-theory",version:revision};
   const http = createServer((req, res) => {
@@ -26,6 +30,24 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     requests.push(url.pathname + url.search);
     if (url.pathname === prefix) res.end(JSON.stringify({ ...scope, symbol: "601398.SH", runCount: 2 }));
     else if (url.pathname === `${prefix}/cockpit`) res.end(JSON.stringify({...scope,coverage:"unrecorded",observation:null}));
+    else if (url.pathname === prefix + "/trades") res.end(JSON.stringify({...scope, symbol:"601398.SH",
+      tradeId:url.searchParams.get("tradeId"), voidedCount:1,
+      knownAt:"2026-12-02T03:00:00Z", scope:"session", nextOffset:null, items:[{...correctedExecution,
+        status:tradeStatus, versionKnownAt:correctedAt,
+        scope:"session", id:"fill-a", symbol:"601398.SH", strategy:"趋势", price:6.1, fees:1,
+        actualAt:asOf+"T10:00:00+08:00", recordedAt:"2026-12-02T02:05:00Z", revision:2, correctedAt}]}));
+    else if (url.pathname === prefix + "/proposals/correct_trade" && req.method === "POST" &&
+        req.headers["x-research-run-lease"] === "test-fixture") {
+      let body = "";
+      req.on("data", chunk => { body += chunk; });
+      req.on("end", () => {
+        const proposal = JSON.parse(body);
+        res.end(JSON.stringify({...scope, id:"trade-draft", runId:"run-now", operation:"correct_trade", status:"pending",
+          payload:{...proposal, tradeId:draftedTrade, mode:"tushare", symbol:"601398.SH", replacement:proposal.replacement &&
+            {...proposal.replacement, time:"10:00:00", price:"6.1", fees:"1", sessionId:scope.sessionId}},
+          requestedAt:"2026-12-02T03:00:00Z", expiresAt:"2026-12-03T03:00:00Z", decidedAt:null, resultId:null}));
+      });
+    }
     else if (url.pathname === prefix + "/cycle") res.end(JSON.stringify({
       ...scope,anchorRunId:"run-now",knownAt:"2026-12-02T03:00:00Z",nextOffset:null,records:[{
         id:"decision-a",kind:"decision",recordedAt:reviewRecorded,action:"abstain",path:null,asOf:null,
@@ -138,6 +160,16 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
     assert.equal((await call("query_session", {})).structuredContent?.runCount, 2);
     assert.equal((await call("query_cockpit_snapshot", {})).structuredContent?.coverage, "unrecorded");
+    const tradePage = (await call("query_trades", {})).structuredContent;
+    assert.deepEqual((tradePage?.items as { revision: number }[]).map(row => row.revision), [2]);
+    tradeStatus = "voided";
+    assert.equal((await call("query_trades", {})).isError, true);
+    assert.equal((await call("query_trades", {includeVoided:true})).structuredContent?.voidedCount, 1);
+    assert.equal((await call("query_trades", {tradeId:"fill-a"})).structuredContent?.tradeId, "fill-a");
+    assert.equal((await call("query_trades", {tradeId:"different-fill"})).isError, true);
+    tradeStatus = "active";
+    correctedAt = "2026-12-02T03:00:00.000001Z";
+    assert.equal((await call("query_trades", {})).isError, true);
     assert.equal((await call("query_cycle_records", {})).structuredContent?.anchorRunId,"run-now");
     reviewRecorded="2026-12-02T03:00:01Z";
     assert.equal((await call("query_cycle_records", {})).isError,true);
@@ -213,6 +245,21 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
             {signal:new AbortController().signal});
           assert.equal(savedCycle.provenance.source,"MCP:cycle-proposal");
           assert.equal((savedCycle.payload as {status:string}).status,"pending");
+          const correct = supervised.tools.find(tool => tool.name === "correct_trade");
+          assert.ok(correct && !correct.parallelSafe);
+          const args = {tradeId:"fill-a", expectedRevision:2, reason:"核对券商交割单", replacement:correctedExecution};
+          const changed = await correct.run(args, ctx);
+          assert.equal(changed.provenance.source, "MCP:ledger-proposal");
+          assert.equal((changed.payload as {status:string}).status, "pending");
+          assert.equal("payload" in (changed.payload as object), false);
+          assert.equal((await correct.run({...args, replacement:null}, ctx)).provenance.source, "MCP:ledger-proposal");
+          const callsBefore = requests.length;
+          await assert.rejects(correct.run({...args, replacement:{...correctedExecution, date:"2026-12-03"}}, ctx));
+          await assert.rejects(correct.run({...args, replacement:{...correctedExecution, sessionId:"another-session"}}, ctx));
+          await assert.rejects(correct.run({...args, expectedRevision:0}, ctx));
+          assert.equal(requests.length, callsBefore);
+          draftedTrade = "someone-elses-fill";
+          await assert.rejects(correct.run(args, ctx));
           assert.ok(drafts.every((tool) => !tool.parallelSafe));
           const edit = supervised.tools.find(t => t.name === "update_skill_text");
           assert.ok(edit && !edit.parallelSafe);
