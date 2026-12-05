@@ -4,7 +4,7 @@ import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { type FrameworkInstance, instanceTitle, canTrigger } from "./StockFrameworkInstances";
-import { defaultCondition, signalLabels, signalLayers, signalOperations, type SignalCondition } from "./automatic-signal-labels";
+import { defaultCondition, signalLabels, signalLayers, signalOperations, turtleLayers, type SignalCondition } from "./automatic-signal-labels";
 
 type Settings = {
   strategy: string;
@@ -90,12 +90,14 @@ export function TriggerConditions({ ids, instances, values = {}, onChange }: {
     <summary>按触发实例设置结构层与事件</summary>
     {ids.map(id => {
       const item = instances.find(i => i.instanceId === id);
-      const condition = values[id] ?? defaultCondition;
+      const turtle = item?.frameworkId === "turtle";
+      const layers=turtle ? turtleLayers : signalLayers;
+      const condition = values[id] ?? (turtle ? {kinds:[...turtleLayers],operations:[...signalOperations]} : defaultCondition);
       const set = (next: SignalCondition) => onChange({...values, [id]: next});
       return <fieldset key={id} className="automatic-condition">
         <legend>{item ? instanceTitle(item) : id}</legend>
-        <div role="group" aria-label="结构层">
-          {signalLayers.map(kind => <label key={kind}>
+        <div role="group" aria-label={turtle?"海龟信号类型":"结构层"}>
+          {layers.map(kind => <label key={kind}>
             <input type="checkbox" checked={condition.kinds.includes(kind)}
               disabled={condition.kinds.length === 1 && condition.kinds[0] === kind}
               onChange={e => set({...condition,kinds: e.target.checked ?

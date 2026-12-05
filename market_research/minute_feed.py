@@ -14,6 +14,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 from uuid import UUID
 
+from .instruments import SYMBOL
 from .tushare import _NoRedirect
 
 
@@ -174,7 +175,7 @@ def consume(db_path, service, symbol, day, *, consumer="research", page_size=500
     if (address.scheme not in {"http", "https"} or not address.hostname or address.username is not None
             or address.password is not None or address.query or address.fragment):
         raise ValueError("expected an HTTP(S) market service URL without credentials, query or fragment")
-    if not re.fullmatch(r"(?:[0-9]{6}\.(?:SH|SZ|BJ)|T[0-9]{6}\.SH)", symbol):
+    if not re.fullmatch(SYMBOL, symbol):
         raise ValueError("invalid stock symbol")
     if date.fromisoformat(day).isoformat() != day or not consumer.strip() or not 1 <= page_size <= 1000:
         raise ValueError("invalid trade date, consumer or page size")

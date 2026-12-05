@@ -1,5 +1,6 @@
 export const signalLayers = ["fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves"] as const;
 export const signalOperations = ["confirmed", "revised"] as const;
+export const turtleLayers = ["turtleEntry", "turtleAdd", "turtleExit"] as const;
 export type SignalCondition = { kinds: string[]; operations: ("confirmed" | "revised")[] };
 export const defaultCondition: SignalCondition = { kinds: [...signalLayers], operations: [...signalOperations] };
 export const signalLabels: Record<string, string> = {
@@ -13,4 +14,7 @@ export const signalLabels: Record<string, string> = {
   confirmed: "已确认",
   revised: "已修订",
   withdrawn: "已撤回",
+  turtleEntry: "通道突破",
+  turtleAdd: "加仓",
+  turtleExit: "退出",
 };

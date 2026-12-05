@@ -30,6 +30,32 @@ final class DailyQueries {
         };
     }
 
+    void sourceRevisions(QueryPage page, String symbol, Long after) {
+        List<String> cursor = page.keys(1);
+        long lower = cursor.isEmpty() ? (after == null ? -1 : after) : Long.parseLong(cursor.get(0));
+        page.bind.addValue("symbol", symbol).addValue("exchange", exchange(symbol)).addValue("lower", lower);
+        // Bootstrap from the latest relevant publication. Then page forward through every
+        // correction, including retractions and an A -> B -> A change between two polls.
+        String order = after == null ? " DESC LIMIT 1" : " ASC LIMIT :take";
+        var rows = sql.query("""
+            SELECT changes.release_id, p.visibility_observed_at FROM (
+                SELECT DISTINCT release_id FROM md.source_projection
+                WHERE ((endpoint IN ('daily','adj_factor','suspend_d') AND symbol=:symbol)
+                       OR (endpoint='trade_cal' AND symbol=:exchange))
+                  AND trade_date BETWEEN :start AND :end AND release_id>:lower AND release_id<=:w
+                ORDER BY release_id
+            """ + order + """
+            ) changes JOIN md.publication p USING(release_id) ORDER BY changes.release_id
+            """, page.bind, (rs, index) -> {
+                String id = rs.getString("release_id");
+                var visibility = rs.getTimestamp("visibility_observed_at");
+                return new QueryPage.Row(Map.of("dataVersion", page.epoch + ":" + id,
+                        "publishedAt", QueryPage.observed(visibility == null ? null : visibility.toInstant().toString())),
+                        List.of(id));
+            });
+        page.finish(rows, QueryCursor.Mode.PAGE, false);
+    }
+
     void projection(QueryPage page, String symbol, SourceTable table) {
         String part = table.wireName();
         List<String> fields = table.fields();

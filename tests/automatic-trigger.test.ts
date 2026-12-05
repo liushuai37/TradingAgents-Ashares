@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { type AutomaticTrigger } from "../src/tools/automatic-trigger.js";
 import { runResearch, type ResearchInput } from "../src/web/research.js";
+import { turtleEntry, turtleObservation } from "./fixtures/turtle-observation.js";
+import { FRAMEWORK_SNAPSHOTS } from "../src/tools/framework-snapshots.js";
 
 const stateId = "a".repeat(64),
   instanceId = "b".repeat(64),
@@ -99,6 +101,37 @@ function fixture(mode: "offline" | "tushare") {
   } satisfies ResearchInput;
 }
 
+test("Turtle triggers use the frozen source method and preserve trade transitions without holdings", async () => {
+  const task = fixture("offline");
+  const { id, date } = turtleEntry;
+  const row = turtleObservation;
+  const trigger: AutomaticTrigger = {
+    ...task.automaticTrigger,
+    signal: {
+      ...task.automaticTrigger.signal,
+      instanceId: row.instanceId, kind: "turtleEntry", after: turtleEntry,
+      knownAt: date+"T08:00:00Z", confirmedAt: date+"T07:00:00Z",
+      sourceRef: { frameworkId: "turtle", stateId: row.stateId, dataVersion: row.dataVersion, objectId: id },
+    },
+    sourceObservationId: row.observationId,
+    frameworks: [{ instanceId: row.instanceId, frameworkId: "turtle", period: "1d", triggered: true, status: "captured",
+                   observationId: row.observationId }],
+  };
+  const materials = ["skill.turtle-trading", "tool.read_automatic_trigger", "tool.read_framework_snapshots"].map((id) => ({
+    id, text: id, version: createHash("sha256").update(id).digest("hex"),
+  }));
+  const input = { ...task, automaticTrigger: trigger, frameworkInstanceIds: [row.instanceId], frameworkSnapshots: [row], materials };
+  const report = await runResearch(input, () => {});
+  const text = JSON.stringify(report.parts);
+  for (const term of ["海龟入场", "假设单位", "21.05", "19.8", id]) assert.ok(text.includes(term), term);
+  assert.equal(report.sources.length, 2);
+  await assert.rejects(runResearch({ ...input, automaticTrigger: { ...trigger,
+    signal: { ...trigger.signal, sourceRef: { ...trigger.signal.sourceRef, frameworkId: "chanlun" } } } }, () => {}));
+  assert.equal(FRAMEWORK_SNAPSHOTS.safeParse({ frameworks: [{ ...row, summary: { counts: { bars: 2 } } }] }).success,false);
+  assert.equal(FRAMEWORK_SNAPSHOTS.safeParse({ frameworks: [{ ...row, summary: { ...row.summary,
+    events: [{ ...turtleEntry, date: "2026-12-03" }] } }] }).success,false);
+});
+
 test("automatic research pins the event and only acquired observations, including partial cross-framework coverage", async () => {
   const task = fixture("offline"),
     names: string[] = [],
@@ -166,7 +199,7 @@ test("automatic research pins the event and only acquired observations, includin
 });
 
 test("live adapter receives frozen facts and cannot query later daily data, external news or business MCP", async () => {
-  const materials = ["skill.chan-theory", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map(
+  const materials = ["reference.chanlun.frozen-observation", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map(
     (id) => {
       const text = id + "-自动研究固定资料";
       return { id, text, version: createHash("sha256").update(text).digest("hex") };
@@ -204,7 +237,8 @@ test("live adapter receives frozen facts and cannot query later daily data, exte
       ]);
       const messages = JSON.stringify(body.messages);
       const system = body.messages.find((m: { role: string }) => ["system", "developer"].includes(m.role));
-      assert.match(JSON.stringify(system), /skill.chan-theory-自动研究固定资料/);
+      assert.ok(JSON.stringify(system).includes("reference.chanlun.frozen-observation-自动研究固定资料"));
+      assert.ok(!JSON.stringify(system).includes("skill.chan-theory-自动研究固定资料"));
       for (const tool of body.tools)
         assert.ok(tool.function.description.includes("tool." + tool.function.name + "-自动研究固定资料"));
       assert.match(messages, /stroke:0936/);

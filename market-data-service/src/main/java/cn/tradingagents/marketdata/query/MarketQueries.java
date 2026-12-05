@@ -64,10 +64,17 @@ public class MarketQueries {
         var from = query.range().from();
         var to = query.range().to();
         String part = query.part() == null ? "" : query.part().wireName();
+        if (query.revisions() && query.afterVersion() != null) part = query.afterVersion();
         String scope = tokens.scope(principal, "daily-" + query.projection(), symbols, from.toString(), to.toString(), part);
         QueryPage page = readPage(query.page(), scope);
         page.bind.addValue("symbols", symbols).addValue("start", from).addValue("end", to);
         page.result.put("request", Map.of("symbols", symbols, "from", from, "to", to, "projection", query.projection()));
+        if (query.revisions()) {
+            Long after = query.afterVersion() == null ? null : version(query.afterVersion(), null,
+                    new Version(page.epoch, page.upper), null);
+            dailyQueries.sourceRevisions(page, symbols.get(0), after);
+            return page.result;
+        }
         page.result.put("units", Map.of("prices", "CNY", "volumeLots", "lot", "volumeShares", "share",
                 "amountThousandCny", "thousand_CNY", "amountCny", "CNY", "timezone", "Asia/Shanghai"));
         dailyQueries.coverage(page, symbols);

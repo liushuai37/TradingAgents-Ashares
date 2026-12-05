@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { resolveRunMaterials, type FrozenMaterial } from "../src/extensions/research-materials.js";
 import type { ResearchInput } from "../src/web/research.js";
+import { turtleObservation } from "./fixtures/turtle-observation.js";
 
 const basic = {
   symbol: "601398.SH",
@@ -24,6 +25,30 @@ const review = [
   "tool.price_history",
   "tool.audit_price_series",
 ];
+const strictReference = "reference.chanlun.frozen-observation";
+
+test("the worker verifies frozen strict selections from both catalog generations and keeps the specialist independent", () => {
+  const input: ResearchInput = {
+    ...basic, mode: "offline", frameworkSnapshots: [{
+      frameworkId: "chanlun", symbol: basic.symbol, samplingPeriod: "1d", t0: "2026-11-05", asOf: basic.date,
+      stateId: "a".repeat(64), observationId: "b".repeat(64), instanceId: "c".repeat(64),
+      ruleVersion: "chan-l0-strict/1", dataVersion: "d".repeat(64), summary: { counts: { bars: 20 } },
+    }],
+  };
+  const tools = ["tool.price_history", "tool.ashare_market", "tool.ashare_comparison", "tool.read_framework_snapshots"];
+  for (const id of [strictReference, "skill.chan-theory"]) {
+    const materials = edition([...tools, id], "frozen");
+    const selected = resolveRunMaterials({ ...input, materials });
+    expect(selected?.prompt).toContain(materials.at(-1)!.text);
+    expect(() => resolveRunMaterials({ ...input, materials: [...materials, ...edition(["tool.analyze_chan"], "extra")] })).toThrow();
+  }
+  expect(() => resolveRunMaterials({ ...input, materials: edition([...tools, "skill.chan-theory", strictReference], "mixed") })).toThrow();
+  const specialist = { ...basic, workflowId: "chan-theory" };
+  const specialistTools = ["tool.price_history", "tool.analyze_chan", "tool.get_chanlun_evidence", "tool.get_chanlun_theory"];
+  expect(resolveRunMaterials({ ...specialist, materials: edition([...specialistTools, "skill.chan-theory"], "S") })?.prompt)
+    .toContain("冻结正文-skill.chan-theory-版S");
+  expect(() => resolveRunMaterials({ ...specialist, materials: edition([...specialistTools, strictReference], "S") })).toThrow();
+});
 
 test("an out-of-scope, duplicate, missing or damaged material prevents the worker from using the attachment", () => {
   const task = { ...basic, workflowId: "price-review" };
@@ -40,7 +65,7 @@ test("an out-of-scope, duplicate, missing or damaged material prevents the worke
 
 test("normal worker wires pinned methods, references and descriptions into actual local model requests", async () => {
   type Spec = { function: { name: string; description: string; parameters: unknown } };
-  const packets: { system: string; tools: Spec[] }[] = [];
+  const packets: { system: string; tools: Spec[]; toolMessages: string[] }[] = [];
   const local = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -68,8 +93,9 @@ test("normal worker wires pinned methods, references and descriptions into actua
         .filter((m: { role: string }) => m.role === "system" || m.role === "developer")
         .map((m: { content: string }) => m.content)
         .join("\n");
-      packets.push({ system, tools: body.tools });
-      const manual = system.includes("冻结正文-skill.chan-theory");
+      const toolMessages = body.messages.filter((m: { role: string }) => m.role === "tool").map((m: {content: string}) => m.content);
+      packets.push({ system, tools: body.tools, toolMessages });
+      const manual = system.includes("冻结正文-" + strictReference);
       const hasEvidence = body.messages.some((m: { role: string }) => m.role === "tool");
       const call = manual && !hasEvidence;
       const delta = call
@@ -148,8 +174,9 @@ test("normal worker wires pinned methods, references and descriptions into actua
     const priceInstanceId = "d".repeat(64);
     await worker({
       ...basic,
-      frameworkInstanceIds: [instanceId, priceInstanceId],
+      frameworkInstanceIds: [turtleObservation.instanceId, instanceId, priceInstanceId],
       frameworkSnapshots: [
+        turtleObservation,
         {
           frameworkId: "chanlun",
           instanceId,
@@ -202,7 +229,8 @@ test("normal worker wires pinned methods, references and descriptions into actua
           "tool.ashare_comparison",
           "tool.tushare_dataset",
           "tool.read_framework_snapshots",
-          "skill.chan-theory",
+          strictReference,
+          "skill.turtle-trading",
           "skill.price-evidence-review",
           "reference.price-evidence-review.coverage",
         ],
@@ -211,7 +239,16 @@ test("normal worker wires pinned methods, references and descriptions into actua
     });
     expect(packets.length).toBeGreaterThan(3);
     const manual = packets[3]!;
-    expect(manual.system).toContain("冻结正文-skill.chan-theory-版C");
+    expect(manual.system).toContain("冻结正文-" + strictReference + "-版C");
+    expect(manual.system).not.toContain("冻结正文-skill.chan-theory");
+    expect(manual.tools.some((t) => t.function.name === "analyze_chan")).toBe(false);
+    expect(manual.system).toContain("冻结正文-skill.turtle-trading-版C");
+    const evidence = packets.at(-1)!.toolMessages.join(" ");
+    expect(evidence).toContain("20.8");
+    expect(evidence).toContain("21.05");
+    expect(evidence).toContain("19.8");
+    expect(evidence).toContain('"kind":"turtleEntry"');
+    expect(evidence).toContain('"reason":"channel_breakout"');
     expect(manual.system).toContain("冻结正文-skill.price-evidence-review-版C");
     expect(manual.system).toContain("冻结正文-reference.price-evidence-review.coverage-版C");
     expect(

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool } from "./tool.js";
+import { describeTurtleEvent, turtleEvent, turtleKinds } from "./turtle-observation.js";
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.iso.datetime({ offset: true });
@@ -12,6 +13,7 @@ const kinds = {
   moves: "走势",
   strokeCenters: "笔级中枢",
   strokeMoves: "笔级走势",
+  ...turtleKinds,
 };
 const operations = { confirmed: "确认", revised: "修订", withdrawn: "撤回" };
 const structureEvidence = z.partialRecord(z.enum(["id","kind","level","direction","status","lifecycle","start","end",
@@ -41,9 +43,10 @@ export const AUTOMATIC_TRIGGER = z.object({
     operation: z.enum(["confirmed", "revised", "withdrawn"]),
     confirmedAt: instant,
     knownAt: instant,
-    before: structureEvidence.nullable().optional(),
-    after: structureEvidence.nullable().optional(),
+    before: z.union([turtleEvent, structureEvidence]).nullable().optional(),
+    after: z.union([turtleEvent, structureEvidence]).nullable().optional(),
     sourceRef: z.object({
+      frameworkId: z.enum(["chanlun", "turtle"]).optional(),
       objectId: z.string().min(1),
       dataVersion: z.string().min(1),
       stateId: digest,
@@ -105,9 +108,14 @@ export function afterTrigger(value: string, knownAt: string) {
 
 export function validateTrigger(trigger: AutomaticTrigger) {
   const { signal, frameworks, dimensions: evidence } = trigger;
+  const source = signal.sourceRef.frameworkId ?? frameworks.find((f) => f.triggered)?.frameworkId ?? "chanlun";
+  const isTurtle = Object.hasOwn(turtleKinds, signal.kind);
   const visibleDay = new Date(Date.parse(signal.knownAt) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const late = visibleDay > signal.tradeDate;
   if (
+    (source === "turtle") !== isTurtle ||
+    (isTurtle && [signal.before, signal.after].some((record) =>
+      record && (!("unitsBefore" in record) || record.date > signal.tradeDate || record.kind !== signal.kind))) ||
     afterTrigger(signal.confirmedAt, signal.knownAt) ||
     visibleDay < signal.tradeDate ||
     signal.historicalReplay !== late ||
@@ -122,6 +130,7 @@ export function validateTrigger(trigger: AutomaticTrigger) {
     frameworks.some(
       (f) =>
         f.triggered !== (f.instanceId === signal.instanceId) ||
+        (f.triggered && f.frameworkId !== source) ||
         (f.triggered && trigger.sourceObservationId != null && f.observationId !== trigger.sourceObservationId) ||
         (f.status === "captured") !== Boolean(f.observationId),
     )
@@ -146,6 +155,8 @@ export function describeTrigger(t: AutomaticTrigger) {
   });
   return [
     `策略「${t.strategy}」在 ${s.symbol} 观察到${kinds[s.kind]}${operations[s.operation]}。对象 ${s.sourceRef.objectId}，确认时间 ${s.confirmedAt}，系统可见时间 ${s.knownAt}，行情版本 ${s.sourceRef.dataVersion}。`,
+    ...([["原记录", s.before], ["本次记录", s.after]] as const).flatMap(([label, record]) =>
+      record && "unitsBefore" in record ? [`${label}：${describeTurtleEvent(record)}。`] : []),
     `选定框架包括${selections.join("、")}。随同研究的框架按其实际观察参与研判。`,
     ...evidence,
     "资金数据按原记录的指标、单位与范围读取。成交额表示成交规模，资金净流入须有对应的流入流出或净额记录。",

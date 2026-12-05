@@ -85,6 +85,32 @@ class DailySnapshotTests(unittest.TestCase):
         self.assertEqual(cutoff(datetime(2020, 1, 3, 6, 59, tzinfo=UTC)), self.start)
         self.assertEqual(cutoff(datetime(2020, 1, 3, 7, tzinfo=UTC)), self.end)
 
+    def test_beijing_stock_fetch_and_frozen_replay_require_its_own_calendar(self):
+        self.symbol = "920001.BJ"
+        self.start, self.end = date(2026, 12, 1), date(2026, 12, 2)
+        for table in ("daily", "adj_factor"):
+            self.tables[table][0].update(ts_code=self.symbol, trade_date="20261201")
+        for row, day in zip(self.tables["trade_cal"], ("20261201", "20261202"), strict=True):
+            row.update(cal_date=day)
+        with self.assertRaisesRegex(ValueError, "exchange"):
+            self.save()
+        for row in self.tables["trade_cal"]:
+            row["exchange"] = "BSE"
+        def upstream(api, params, fields, url, token):
+            if api == "trade_cal":
+                self.assertEqual(params["exchange"], "BSE")
+            else:
+                self.assertEqual(params["ts_code"], self.symbol)
+            return self.tables[api]
+        with patch.dict("os.environ", TUSHARE_TOKEN="test", TUSHARE_BASE_URL="https://example.invalid"), \
+                patch("market_research.tushare.request_table", side_effect=upstream):
+            self.tables = fetch_tables(self.symbol, self.start, self.end)
+        self.save()
+        restored = load_snapshot(self.path)
+        self.assertEqual(restored.metadata["symbol"], self.symbol)
+        self.assertEqual(restored.metadata["missing_sessions"], ["2026-12-02"])
+        self.assertEqual(restored.bars[0].date, "2026-12-01")
+
     def test_fetch_queries_symbol_and_exchange_separately(self):
         with (
             patch.dict("os.environ", {"TUSHARE_TOKEN": "test", "TUSHARE_BASE_URL": "https://example.invalid"}),

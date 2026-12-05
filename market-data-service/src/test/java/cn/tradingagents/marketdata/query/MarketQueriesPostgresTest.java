@@ -72,6 +72,32 @@ class MarketQueriesPostgresTest {
     }
 
     @Test
+    void dailySourceRevisionsRetainCorrectionsAndSkipUnrelatedPublications() {
+        String day = "20250310";
+        var request = Map.of("symbols", STOCK, "from", "2025-03-10", "to", "2025-03-10",
+                "projection", "source-revisions-v1", "pageSize", "1");
+        publisher.publish("source", "trade_cal", List.of(Map.of("exchange","SSE","cal_date",day,"is_open","1")));
+        String initial = daily(request).at("/rows/0/dataVersion").asText();
+        publisher.publish("source", "daily", List.of(quote(day, "3")));
+        var other = new HashMap<>(quote(day, "4"));
+        other.put("ts_code", OTHER);
+        publisher.publish("source", "daily", List.of(other));
+        publisher.publish("source", "daily", List.of(quote(day, "4")));
+        var after = with(request, "afterVersion", initial);
+        JsonNode first = daily(after);
+        String upper = first.get("dataVersion").asText();
+        publisher.publish("source", "daily", List.of(quote(day, "3")));
+        JsonNode second = daily(with(after, "cursor", first.get("nextCursor").asText()));
+        assertEquals(upper, second.at("/rows/0/dataVersion").asText());
+        assertTrue(second.get("nextCursor").isNull());
+        assertFalse(second.at("/rows/0/publishedAt").asText().isBlank());
+        assertTrue(daily(with(with(after,"afterVersion",upper),"dataVersion",upper)).get("rows").isEmpty());
+        assertEquals(daily(request).at("/rows/0/dataVersion"),
+                daily(with(after, "afterVersion", upper)).at("/rows/0/dataVersion"));
+        assertNotEquals(upper, daily(request).at("/rows/0/dataVersion").asText());
+    }
+
+    @Test
     void dailyProjectionAndArchivedBarsShareAPinnedVersion() {
         var days = List.of("20250106", "20250107", "20250108");
         publisher.publish("calendar-feed", "trade_cal", days.stream().map(day ->

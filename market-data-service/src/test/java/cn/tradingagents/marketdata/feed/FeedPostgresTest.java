@@ -274,13 +274,18 @@ class FeedPostgresTest {
                 select api from md.feed_job where source=? and scope=? and round='history'
                 and from_day=? and to_day=? order by api
                 """,String.class,source,symbol,D,D.plusDays(1));
-            assertEquals(List.of("adj_factor","daily","suspend_d"),history);
-            var dates=db.queryForList("""
-                select from_day from md.feed_job where source=? and scope=? and round='eod'
-                and from_day=to_day order by from_day,api
-                """,LocalDate.class,source,symbol);
-            assertEquals(List.of(firstClose,firstClose,firstClose,D.plusDays(4),D.plusDays(4),D.plusDays(4),
-                    D.plusDays(7),D.plusDays(7),D.plusDays(7)),dates);
+            assertEquals(List.of("adj_factor","daily","stk_limit","suspend_d"),history);
+            for(String api:history){
+                var dates=db.queryForList("""
+                    select from_day from md.feed_job where source=? and scope=? and api=? and round='eod'
+                    and from_day=to_day order by from_day
+                    """,LocalDate.class,source,symbol,api);
+                assertEquals(List.of(firstClose,D.plusDays(4),D.plusDays(7)),dates,api);
+            }
+            assertEquals(List.of(firstClose,D.plusDays(7)),db.queryForList("""
+                select from_day from md.feed_job where source=? and scope=? and api='stk_limit'
+                and round='opening' and from_day=to_day order by from_day
+                """,LocalDate.class,source,symbol));
             assertEquals(12,db.queryForObject("""
                 select count(*) from md.feed_job where source=? and api in ('daily','adj_factor','suspend_d')
                 """,Integer.class,source));
@@ -297,7 +302,7 @@ class FeedPostgresTest {
                     Map.of("exchange","SSE","cal_date",close.toString(),"is_open","1")));
             new FeedPlanner(f.queue,publisher).plan(close.atTime(16,5));
             new FeedPlanner(f.queue,publisher).plan(close.atTime(17,30));
-            assertEquals(List.of("adj_factor","daily","suspend_d"),db.queryForList("""
+            assertEquals(List.of("adj_factor","daily","stk_limit","suspend_d"),db.queryForList("""
                 select api from md.feed_job where source=? and scope=? and round='eod'
                 and from_day=? and to_day=? order by api
                 """,String.class,source,symbol,close,close));
@@ -308,10 +313,14 @@ class FeedPostgresTest {
                     Map.of("exchange","SSE","cal_date",start.toString(),"is_open","1"),
                     Map.of("exchange","SSE","cal_date",following.toString(),"is_open","1")));
             new FeedPlanner(f.queue,publisher).plan(following.atTime(16,5));
-            assertEquals(3,db.queryForObject("""
-                select count(*) from md.feed_job where source=? and scope=? and round='history'
-                and from_day=? and to_day=?
-                """,Integer.class,source,symbol,start,start));
+            assertEquals(List.of("adj_factor","daily","stk_limit","suspend_d"),db.queryForList("""
+                select api from md.feed_job where source=? and scope=? and round='history'
+                and from_day=? and to_day=? order by api
+                """,String.class,source,symbol,start,start));
+            assertEquals(List.of(close,following),db.queryForList("""
+                select from_day from md.feed_job where source=? and scope=? and api='stk_limit'
+                and round='opening' and from_day=to_day order by from_day
+                """,LocalDate.class,source,symbol));
             assertEquals(9,db.queryForObject("""
                 select count(*) from md.feed_job where source=? and api in ('daily','adj_factor','suspend_d')
                 """,Integer.class,source));

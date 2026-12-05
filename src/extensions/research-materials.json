@@ -1,6 +1,15 @@
 {
   "materials": [
     {
+      "id": "skill.turtle-trading",
+      "kind": "skill",
+      "label": "海龟通道研究",
+      "owner": "turtle-trading",
+      "sourcePath": "src/extensions/methods/turtle-trading/SKILL.md",
+      "frameworks": ["turtle"],
+      "workflows": []
+    },
+    {
       "id": "skill.price-evidence-review",
       "kind": "skill",
       "label": "行情复核方法",
@@ -19,10 +28,16 @@
       "sourcePath": "src/extensions/methods/chan-theory/SKILL.md",
       "workflows": [
         "chan-theory"
-      ],
-      "frameworks": [
-        "chanlun"
       ]
+    },
+    {
+      "id": "reference.chanlun.frozen-observation",
+      "kind": "reference",
+      "label": "缠论实例的冻结观察",
+      "owner": "chan-theory",
+      "sourcePath": "src/extensions/methods/chan-theory/references/frozen-observation.md",
+      "frameworks": ["chanlun"],
+      "workflows": []
     },
     {
       "id": "skill.dragon-tiger",

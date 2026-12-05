@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .instruments import exchange_for
+
 FIELDS = {
     "daily": ("ts_code", "trade_date", "open", "high", "low", "close", "vol"),
     "adj_factor": ("ts_code", "trade_date", "adj_factor"),
@@ -67,9 +69,9 @@ def fetch_tables(symbol: str, start: date, end: date, *, check_suspensions=False
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
         raise ValueError("TUSHARE_BASE_URL must be an HTTPS endpoint URL")
-    exchange = {"SH": "SSE", "SZ": "SZSE"}.get(symbol.split(".")[-1])
-    if not exchange or start > end:
-        raise ValueError("invalid symbol exchange or date range")
+    exchange = exchange_for(symbol)
+    if start > end:
+        raise ValueError("invalid date range")
     tables = {api: [] for api in FIELDS}
     cursor = start
     while cursor <= end:

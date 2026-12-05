@@ -280,6 +280,12 @@
   ],
   "skills": [
     {
+      "id": "turtle-trading",
+      "label": "海龟通道研究",
+      "description": "读取冻结日线的突破、退出通道、ATR 与假设单位变化，核对触发来源。",
+      "version": "1.0.0"
+    },
+    {
       "id": "price-evidence-review",
       "label": "行情复核方法",
       "description": "基于数据截止日、有效观测和价格口径复核日线。",

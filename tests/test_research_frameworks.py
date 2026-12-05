@@ -115,6 +115,7 @@ class FrameworkTests(unittest.TestCase):
             configure, set_enabled, stored_frameworks, stored_observation, InstanceInput, EnabledInput,
         )
         from server.store import Store
+        from server.research_materials import catalog, read_run_materials
 
         path = self.archive()
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,7 +135,24 @@ class FrameworkTests(unittest.TestCase):
                 with self.assertRaises(HTTPException):
                     store.enqueue({**data, "frameworkInstanceIds": [first, last]}, {})
                 self.assertEqual(store.sessions(), [])
+                strict_id, former_id = "reference.chanlun.frozen-observation", "skill.chan-theory"
+                catalog_rows = catalog()
+                # Represent a queued task from the release in which framework attachments used the specialist skill.
+                with patch.dict(catalog_rows, {
+                    strict_id: {**catalog_rows[strict_id], "frameworks": []},
+                    former_id: {**catalog_rows[former_id], "frameworks": ["chanlun"]},
+                }):
+                    legacy = store.enqueue(data, {})
+                def materials_for(run):
+                    return {r["id"]:r for r in read_run_materials(store, run["sessionId"], run["id"])["materials"]}
+                legacy_materials = materials_for(legacy)
+                self.assertIn(former_id, legacy_materials)
+                self.assertNotIn(strict_id, legacy_materials)
                 job = store.enqueue(data, {}, key="once")
+                selected = materials_for(job)
+                self.assertNotIn(former_id, selected)
+                for field in ("T0", "T1", "stateId", "observationId", "dataVersion", "ruleVersion", "query_framework_audit"):
+                    self.assertIn(field, selected[strict_id]["content"])
                 sid = job["sessionId"]
                 before = stored_frameworks(sid, job["id"], request)
                 self.assertEqual(before["frameworks"][0]["asOf"], self.first)
@@ -145,6 +163,10 @@ class FrameworkTests(unittest.TestCase):
                 self.assertEqual(store.enqueue(data, {}, key="once")["id"], job["id"])
                 store.cancel(job["id"])
                 retry = store.enqueue(data, {}, retry_of=job["id"])
+                self.assertEqual(materials_for(retry), selected)
+                store.cancel(legacy["id"])
+                legacy_retry = store.enqueue(data, {}, retry_of=legacy["id"])
+                self.assertEqual(materials_for(legacy_retry), legacy_materials)
                 self.assertEqual(stored_frameworks(sid, retry["id"], request), before)
                 self.assertEqual(stored_observation(sid, retry["id"], first, request), full)
                 with self.assertRaises(HTTPException) as raised:
@@ -167,7 +189,8 @@ class FrameworkTests(unittest.TestCase):
         other = self.directory / "unpublished.sqlite"
         other.write_bytes(b"not a database")
         self.assertEqual(self.adapter.states(self.symbol), {"states":[]})
-        definition, prices = self.registry.catalog()["frameworks"]
+        definition, prices, turtle = self.registry.catalog()["frameworks"]
+        self.assertEqual((turtle["id"],turtle["operations"]),("turtle",["getSnapshot","getEvents","replay"]))
         self.assertEqual(definition["id"], "chanlun")
         self.assertEqual((prices["id"], prices["operations"]), ("price-evidence", ["getSnapshot","replay"]))
         self.assertNotIn("update", definition["operations"])

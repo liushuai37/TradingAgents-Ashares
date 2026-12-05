@@ -94,6 +94,8 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
             raise HTTPException(422, "请选择该股票已发布的日线状态。")
         definition = {key: state[key] for key in ("frameworkId", "symbol", "stateId", "samplingPeriod",
                                                    "t0", "variant", "parameters", "dataVersion", "ruleVersion")}
+        if body.frameworkId == "turtle":
+            definition["source"] = state["source"]
     else:
         if body.frameworkId != "chanlun":
             raise HTTPException(422, "该框架没有已注册的分钟观察。")
@@ -133,7 +135,10 @@ def prepare(store, data):
         return []
     if len(selected) > 8 or len(set(selected)) != len(selected):
         raise HTTPException(422, "每轮可选择一至八个不同的框架实例。")
-    with store.db.connect() as conn:
+    # Daily publications become visible under the same lock. Take one knowledge
+    # cutoff for all selected instances before reading their archives.
+    with store._write() as conn:
+        known = datetime.now(timezone.utc)
         rows = {row.id: row for row in conn.execute(select(instances).where(instances.c.id.in_(selected),
                 instances.c.symbol == data["symbol"], instances.c.enabled.is_(True)))}
     if len(rows) != len(selected):
@@ -144,6 +149,12 @@ def prepare(store, data):
         if item["samplingPeriod"] == "1m":
             from .minute_frameworks import retained_minute
             value = retained_minute(store, item["symbol"], date.fromisoformat(data["date"]))
+        elif item["frameworkId"] == "turtle":
+            from .framework_signals import observation_at
+            try:
+                value = observation_at(store, item, date.fromisoformat(data["date"]), known)
+            except (KeyError, ValueError) as exc:
+                raise HTTPException(409, str(exc.args[0])) from exc
         else:
             try:
                 value = registry.get(item["frameworkId"]).observe_at_or_before(item["stateId"], data["date"])
@@ -159,7 +170,7 @@ def pack_observation(instance_id, value):
         "stateId", "frameworkId", "runId", "symbol", "variant", "t0", "actualStart", "asOf", "samplingPeriod",
         "parameters", "dataVersion", "ruleVersion", "morphologyVersion", "viewerUrl", "summary", "tradeDate",
         "generation", "availableAt", "consumedAt", "coverage", "status", "barCount",
-        "sourceRetrievedAt",
+        "sourceRetrievedAt", "source",
         "lastMinuteEndAt", "continuityCount", "internalMissingSlotCount", "hasInternalGaps",
     ) if k in value}
     return instance_id, hashlib.sha256(raw).hexdigest(), zlib.compress(raw, level=3), header

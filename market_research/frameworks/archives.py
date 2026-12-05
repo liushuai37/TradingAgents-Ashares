@@ -10,17 +10,22 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..instruments import SYMBOL
+
 ROOT = Path(__file__).resolve().parents[2]
-SYMBOL = r"^(?:[0-9]{6}\.(?:SH|SZ|BJ)|T[0-9]{6}\.SH)$"
 SHA256 = r"^[0-9a-f]{64}$"
 log = logging.getLogger(__name__)
 
 
-def _files(patterns):
+def writable_archive_root():
     configured = os.getenv("RESEARCH_MARKET_EXPERIMENT_DIR")
-    roots = [Path(configured)] if configured else [
-        ROOT / ".research" / "market-research", ROOT / "reports" / "icbc-20261202"
-    ]
+    return Path(configured).resolve() if configured else ROOT / ".research" / "market-research"
+
+
+def _files(patterns):
+    roots = [writable_archive_root()]
+    if not os.getenv("RESEARCH_MARKET_EXPERIMENT_DIR"):
+        roots.append(ROOT / "reports" / "icbc-20261202")
     for root in roots:
         root = root.resolve()
         for pattern in patterns:

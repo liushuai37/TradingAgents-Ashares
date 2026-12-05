@@ -25,10 +25,20 @@ export function resolveRunMaterials(input: ResearchInput): RunMaterials | undefi
   const frameworks = new Set(input.frameworkSnapshots?.map((row) => row.frameworkId));
   if (input.automaticTrigger) {
     for (const item of input.automaticTrigger.frameworks) frameworks.add(item.frameworkId);
-    // Chan is the only registered automatic signal source in this release.
-    frameworks.add("chanlun");
+    // The triggering instance may be outside the selected research list. Old signals predate the source field.
+    const trigger = input.automaticTrigger;
+    const source = trigger.signal.sourceRef.frameworkId ?? trigger.frameworks.find((f) => f.triggered)?.frameworkId;
+    frameworks.add(source ?? "chanlun");
   }
+  const rows = new Map(input.materials.map((row) => [row.id, row]));
+  // Before the strict instance received its own reference, the supervisor froze
+  // the specialist skill in these runs. Their bindings are immutable on retry.
+  const instanceReference = "reference.chanlun.frozen-observation";
+  const specialistSkill = "skill.chan-theory";
+  const legacyChanInstance = frameworks.has("chanlun") && rows.has(specialistSkill) && !rows.has(instanceReference);
   const expected = definitions.filter((m) => {
+    if (legacyChanInstance && m.id === instanceReference) return false;
+    if (legacyChanInstance && m.id === specialistSkill) return true;
     if (m.modes && !m.modes.includes(input.mode)) return false;
     if (m.usage === "automatic") return automatic;
     if (m.usage === "frameworks") return attached;
@@ -38,7 +48,6 @@ export function resolveRunMaterials(input: ResearchInput): RunMaterials | undefi
       Boolean(m.frameworks?.some((id) => frameworks.has(id)))
     );
   });
-  const rows = new Map(input.materials.map((row) => [row.id, row]));
   if (rows.size !== input.materials.length || expected.length !== rows.size)
     throw new Error("研究资料清单与本轮工作流不符。");
   const sections: string[] = [];

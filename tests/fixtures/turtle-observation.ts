@@ -1,0 +1,46 @@
+import type { FrameworkSnapshot } from "../../src/tools/framework-snapshots.js";
+
+export const turtleEntry = {
+  id: "a".repeat(64),
+  kind: "turtleEntry",
+  date: "2026-12-02",
+  reason: "channel_breakout",
+  unitsBefore: 0,
+  unitsAfter: 1,
+  price: 20.8,
+  status: "confirmed",
+} as const;
+
+export const turtleObservation = {
+  frameworkId: "turtle",
+  variant: "20-10",
+  instanceId: "1".repeat(64),
+  stateId: "2".repeat(64),
+  observationId: "3".repeat(64),
+  symbol: "601398.SH",
+  samplingPeriod: "1d",
+  t0: "2026-01-05",
+  asOf: turtleEntry.date,
+  ruleVersion: "turtle-test",
+  dataVersion: "4".repeat(64),
+  parameters: { entryPeriod: 20, exitPeriod: 10, atrPeriod: 20, addStepN: 0.5, stopN: 2, maxUnits: 4 },
+  summary: {
+    status: "observed",
+    tradeDate: turtleEntry.date,
+    rawClose: 8,
+    adjustedClose: 20.8,
+    atr: 0.51,
+    priorAtr: 0.5,
+    entryAtr: 0.5,
+    entryHigh: 20.6,
+    exitLow: 18.8,
+    units: 1,
+    entryPrice: 20.8,
+    lastUnitPrice: 20.8,
+    nextAddPrice: 21.05,
+    stopPrice: 19.8,
+    events: [turtleEntry],
+    counts: { bars: 180 },
+    priceBasis: "hfq:raw*adj_factor",
+  },
+} satisfies FrameworkSnapshot;

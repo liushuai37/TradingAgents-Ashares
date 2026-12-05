@@ -8,7 +8,7 @@ from urllib.request import Request, build_opener
 from .tushare import FIELDS, SUSPEND_FIELDS, _NoRedirect
 
 
-def read_source_tables(url, symbol, start, end, *, check_suspensions=False):
+def read_source_tables(url, symbol, start, end, *, check_suspensions=False, data_version=None):
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
         raise ValueError("MARKET_DATA_URL must be an HTTP service base URL")
@@ -20,7 +20,7 @@ def read_source_tables(url, symbol, start, end, *, check_suspensions=False):
     fields_by_part = dict(FIELDS)
     if check_suspensions:
         fields_by_part["suspend_d"] = SUSPEND_FIELDS
-    version = source = None
+    version, source = data_version, None
     opener = build_opener(_NoRedirect())
     for part, fields in fields_by_part.items():
         params = {"symbols": symbol, "from": start.isoformat(), "to": end.isoformat(),

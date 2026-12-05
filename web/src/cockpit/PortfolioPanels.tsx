@@ -200,14 +200,23 @@ export function StockCarousel({
               : "暂无已知配置"}
           </p>
           <p>
-            <strong>最新信号</strong>　
-            {stock.signal
-              ? [
-                  stock.signal.kind,
-                  eventStatus[stock.signal.status] ?? stock.signal.status,
-                  momentText(stock.signal.at),
-                ].join(" · ")
-              : "暂无留存信号"}
+            <strong>缠论专项研究信号</strong>　
+            {stock.signal ? (
+              <>
+                {stock.signal.kind} · {eventStatus[stock.signal.status] ?? stock.signal.status}
+                {" · 信号可见于 "}{momentText(stock.signal.at)}
+                {stock.signal.recordedAt && " · 工具留存于 " + momentText(stock.signal.recordedAt)}
+                {stock.signal.sourceTool && " · 来源 " + stock.signal.sourceTool}
+                {stock.signal.engineVersion && " · 引擎 " + stock.signal.engineVersion}
+                {stock.signal.ruleVersion && " · 信号规则 " + stock.signal.ruleVersion}
+                {stock.signal.evidence && " · 证据 " + stock.signal.evidence}
+                {stock.signal.runId && (
+                  <> · <a href={taskHref(stock.signal.runId, stock.signal.reportAvailable ? "report" : "overview")}>
+                    {stock.signal.reportAvailable ? "查看来源报告" : "查看来源轮次"}
+                  </a></>
+                )}
+              </>
+            ) : "暂无留存信号"}
           </p>
           <p>
             <strong>监控状态</strong>　

@@ -28,6 +28,7 @@ from .cockpit_market import router as cockpit_market_router
 from .cockpit_portfolio import router as cockpit_portfolio_router
 from .cycle_improvements import router as cycle_improvements_router
 from .cycle_proposals import router as cycle_proposals_router
+from .daily_framework_sync import monitor_daily_frameworks, router as daily_sync_router
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
@@ -136,6 +137,7 @@ async def lifespan(app):
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
         position_watch = asyncio.create_task(run_monitor(store, stop))
         minute_watch = asyncio.create_task(monitor_minutes(store, stop))
+        daily_watch = asyncio.create_task(monitor_daily_frameworks(store, stop))
         automatic_watch = asyncio.create_task(monitor_automatic(store, stop))
         notifications = asyncio.create_task(monitor_notifications(store, stop))
         watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
@@ -147,7 +149,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch, minute_watch, automatic_watch, notifications)
+            await asyncio.gather(reaper, watch_task, position_watch, minute_watch, daily_watch, automatic_watch, notifications)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -170,6 +172,7 @@ app.include_router(market_collection_router)
 app.include_router(market_experiment_router)
 app.include_router(research_frameworks_router)
 app.include_router(framework_instance_router)
+app.include_router(daily_sync_router)
 app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)

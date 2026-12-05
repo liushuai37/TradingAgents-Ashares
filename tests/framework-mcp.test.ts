@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { turtleObservation, turtleEntry } from "./fixtures/turtle-observation.js";
 
 test("framework MCP calls preserve the selected stock, state, and as-of day", async () => {
   const requests: string[] = [];
@@ -12,7 +13,11 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
   const http = createServer((req, res) => {
     const url = new URL(req.url!, "http://localhost");
     requests.push(url.pathname + url.search);
-    if (url.pathname.endsWith("/states")) {
+    if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}`) {
+      res.end(JSON.stringify(turtleObservation));
+    } else if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}/events`) {
+      res.end(JSON.stringify({ stateId:turtleObservation.stateId, asOf, events:[{ day:asOf, events:[turtleEntry] }], nextAfter:null }));
+    } else if (url.pathname.endsWith("/states")) {
       res.end(JSON.stringify({ states: [{ stateId: id, symbol: "601398.SH", t0: "2006-10-27",
         asOf, dataVersion: "frozen-data", ruleVersion: "test-rule" }] }));
     } else if (url.pathname.endsWith("/events")) {
@@ -60,6 +65,13 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
     const missing = await client.callTool({ name: "query_framework_state",
       arguments: { framework: "chanlun", stateId: id, asOf } });
     assert.equal(missing.isError, true);
+    const scope = { framework:"turtle", stateId:turtleObservation.stateId, asOf };
+    const turtle = await client.callTool({ name:"query_framework_state", arguments:scope });
+    assert.deepEqual(turtle.structuredContent?.summary,turtleObservation.summary);
+    const transitions = await client.callTool({ name:"query_framework_events", arguments:scope });
+    assert.deepEqual(transitions.structuredContent?.events,[{day:asOf,events:[turtleEntry]}]);
+    for (const name of ["query_framework_state","query_framework_events"])
+      assert.equal((await client.callTool({ name, arguments:{...scope, asOf:"2026-12-01"} })).isError,true);
     const query = (knownAt:string) => client.callTool({name:"query_archive_backtest",arguments:{resultId:id,asOf,knownAt}});
     assert.equal((await query("2026-12-04T08:00:00.000020Z")).structuredContent?.resultId,id);
     assert.equal((await query("2026-12-04T08:00:00.000003Z")).isError,true);

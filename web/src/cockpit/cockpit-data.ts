@@ -79,7 +79,19 @@ export type CockpitStock = {
   monitorStatus: string | null;
   required: boolean | null;
   sessionIds: string[];
-  signal: { kind: string; status: string; at: string; runId?: string; sessionId?: string } | null;
+  signal: {
+    kind: string;
+    status: string;
+    at: string;
+    recordedAt?: string;
+    sourceTool?: string;
+    engineVersion?: string | null;
+    ruleVersion?: string | null;
+    evidence?: string | null;
+    runId?: string;
+    sessionId?: string;
+    reportAvailable?: boolean;
+  } | null;
   watchlisted: boolean;
 };
 export type CockpitPortfolio = {

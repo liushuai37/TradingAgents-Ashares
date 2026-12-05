@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { isCalendarDate } from "../../../src/contracts/dates";
 import { sessionsApi } from "../session-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
@@ -28,6 +28,22 @@ export type RetainedList = {
   evidenceAsOf: string;
 };
 type Identity = { stateId: string; symbol: string; asOf: string; ruleVersion: string; dataVersion: string };
+const TurtleObservation = lazy(() =>
+  import("./TurtleView").then((m) => ({ default: m.ReadTurtleObservation })),
+);
+function ArchivedTurtle({ path, identity }: { path: string; identity: Identity }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>查看本轮留存的海龟通道与事件</summary>
+      {open && (
+        <Suspense fallback={<p role="status">正在加载海龟视图…</p>}>
+          <TurtleObservation path={path} identity={identity} />
+        </Suspense>
+      )}
+    </details>
+  );
+}
 
 function ArchivedMinute({ path, identity }: { path: string; identity: Identity }) {
   const [open, setOpen] = useState(false);
@@ -113,6 +129,7 @@ export function RetainedEvidence({
               )}
             </details>
             {item.frameworkId === priceFrameworkId && <ArchivedPrice path={detail} identity={identity} />}
+            {item.frameworkId === "turtle" && <ArchivedTurtle path={detail} identity={identity} />}
             {item.frameworkId === "chanlun" &&
               (item.samplingPeriod === "1m" ? (
                 <ArchivedMinute path={detail} identity={identity} />

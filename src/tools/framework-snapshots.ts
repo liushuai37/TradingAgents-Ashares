@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool } from "./tool.js";
+import { describeTurtle, turtleSummary } from "./turtle-observation.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const counts = z.record(z.string(), z.number().int().nonnegative());
@@ -31,6 +32,8 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
           stateId: digest,
           observationId: digest,
           frameworkId: z.string(),
+          variant: z.string().optional(),
+          source: z.string().optional(),
           symbol: z.string(),
           samplingPeriod: z.string(),
           asOf: z.iso.date(),
@@ -48,6 +51,7 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
           internalMissingSlotCount: z.int().nonnegative().nullable().optional(),
           hasInternalGaps: z.boolean().nullable().optional(),
           summary: z.union([
+            turtleSummary,
             priceSummary,
             z.object({
               counts,
@@ -58,6 +62,12 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
         })
         .refine((row) => {
           const summary = row.summary;
+          if ("units" in summary) {
+            return row.frameworkId === "turtle" && row.samplingPeriod === "1d"
+              && summary.tradeDate === row.asOf && (!summary.lastQuoteDate || summary.lastQuoteDate <= row.asOf)
+              && summary.events.every((event) => event.date === row.asOf);
+          }
+          if (row.frameworkId === "turtle") return false;
           if (!("methodId" in summary)) return row.frameworkId !== "price-evidence";
           return (
             row.frameworkId === "price-evidence" &&
@@ -77,6 +87,9 @@ export type FrameworkSnapshot = z.infer<typeof FRAMEWORK_SNAPSHOTS>["frameworks"
 export function describeFrameworks(rows: readonly FrameworkSnapshot[]) {
   return rows
     .map((r) => {
+      if ("units" in r.summary) {
+        return `${r.symbol} · 海龟日线 ${r.variant ?? ""} · ${r.asOf} · 规则 ${r.ruleVersion}。` + describeTurtle(r.summary);
+      }
       if ("methodId" in r.summary) {
         const p = r.summary;
         const at = (q: typeof p.first) => (q ? `${q.date} 收盘 ${q.close} 元` : "缺少报价");

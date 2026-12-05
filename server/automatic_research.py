@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import Boolean, Column, ForeignKey, Index, JSON, String, Table, UniqueConstraint, func, insert, select, update
 
 from .framework_instances import Symbol, canonical, instance_changes, instance_operations, instances, observations, pack_observation, record
+from .framework_signals import KINDS as CHAN_KINDS, TURTLE_KINDS
 from .market_collection import SHANGHAI
 from .settings import resolve_task_config
 from .store import request_hash, schema, tasks
@@ -20,7 +21,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/research")
 Mode = Literal["offline", "tushare"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-Kind = Literal["fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves"]
+Kind = Literal["fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves",
+               "turtleEntry", "turtleAdd", "turtleExit"]
 rules = Table("research_signal_rules", schema,
     Column("id", String(36), primary_key=True), Column("symbol", String(16), nullable=False),
     Column("mode", String(12), nullable=False), Column("strategy", String(80), nullable=False),
@@ -96,9 +98,13 @@ def configure(store, symbol, body):
                     instances.c.enabled.is_(True), instances.c.id.in_(needed))).all())
         if needed != found.keys():
             raise HTTPException(422, "请选择本股已启用的框架实例。")
-        if any(found[i]["frameworkId"] != "chanlun" or "getEvents" not in instance_operations(found[i])
-               for i in body.triggerInstanceIds):
-            raise HTTPException(422, "触发条件需要支持确认事件的框架实例。")
+        for ident in body.triggerInstanceIds:
+            kind = found[ident]["frameworkId"]
+            if kind not in ("chanlun","turtle") or "getEvents" not in instance_operations(found[ident]):
+                raise HTTPException(422, "触发条件需要支持确认事件的框架实例。")
+            condition = body.triggerConditions.get(ident)
+            if condition and set(condition.kinds).difference(TURTLE_KINDS if kind == "turtle" else CHAN_KINDS):
+                raise HTTPException(422, "所选事件类别不适用于该触发框架。")
         row = conn.execute(select(rules).where(rules.c.symbol == symbol, rules.c.mode == body.mode,
                            rules.c.strategy == body.strategy)).first()
         if row and row.config == config:
@@ -206,7 +212,8 @@ def retain(store, rule, event, choices, detected, read_capture=None):
 
     known = datetime.fromisoformat(event["knownAt"])
     day = date.fromisoformat(event["tradeDate"])
-    if (not event.get("triggerEligible", True) or known.tzinfo is None or known > detected
+    late_withdrawal = event["operation"] == "withdrawn" and (event.get("sourceRef") or {}).get("frameworkId") == "turtle"
+    if ((not event.get("triggerEligible", True) and not late_withdrawal) or known.tzinfo is None or known > detected
             or stamp(known) <= rule.since or event["symbol"] != rule.symbol
             or event["instanceId"] not in rule.config["triggerInstanceIds"]):
         return
@@ -218,6 +225,12 @@ def retain(store, rule, event, choices, detected, read_capture=None):
     with store.db.connect() as conn:
         if conn.scalar(select(signals.c.id).where(signals.c.id == ref)):
             return
+        if late_withdrawal and event.get("historicalReplay"):
+            archived = signals.c.context["signal"]
+            if not conn.scalar(select(signals.c.id).where(signals.c.rule == rule.id, signals.c.day == day.isoformat(),
+                    archived["instanceId"].as_string() == event["instanceId"],
+                    archived["sourceRef"]["objectId"].as_string() == event["sourceRef"]["objectId"]).limit(1)):
+                return
         if not _enabled_at(conn, event["instanceId"], known):
             return
         enabled = {ident for ident in rule.config["researchInstanceIds"] if _enabled_at(conn, ident, known)}
@@ -353,9 +366,12 @@ def _scan_rule(store, rule, now):
             continue
         events.extend(scan(store, choices[ident], day, after, through))
     # Do not sort simultaneous source revisions by digest; each source returns journal order.
-    read_capture = _capture_reader(store, choices, day)
+    readers = {}
     for event in sorted(events, key=lambda e: datetime.fromisoformat(e["knownAt"])):
-        retain(store, rule, event, choices, now, read_capture)
+        trade_day = date.fromisoformat(event["tradeDate"])
+        if trade_day not in readers:
+            readers[trade_day] = _capture_reader(store, choices, trade_day)
+        retain(store, rule, event, choices, now, readers[trade_day])
     with store._write() as conn:
         conn.execute(update(rules).where(rules.c.id == rule.id, rules.c.revision == rule.revision,
                      rules.c.checked == rule.checked).values(checked=stamp(through), error=None))
@@ -363,7 +379,9 @@ def _scan_rule(store, rule, now):
 
 def poll(store, instant=None):
     instant = instant or datetime.now(timezone.utc)
-    with store.db.connect() as conn:
+    # Wait for local daily archives stamped through this poll's cutoff to become
+    # visible before advancing rule cursors. The scan itself runs outside the lock.
+    with store._write() as conn:
         active = conn.execute(select(rules).where(rules.c.enabled.is_(True)).order_by(rules.c.checked)).all()
     for rule in active:
         try:

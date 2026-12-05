@@ -1,59 +1,20 @@
 """Replay the price-evidence-review 5d audit on the raw CNY closes of a verified daily archive."""
 from bisect import bisect_right, bisect_left
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
-from functools import lru_cache
-import json
-import logging
+from datetime import date, timedelta
 
-from .. import data
 from .archives import snapshot_files
 from .contract import Capabilities, state_identity
+from .daily_archive import market_day, publications
 
 ID = "price-evidence"
 RULE = "price-evidence-review/1.0.0/raw-daily-v1"
 PARAMETERS = {"window": "5d", "calendarDays": 7, "priceBasis": "unadjusted", "currency": "CNY"}
 OPERATIONS = ("getSnapshot", "replay")
-log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class Inputs:
-    meta: dict
-    days: tuple[str, ...]
-    closes: dict[str, Decimal]
-    suspended: frozenset[str]
-    conflicts: frozenset[str]
-
-
-@lru_cache(maxsize=2048)
-def _identity(path, file_identity):
-    # Cache the lightweight directory separately so resolving one instrument does not load all OHLC histories.
-    envelope = json.loads(path.read_bytes())
-    payload = envelope["payload"]
-    state = state_identity(framework=ID, symbol=payload["symbol"], sampling="1d", t0=payload["start"],
-                           parameters=PARAMETERS, rule_version=RULE, data_version=envelope["data_version"])
-    return payload["symbol"], state, envelope["data_version"]
-
-
-@lru_cache(maxsize=8)
-def _load(path, file_identity):
-    # Published files are immutable. A replacement invalidates this cache and must pass its own content hash.
-    frozen = data.load_snapshot(path)
-    meta = frozen.metadata
-    closes = {b.date: b.raw_close for b in frozen.bars}
-    days = sorted(set(closes) | set(meta["missing_sessions"]) | set(meta["suspended_sessions"]))
-    return Inputs(meta, tuple(days), closes, frozenset(meta["suspended_sessions"]),
-                  frozenset(meta["suspension_quote_conflicts"]))
-
-
-def _iso(value):
-    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
-        raise ValueError("日期需使用 YYYY-MM-DD。")
-    if value > data.cutoff().isoformat():
-        raise ValueError("该日尚未收盘。")
-    return value
+def _identity(stock, start, version):
+    return state_identity(framework=ID, symbol=stock, sampling="1d", t0=start, parameters=PARAMETERS,
+                          rule_version=RULE, data_version=version)
 
 
 class PriceEvidence:
@@ -66,25 +27,12 @@ class PriceEvidence:
 
     def _versions(self, symbol=None, wanted=None):
         versions = {}
-        for path in self._raw_inputs():
-            try:
-                stat = path.stat()
-                identity = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-                stock, state_id, version = _identity(path, identity)
-                if (symbol and symbol != stock) or (wanted and wanted != state_id):
-                    continue
-                inputs = _load(path, identity)
-                m = inputs.meta
-                acquired = datetime.fromisoformat(m["snapshot_created_at"])
-                if (m["symbol"] != stock or m["data_version"] != version or acquired.utcoffset() is None
-                        or acquired > datetime.now(timezone.utc) or inputs.days[-1] > data.cutoff(acquired).isoformat()):
-                    continue
-                # Identical snapshots fetched more than once can be used from the earliest provable acquisition.
-                if state_id not in versions or acquired < datetime.fromisoformat(
-                        versions[state_id].meta["snapshot_created_at"]):
-                    versions[state_id] = inputs
-            except (KeyError, ValueError, TypeError, OSError) as exc:
-                log.warning("无法核查行情复核快照 %s (%s)", path.parent.name, type(exc).__name__)
+        accept = (lambda s,t,v: _identity(s,t,v) == wanted) if wanted else None
+        for inputs in publications(self._raw_inputs, symbol, accept):
+            m = inputs.meta
+            state_id = _identity(m["symbol"],m["requested_start"],m["data_version"])
+            if state_id not in versions or inputs.acquired < versions[state_id].acquired:
+                versions[state_id] = inputs
         return versions
 
     def _resolve(self, state_id):
@@ -137,7 +85,7 @@ class PriceEvidence:
 
     def get_snapshot(self, state_id, as_of=None):
         inputs = self._resolve(state_id)
-        day = inputs.days[-1] if as_of is None else _iso(as_of)
+        day = inputs.days[-1] if as_of is None else market_day(as_of)
         index = bisect_left(inputs.days, day)
         if index == len(inputs.days) or inputs.days[index] != day:
             raise KeyError("该日期没有归档的开市日观察。")
@@ -148,7 +96,7 @@ class PriceEvidence:
 
     def observe_at_or_before(self, state_id, cutoff):
         inputs = self._resolve(state_id)
-        index = bisect_right(inputs.days, _iso(cutoff)) - 1
+        index = bisect_right(inputs.days, market_day(cutoff)) - 1
         if index < 0:
             raise KeyError("研究截止日前没有可用的归档日线。")
         return self._snapshot(state_id, inputs, inputs.days[index])

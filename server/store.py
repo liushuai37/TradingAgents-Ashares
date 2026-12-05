@@ -132,6 +132,7 @@ class Store:
         from . import automatic_research, research_notifications  # Register trigger and notification tables in workers.
         from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.
+        from . import daily_framework_sync  # Remember the last shared daily publication consumed by each series.
         from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
         from . import cycle_improvements, research_cycles, session_proposals  # Include review history in worker startup.
         from .portfolio import allow_unlinked_fills

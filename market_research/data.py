@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
 from .storage import publish_new
+from .instruments import exchange_for
 from .tushare import FIELDS, SUSPEND_FIELDS, fetch_tables
 
 SCHEMA = "ashares-daily-hfq/1"
@@ -88,9 +89,7 @@ def _validated(payload):
     if payload["schema"] != SCHEMA:
         raise ValueError("unsupported snapshot schema")
     symbol = payload["symbol"]
-    if not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", symbol):
-        raise ValueError("invalid A-share symbol")
-    exchange = {"SH": "SSE", "SZ": "SZSE"}[symbol[-2:]]
+    exchange = exchange_for(symbol)
     start, end = _day(payload["start"]), _day(payload["end"])
     if not start <= end <= cutoff():
         raise ValueError("inverted or incomplete date range")
@@ -192,6 +191,13 @@ def load_snapshot(path):
     if "market_data_version" in envelope:
         snapshot.metadata["market_data_version"] = envelope["market_data_version"]
     snapshot.metadata["snapshot_created_at"] = envelope["retrieved_at"]
+    if "research_published_at" in envelope:
+        fetched = datetime.fromisoformat(envelope["retrieved_at"])
+        published = datetime.fromisoformat(envelope["research_published_at"])
+        if fetched.utcoffset() is None or published.utcoffset() is None or published < fetched:
+            raise ValueError("invalid research publication time")
+        snapshot.metadata["snapshot_fetched_at"] = envelope["retrieved_at"]
+        snapshot.metadata["snapshot_created_at"] = envelope["research_published_at"]
     return snapshot
 
 

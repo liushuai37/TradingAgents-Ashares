@@ -81,18 +81,22 @@ def _signals(conn, mode, day, at, symbols):
     capture = events.c.envelope["ts"].as_string()
     table = extension_evidence.join(tasks, tasks.c.id == extension_evidence.c.task).join(
         events, (events.c.task == extension_evidence.c.task) & (events.c.seq == extension_evidence.c.seq)
-    ).join(session_runs, session_runs.c.task == tasks.c.id)
+    ).join(session_runs, session_runs.c.task == tasks.c.id).outerjoin(run_checkpoints, run_checkpoints.c.task == tasks.c.id)
     # Canonical engine timestamps are UTC ISO. Apply an exact datetime comparison in Python as
     # fractional precision may vary across older worker versions.
+    has_report = (tasks.c.status == "succeeded") & (
+        tasks.c.report["title"].as_string().is_not(None) | tasks.c.report["text"].as_string().is_not(None))
     query = select(symbol, body["symbol"].as_string(), body["signals"], body["as_of"].as_string(), capture,
                    tasks.c.id, session_runs.c.session_id, snap["evidence"].as_string(),
-                   tasks.c.input["date"].as_string(), extension_evidence.c.seq).select_from(table).where(
+                   tasks.c.input["date"].as_string(), extension_evidence.c.seq, body["rule_version"].as_string(),
+                   run_checkpoints.c.created_at, has_report).select_from(table).where(
         tasks.c.input["mode"].as_string() == mode, tasks.c.input["date"].as_string() <= day,
         symbol.in_(symbols), snap["tool"].as_string() == "analyze_chan",
         capture < at.strftime("%Y-%m-%dT%H:%M:%S") + "Z~")
     selected = {}
     # A newer snapshot without a signal supersedes the older snapshot for that symbol.
-    for stock, evidence_symbol, rows, as_of, recorded, run, session, evidence, study_day, seq in conn.execute(query):
+    for (stock, evidence_symbol, rows, as_of, recorded, run, session, evidence, study_day, seq,
+         engine_version, checkpoint_at, report_saved) in conn.execute(query):
         seen = _ts(recorded)
         snapshot_at = _ts(as_of)
         if (stock != evidence_symbol or not isinstance(rows, list) or not seen or not snapshot_at
@@ -110,8 +114,11 @@ def _signals(conn, mode, day, at, symbols):
         signal = None
         if eligible:
             available, identifier, row = max(eligible, key=lambda entry: entry[:2])
+            published = _ts(checkpoint_at)
             signal = {"id": identifier, "kind": row["kind"], "status": row["status"], "at": _stamp(available),
                       "recordedAt": recorded, "asOf": as_of, "ruleVersion": row.get("rule_version"),
+                      "sourceTool": "analyze_chan", "engineVersion": engine_version,
+                      "reportAvailable": bool(report_saved and published and published <= at),
                       "quality": row.get("quality"), "runId": run, "sessionId": session, "evidence": evidence}
         selected[stock] = (rank, signal)
     return {stock: item[1] for stock, item in selected.items()}

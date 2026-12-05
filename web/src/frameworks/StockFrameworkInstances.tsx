@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { request } from "../task-data";
-import { priceFrameworkId, priceFrameworkName, type Framework } from "./framework-route";
+import { useMonitorSnapshot } from "../useMonitorSnapshot";
+import { DailyArchiveStart, type ArchiveReceipt } from "./DailyArchiveStart";
+import { priceFrameworkId, priceFrameworkName, turtleFrameworkId, type Framework } from "./framework-route";
 
 export type FrameworkInstance = {
   instanceId: string;
@@ -13,17 +15,26 @@ export type FrameworkInstance = {
   stateId?: string;
   variant?: string;
 };
-type State = { stateId: string; symbol: string; t0: string; variant?: string; frameworkId: string };
+type State = {
+  stateId: string;
+  symbol: string;
+  t0: string;
+  variant?: string;
+  frameworkId: string;
+  dataVersion: string;
+};
 const route = (symbol: string) => "/api/research/framework-instances/" + encodeURIComponent(symbol);
 const stock = /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/;
-export const instanceTitle = (item: FrameworkInstance) =>
-  item.frameworkId === priceFrameworkId
-    ? `${priceFrameworkName} · 起点 ${item.t0}`
-    : item.frameworkId && item.frameworkId !== "chanlun"
-      ? item.frameworkId + " · " + item.samplingPeriod
-      : item.samplingPeriod === "1m"
-        ? "缠论 · 1 分钟 · 当日开盘起"
-        : `缠论 · 日线 · ${item.variant} 组 · T0 ${item.t0}`;
+export function instanceTitle(item: FrameworkInstance) {
+  if (item.frameworkId === turtleFrameworkId)
+    return `海龟交易 · 日线 · ${item.variant} 日通道 · T0 ${item.t0}`;
+  if (item.frameworkId === priceFrameworkId) return `${priceFrameworkName} · 起点 ${item.t0}`;
+  if (item.frameworkId && item.frameworkId !== "chanlun")
+    return item.frameworkId + " · " + item.samplingPeriod;
+  return item.samplingPeriod === "1m"
+    ? "缠论 · 1 分钟 · 当日开盘起"
+    : `缠论 · 日线 · ${item.variant} 组 · T0 ${item.t0}`;
+}
 
 export const canTrigger = (item: FrameworkInstance) =>
   item.operations?.includes("getEvents") ?? (item.frameworkId == null || item.frameworkId === "chanlun");
@@ -49,13 +60,78 @@ export function StockFrameworkInstances({ symbol }: { symbol: string }) {
   return <InstanceEditor key={symbol} symbol={symbol} />;
 }
 
+type SyncItem = {
+  t0: string;
+  source?: string;
+  status: "ready" | "failed";
+  tradeDate: string | null;
+  dataVersion: string | null;
+  checkedAt: string | null;
+  error: string | null;
+  missingSessions?: number;
+  conflicts?: number;
+};
+export function DailySyncStatus({ items, starts }: { items: SyncItem[]; starts: string[] }) {
+  return (
+    <div className="framework-details">
+      {starts.map((t0) => {
+        const matches = items.filter((item) => item.t0 === t0);
+        if (!matches.length) return <p key={t0}>日终行情同步 · T0 {t0} · 待首次同步</p>;
+        return matches.map((v) => (
+          <p key={t0 + ":" + (v.source ?? "")}>
+            日终行情同步 · T0 {t0} · {v.status === "ready" ? "已就绪" : "同步失败"}
+            {v.source && " · " + v.source}
+            {v.tradeDate && " · 交易日 " + v.tradeDate}
+            {v.checkedAt &&
+              " · 检查于 " +
+                new Date(v.checkedAt).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
+                  hour12: false,
+                })}
+            {v.dataVersion && (
+              <>
+                {" "}
+                · 版本 <code title={v.dataVersion}>{v.dataVersion.slice(0, 12)}</code>
+              </>
+            )}
+            {v.error && <span role="alert"> · {v.error}</span>}
+            {Boolean(v.missingSessions) && <> · 行情缺口 {v.missingSessions} 个开市日</>}
+            {Boolean(v.conflicts) && <> · 行情冲突 {v.conflicts} 个开市日</>}
+          </p>
+        ));
+      })}
+    </div>
+  );
+}
+function TurtleSync({ symbol, starts }: { symbol: string; starts: string[] }) {
+  const sync = useMonitorSnapshot<{ items: SyncItem[] }>(route(symbol) + "/daily-sync", true);
+  return sync.error ? (
+    <p role="alert">
+      日终同步状态读取失败 · {sync.error} <button onClick={sync.refresh}>重试</button>
+    </p>
+  ) : sync.data ? (
+    <DailySyncStatus items={sync.data.items} starts={starts} />
+  ) : (
+    <p role="status">正在读取日终同步状态…</p>
+  );
+}
+
 function InstanceEditor({ symbol }: { symbol: string }) {
   const [version, refresh] = useState(0);
   const saved = useInstances(symbol, version);
   const [choices, setChoices] = useState<State[]>([]);
+  const [archive, setArchive] = useState<ArchiveReceipt | null>(null);
   const [picked, setPicked] = useState("1m");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const turtleStarts = [
+    ...new Set(
+      saved?.items
+        .filter((i) => i.enabled && i.frameworkId === turtleFrameworkId && i.samplingPeriod === "1d" && i.t0)
+        .map((i) => i.t0!),
+    ),
+  ];
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -85,14 +161,23 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         setError(failures.join("；"));
         if (!controller.signal.aborted) {
           setChoices(states);
-          setPicked(states[0]?.stateId ?? "1m");
+          const initialized =
+            archive &&
+            states.find(
+              (s) =>
+                s.frameworkId === turtleFrameworkId &&
+                s.t0 === archive.t0 &&
+                s.variant === "20-10" &&
+                s.dataVersion === archive.dataVersion,
+            );
+          setPicked(initialized?.stateId ?? states[0]?.stateId ?? "1m");
         }
       })
       .catch((e: Error) => {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [symbol]);
+  }, [symbol, archive]);
   async function save(item?: FrameworkInstance) {
     setSaving(true);
     setError("");
@@ -122,7 +207,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
     picked === "1m" ? i.samplingPeriod === "1m" : i.stateId === picked,
   );
   return (
-    <details className="paper">
+    <details className="paper" onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>配置此股研究框架{saved ? `（${saved.items.length}）` : ""}</summary>
       <label>
         计算实例{" "}
@@ -154,6 +239,8 @@ function InstanceEditor({ symbol }: { symbol: string }) {
           ))}
         </ul>
       ) : null}
+      {expanded && turtleStarts.length > 0 && <TurtleSync symbol={symbol} starts={turtleStarts} />}
+      {expanded && <DailyArchiveStart symbol={symbol} onReady={setArchive} />}
       {(error || saved?.error) && <p role="alert">{error || saved?.error}</p>}
     </details>
   );

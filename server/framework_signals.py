@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from market_research import minute_structure
 from market_research.frameworks import registry
+from market_research.frameworks.turtle_rules import KINDS as TURTLE_KINDS
 from .framework_instances import canonical
 from .market_collection import SHANGHAI
 from .minute_frameworks import location
@@ -66,6 +67,15 @@ def scan(store, instance, day, after, through):
         raise ValueError("扫描开始时间晚于结束时间")
     if start == end or day > end.astimezone(SHANGHAI).date():
         return []
+    if instance["frameworkId"] == "turtle" and instance["samplingPeriod"] == "1d":
+        result = []
+        framework = registry.get("turtle")
+        for pub,change in framework.publications_on(instance["stateId"],day.isoformat(),start,end):
+            trade_day = date.fromisoformat(change["confirmedAt"])
+            ref = {"frameworkId":"turtle","runId":pub.run_id,"stateId":pub.state_id,"dataVersion":pub.inputs.meta["data_version"],
+                   "ruleVersion":instance["ruleVersion"],"archiveDay":trade_day.isoformat(),"objectId":change["objectId"]}
+            result.append(_event(instance,trade_day,change,pub.inputs.acquired,_close(trade_day),ref))
+        return result
     if instance["frameworkId"] != "chanlun":
         raise ValueError("此框架尚无已注册的确认事件源")
     result = []
@@ -99,6 +109,12 @@ def observation_at(store, instance, day, through, *, source_ref=None):
     pin = source_ref or {}
     if day > end.astimezone(SHANGHAI).date():
         raise KeyError("截止时点尚未到达研究日")
+    if instance["frameworkId"] == "turtle" and instance["samplingPeriod"] == "1d":
+        cutoff = day if end >= _close(day) else day - timedelta(days=1)
+        value = registry.get("turtle").known_observation(instance["stateId"],cutoff.isoformat(),end,pin)
+        if value["symbol"] != instance["symbol"]:
+            raise KeyError("指定版本与股票不相符。")
+        return {**value,"availableAt":_stamp(max(_instant(value["sourceRetrievedAt"]),_close(date.fromisoformat(value["asOf"]))))}
     if instance["frameworkId"] == "price-evidence" and instance["samplingPeriod"] == "1d":
         if pin:
             raise KeyError("该旁证框架没有触发事件版本。")

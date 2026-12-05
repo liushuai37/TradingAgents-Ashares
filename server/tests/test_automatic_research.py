@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import insert, select, update
 from server import automatic_research as auto
 from server.framework_instances import instance_changes, instances, observations
+from server.research_materials import read_run_materials
 from server.store import Store
 
 
@@ -82,6 +83,9 @@ class AutomaticResearchTest(unittest.TestCase):
         self.assertEqual(sum(e["status"] == "budget" for e in view["events"]), 1)
         for event in accepted:
             run, sid = event["runId"], event["sessionId"]
+            frozen_ids = {m["id"] for m in read_run_materials(self.store, sid, run)["materials"]}
+            self.assertIn("reference.chanlun.frozen-observation", frozen_ids)
+            self.assertNotIn("skill.chan-theory", frozen_ids)
             self.assertEqual(self.store.session(sid)["source"], "AUTO_SIGNAL")
             self.assertEqual(self.store.task(run)["input"]["frameworkInstanceIds"], [self.b])
             trigger = auto.run_trigger(self.store, sid, run)

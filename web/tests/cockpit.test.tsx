@@ -116,7 +116,9 @@ const stock: CockpitStock = {
   monitorStatus: "overdue",
   required: true,
   sessionIds: [],
-  signal: { kind: "S1", status: "candidate", at: "2026-12-02T15:00:00+08:00" },
+  signal: { kind: "S1", status: "candidate", at: "2026-12-02T15:00:00+08:00",
+    sourceTool: "analyze_chan", engineVersion: "chanlun-library-v1", ruleVersion: "A06-test",
+    evidence: "e13", recordedAt: "2026-12-02T16:00:00+08:00", runId: "source-run", reportAvailable: true },
   watchlisted: false,
 };
 const portfolio: CockpitPortfolio = {
@@ -160,7 +162,8 @@ test("frozen portfolio discloses missing cash and sees other holdings' risks bef
     "暂停轮播",
     "筛选持仓股票",
     "S1 · 候选",
-    "缠论",
+    "缠论专项研究信号", "信号可见于", "工具留存于", "来源 analyze_chan", "引擎 chanlun-library-v1",
+    "信号规则 A06-test", "证据 e13", "task=source-run&amp;view=report", "查看来源报告",
     "301.2",
     "现金与总资产待核实",
     "task=r&amp;view=report",
@@ -168,4 +171,18 @@ test("frozen portfolio discloses missing cash and sees other holdings' risks bef
     expect(html).toContain(value);
   expect(html).not.toContain("加入关注");
   expect(html).not.toContain("取消关注");
+});
+
+test("an earlier frozen portfolio links to the source run only, and an empty signal has no evidence link", () => {
+  function renderSignal(signal: CockpitStock["signal"]) {
+    return renderToStaticMarkup(<PortfolioPanels data={{ ...portfolio, holdings: [{ ...stock, signal }], watchlist: [] }}
+      editable={false} onChange={() => {}} />);
+  }
+  const early = renderSignal({ ...stock.signal!, reportAvailable: false });
+  expect(early).toContain("task=source-run&amp;view=overview");
+  expect(early).not.toContain("查看来源报告");
+  const empty = renderSignal(null);
+  expect(empty).toContain("暂无留存信号");
+  expect(empty).not.toContain("task=source-run");
+  expect(empty).not.toContain("analyze_chan");
 });

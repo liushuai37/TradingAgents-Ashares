@@ -68,19 +68,30 @@ server.registerTool("list_framework_states", {
 }, (args, { signal }) => read(stateList, `/${args.framework}/states`, { symbol: args.symbol }, signal));
 
 server.registerTool("query_framework_state", {
-  description: "使用已发布状态编号读取指定观察日的研究摘要、版本与原始证据入口。",
+  description: "使用已发布状态编号读取指定观察日的研究摘要、版本与证据入口。海龟日线摘要包含通道、ATR、假设单位和已确认事件。",
   inputSchema: z.strictObject(observation), outputSchema: stateSummary, annotations,
-}, (args, { signal }) => read(stateSummary, `/${args.framework}/states/${args.stateId}`, { asOf: args.asOf }, signal));
+}, async (args, { signal }) => {
+  const result = await read(stateSummary, `/${args.framework}/states/${args.stateId}`, { asOf: args.asOf }, signal);
+  const state = result.structuredContent;
+  if (state.stateId !== args.stateId || state.asOf > args.asOf ||
+      (state.frameworkId !== undefined && state.frameworkId !== args.framework)) throw new Error("框架观察版本或日期超出查询范围。");
+  return result;
+});
 
 server.registerTool("query_framework_events", {
-  description: "查询截至观察日可见的结构变化。after 是上一页末日；只在框架声明了历史事件能力时调用。",
+  description: "按交易日分页读取框架声明的历史事件，包括缠论结构变化及海龟入场、加仓、退出记录。after 为上一页末日。",
   inputSchema: z.strictObject({ ...observation, after: day.optional(), limit: z.int().min(1).max(100).optional() }),
   outputSchema: eventPage, annotations,
-}, (args, { signal }) => {
+}, async (args, { signal }) => {
   const params: Record<string, string> = { asOf: args.asOf };
   if (args.after) params.after = args.after;
   if (args.limit !== undefined) params.limit = String(args.limit);
-  return read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
+  const result = await read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
+  const page = result.structuredContent;
+  if (page.stateId !== args.stateId || page.asOf > args.asOf || page.events.some((e) => e.day > args.asOf)) {
+    throw new Error("框架事件版本或日期超出查询范围。");
+  }
+  return result;
 });
 const audit = z.looseObject({ ...identity, auditVersion: z.string(), layers: z.array(z.looseObject({
   layer: z.string(), comparison: z.string(),

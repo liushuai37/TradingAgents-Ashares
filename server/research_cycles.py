@@ -297,6 +297,8 @@ def _basis(runs, rows, did):
 
 
 def _framework_day(item, symbol):
+    if item.get("frameworkId") == "turtle" and item.get("symbol") == symbol:
+        return (item.get("summary") or {}).get("lastQuoteDate")
     if item.get("frameworkId") == "price-evidence" and item.get("symbol") == symbol:
         # A cutoff can be a known suspension/gap. Only a newer valid close verifies a later price observation.
         last = (item.get("summary") or {}).get("last") or {}

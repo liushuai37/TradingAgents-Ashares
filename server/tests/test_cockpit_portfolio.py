@@ -108,7 +108,7 @@ class CockpitPortfolio(unittest.TestCase):
         owner = self.store.claim()
         before = datetime.now(timezone.utc)
         stamp = self.trade_day.isoformat() + "T07:00:00Z"
-        method = {"symbol":self.stock,"as_of":stamp,"signals":[{
+        method = {"symbol":self.stock,"as_of":stamp,"rule_version":"chanlun-library-v1","signals":[{
             "kind":"S3","id":"sample-1","status":"candidate","available_at":stamp,
             "rule_version":"A06-test","quality":"experimental"}]}
         def observe(seq):
@@ -119,12 +119,24 @@ class CockpitPortfolio(unittest.TestCase):
         recorded = datetime.now(timezone.utc)
         self.assertIsNone(self.view(at=before)["watchlist"][0]["signal"])
         view = self.view(at=recorded)
-        self.assertEqual(view["watchlist"][0]["signal"]["status"],"candidate")
+        signal = view["watchlist"][0]["signal"]
+        self.assertEqual((signal["sourceTool"], signal["engineVersion"], signal["ruleVersion"], signal["evidence"]),
+                         ("analyze_chan", "chanlun-library-v1", "A06-test", "e1"))
+        self.assertEqual(signal["status"], "candidate")
+        self.assertEqual(signal["runId"], job["id"])
+        self.assertFalse(signal["reportAvailable"])
         self.assertEqual([(r["kind"],r["runId"]) for r in view["alerts"]], [("signal",job["id"])])
         method["signals"] = []
         observe(1)
         self.assertIsNone(self.view()["watchlist"][0]["signal"])
         self.assertEqual(self.view(at=recorded)["watchlist"][0]["signal"]["kind"], "S3")
+        method["signals"] = [{"kind":"S1","id":"sample-2","status":"confirmed","available_at":stamp}]
+        observe(2)
+        before_report = datetime.now(timezone.utc)
+        self.store.finish(job["id"], owner["lease"], report={
+            "title":"专项研究","parts":[{"kind":"para","runs":[{"text":"已归档的研究报告。"}]}]})
+        self.assertFalse(self.view(at=before_report)["watchlist"][0]["signal"]["reportAvailable"])
+        self.assertTrue(self.view()["watchlist"][0]["signal"]["reportAvailable"])
 
     def test_verified_prior_close_for_intraday_percentage(self):
         cal = {"rows":[{"exchange":"SSE","cal_date":"20261202","is_open":"1","pretrade_date":"20261201"}]}
