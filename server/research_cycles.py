@@ -297,6 +297,10 @@ def _basis(runs, rows, did):
 
 
 def _framework_day(item, symbol):
+    if item.get("frameworkId") == "price-evidence" and item.get("symbol") == symbol:
+        # A cutoff can be a known suspension/gap. Only a newer valid close verifies a later price observation.
+        last = (item.get("summary") or {}).get("last") or {}
+        return last.get("date")
     count = item.get("barCount") if item.get("samplingPeriod") == "1m" else (item.get("summary") or {}).get("counts", {}).get("bars")
     if item.get("symbol") == symbol and isinstance(count, int) and count > 0:
         day = item.get("tradeDate") or item.get("asOf")

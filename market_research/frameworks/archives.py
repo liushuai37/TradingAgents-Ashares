@@ -16,18 +16,26 @@ SHA256 = r"^[0-9a-f]{64}$"
 log = logging.getLogger(__name__)
 
 
-def database_files():
+def _files(patterns):
     configured = os.getenv("RESEARCH_MARKET_EXPERIMENT_DIR")
     roots = [Path(configured)] if configured else [
         ROOT / ".research" / "market-research", ROOT / "reports" / "icbc-20261202"
     ]
     for root in roots:
         root = root.resolve()
-        for pattern in ("*.sqlite", "*/*.sqlite"):
+        for pattern in patterns:
             for path in sorted(root.glob(pattern)):
                 resolved = path.resolve()
                 if resolved.is_relative_to(root) and resolved.is_file():
                     yield resolved
+
+
+def database_files():
+    yield from _files(("*.sqlite", "*/*.sqlite"))
+
+
+def snapshot_files():
+    yield from _files(("snapshot.json", "*/snapshot.json"))
 
 
 def connect(path):

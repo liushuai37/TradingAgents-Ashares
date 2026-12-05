@@ -167,8 +167,9 @@ class FrameworkTests(unittest.TestCase):
         other = self.directory / "unpublished.sqlite"
         other.write_bytes(b"not a database")
         self.assertEqual(self.adapter.states(self.symbol), {"states":[]})
-        definition, = self.registry.catalog()["frameworks"]
+        definition, prices = self.registry.catalog()["frameworks"]
         self.assertEqual(definition["id"], "chanlun")
+        self.assertEqual((prices["id"], prices["operations"]), ("price-evidence", ["getSnapshot","replay"]))
         self.assertNotIn("update", definition["operations"])
         with self.assertRaises(ValueError):
             FrameworkRegistry([self.adapter, FrozenChanlun()])

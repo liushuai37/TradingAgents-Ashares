@@ -1,7 +1,10 @@
 import { lazy, Suspense } from "react";
 import type { FrameworkViewProps } from "./framework-route";
 
-const frameworkViews = new Map([["chanlun", lazy(() => import("./chanlun/ChanlunView"))]]);
+const frameworkViews = new Map([
+  ["chanlun", lazy(() => import("./chanlun/ChanlunView"))],
+  ["price-evidence", lazy(() => import("./PriceEvidenceView"))],
+]);
 
 export function FrameworkView(props: FrameworkViewProps) {
   const View = frameworkViews.get(props.framework.viewId);

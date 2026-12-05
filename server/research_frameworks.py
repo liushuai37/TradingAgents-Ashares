@@ -55,6 +55,14 @@ def state_events(framework_id: FrameworkId, state_id: StateId, asOf: date,
                  after=after.isoformat() if after else None, limit=limit)
 
 
+@router.get("/{framework_id}/states/{state_id}/replay")
+def state_replay(framework_id: FrameworkId, state_id: StateId, asOf: date):
+    framework = _read(registry.get, framework_id)
+    if "replay" not in framework.get_capabilities().operations:
+        raise HTTPException(422, "该框架没有已注册的逐日回放。")
+    return _read(framework.replay, state_id, asOf.isoformat())
+
+
 @router.get("/chanlun/states/{state_id}/audit")
 def compare_rules(state_id: StateId, asOf: date, limit: int = Query(3, ge=1, le=10)):
     return _read(registry.get("chanlun").audit, state_id, asOf.isoformat(), sample_limit=limit)

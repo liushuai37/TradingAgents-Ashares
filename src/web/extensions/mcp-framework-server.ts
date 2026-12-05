@@ -2,6 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { afterTrigger } from "../../tools/automatic-trigger.js";
 
 const server = new McpServer({ name: "ashares-research-frameworks", version: "1.0.0" });
 const origin = new URL(process.env.RESEARCH_CONSOLE_URL ?? "http://127.0.0.1:8000");
@@ -24,9 +25,9 @@ const eventPage = z.looseObject({
 });
 
 async function read<S extends z.ZodObject>(
-  schema: S, path: string, params: Record<string, string>, signal: AbortSignal,
+  schema: S, path: string, params: Record<string, string>, signal: AbortSignal, root = base,
 ) {
-  const url = new URL(base);
+  const url = new URL(root);
   url.pathname += path;
   url.search = new URLSearchParams(params).toString();
   const response = await fetch(url, {
@@ -39,6 +40,23 @@ async function read<S extends z.ZodObject>(
 }
 
 const catalog = z.object({ frameworks: z.array(descriptor) });
+const studySummary = z.object({
+  resultId:stateId, runId:stateId, symbol, from:day, to:day, observedThrough:day, horizon:z.int(),
+  counts:z.object({observed:z.int(),pending:z.int(),missing:z.int()}),meanAdjustedReturnPct:z.number().nullable(),
+  version:z.string(),ruleVersion:z.string(),dataVersion:stateId,retrievedAt:z.iso.datetime({offset:true}),
+  recordedAt:z.iso.datetime({offset:true}),availability:z.literal("historical-reconstruction"),
+  audit:z.array(z.object({date:day,inputBars:z.int(),confirmedStrokes:z.int(),digest:stateId})).max(2),
+});
+server.registerTool("query_archive_backtest", {
+  description:"按已保存的结果编号读取历史检验的覆盖、版本和前缀复算。观察日和知识时间共同限制可见性。",
+  inputSchema:z.strictObject({resultId:stateId,asOf:day,knownAt:z.iso.datetime({offset:true})}),
+  outputSchema:studySummary,annotations,
+}, async ({resultId,asOf,knownAt},{signal}) => {
+  const response=await read(studySummary,"/"+resultId+"/summary",{asOf,knownAt},signal,new URL("/api/research/backtests",origin));
+  if(response.structuredContent.resultId!==resultId || response.structuredContent.observedThrough>asOf ||
+      afterTrigger(response.structuredContent.recordedAt,knownAt)) throw new Error("检验摘要不属于所选版本或时间。");
+  return response;
+});
 server.registerTool("list_research_frameworks", {
   description: "列出本服务已注册的研究框架和实际支持的操作。",
   inputSchema: z.strictObject({}), outputSchema: catalog, annotations,

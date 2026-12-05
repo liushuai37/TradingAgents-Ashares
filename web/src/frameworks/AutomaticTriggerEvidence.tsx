@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { frameworkName } from "./framework-route";
 import { momentText, type AccountMode } from "../cockpit/cockpit-data";
 import { sessionsApi } from "../session-data";
 import { taskHref } from "../task-data";
@@ -88,8 +89,8 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
     </p>}
     <h3>本轮研究范围</h3>
     <ul>{t.frameworks.map(f => <li key={f.instanceId}>
-      {f.frameworkId === "chanlun" ? "缠论" : f.frameworkId} · {f.period === "1d" ? "日线" : f.period === "1m" ? "1 分钟" : f.period}
-      {" · "}{f.triggered ? "本次触发" : "未触发"} · {f.status === "captured" ? "已冻结" : "当时缺少观察"}
+      {frameworkName(f.frameworkId)} · {f.period === "1d" ? "日线" : f.period === "1m" ? "1 分钟" : f.period}
+      {" · "}{f.triggered ? "本次触发" : f.frameworkId==="price-evidence" ? "研究旁证" : "未触发"} · {f.status === "captured" ? "已冻结" : "当时缺少观察"}
       <small>实例 {f.instanceId}{f.observationId && <>　观察 {f.observationId}</>}</small>
     </li>)}</ul>
     <h3>触发时可用的研究资料</h3>

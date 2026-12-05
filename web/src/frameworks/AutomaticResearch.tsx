@@ -3,7 +3,7 @@ import { type AccountMode, momentText } from "../cockpit/cockpit-data";
 import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
-import { type FrameworkInstance, instanceTitle } from "./StockFrameworkInstances";
+import { type FrameworkInstance, instanceTitle, canTrigger } from "./StockFrameworkInstances";
 import { defaultCondition, signalLabels, signalLayers, signalOperations, type SignalCondition } from "./automatic-signal-labels";
 
 type Settings = {
@@ -153,10 +153,11 @@ function RulePanel({ symbol, mode }: { symbol: string; mode: AccountMode }) {
   const guard = useRef(false);
   const data = state.data;
   const enabled = data?.instances.filter(item => item.enabled) ?? [];
+  const triggers = enabled.filter(canTrigger);
   function edit(rule?: Rule) {
     setEditing(rule?.ruleId ?? null);
     setForm(rule ? { ...empty, strategy: rule.strategy, cooldownMinutes: rule.cooldownMinutes, dailyBudget: rule.dailyBudget,
-      triggerInstanceIds: rule.triggerInstanceIds.filter(id => enabled.some(i => i.instanceId === id)),
+      triggerInstanceIds: rule.triggerInstanceIds.filter(id => triggers.some(i => i.instanceId === id)),
       triggerConditions: rule.triggerConditions,
       researchInstanceIds: rule.researchInstanceIds.filter(id => enabled.some(i => i.instanceId === id)),
       notify: rule.notify } : empty);
@@ -198,7 +199,7 @@ function RulePanel({ symbol, mode }: { symbol: string; mode: AccountMode }) {
     void mutate();
   }
   const duplicate = !editing && data?.rules.some(r => r.strategy === form.strategy.trim());
-  const eligible = (ids: string[]) => ids.length > 0 && ids.every(id => enabled.some(item => item.instanceId === id));
+  const eligible = (ids: string[], candidates:FrameworkInstance[]) => ids.length > 0 && ids.every(id => candidates.some(item => item.instanceId === id));
   return <>
     {state.error && <p role="alert">{state.error}</p>}
     {!data && !state.error && <p role="status">正在读取自动研究规则…</p>}
@@ -227,18 +228,19 @@ function RulePanel({ symbol, mode }: { symbol: string; mode: AccountMode }) {
         </span>
       </li>)}</ul> : <p className="muted">该账户尚未为这只股票配置策略规则。</p>}
       {!enabled.length && <p>请先在上方「配置此股研究框架」添加并启用实例，然后刷新规则。</p>}
-      {!showForm && <button type="button" disabled={pending || !enabled.length || !!state.error} onClick={() => edit()}>新增策略规则</button>}
+      {enabled.length>0 && !triggers.length && <p>当前启用的框架仅提供研究观察。新增自动规则需先启用支持结构事件的实例。</p>}
+      {!showForm && <button type="button" disabled={pending || !triggers.length || !!state.error} onClick={() => edit()}>新增策略规则</button>}
       {showForm && <form className="automatic-form" onSubmit={submit}>
         <label>策略名称 <input autoFocus value={form.strategy} readOnly={editing !== null} maxLength={80} required
           onChange={e => setForm({...form, strategy:e.target.value})} /></label>
         {duplicate && <p role="status">该策略已有规则，可在上方点击「编辑」。</p>}
         <div className="automatic-scopes">
-          <Scope label="触发范围（任一实例确认信号）" instances={enabled} ids={form.triggerInstanceIds}
+          <Scope label="触发范围（任一实例确认信号）" instances={triggers} ids={form.triggerInstanceIds}
             onChange={triggerInstanceIds => setForm({...form, triggerInstanceIds})}/>
           <Scope label="研究范围（本轮读取的实例）" instances={enabled} ids={form.researchInstanceIds}
             onChange={researchInstanceIds => setForm({...form, researchInstanceIds})}/>
         </div>
-        <TriggerConditions ids={form.triggerInstanceIds} instances={enabled} values={form.triggerConditions}
+        <TriggerConditions ids={form.triggerInstanceIds} instances={triggers} values={form.triggerConditions}
           onChange={triggerConditions => setForm({...form,triggerConditions})}/>
         <div className="automatic-options">
           <label>冷却分钟数 <input required type="number" min="0" max="1440" step="1"
@@ -251,7 +253,7 @@ function RulePanel({ symbol, mode }: { symbol: string; mode: AccountMode }) {
         <label><input type="checkbox" checked={form.notify} onChange={e => setForm({...form,notify:e.target.checked})}/>研究报告生成后发送邮件</label>
         <div className="monitor-links">
           <button type="submit" className="primary" disabled={pending || !!state.error || duplicate || !form.strategy.trim() ||
-            !eligible(form.triggerInstanceIds) || !eligible(form.researchInstanceIds)}>保存规则</button>
+            !eligible(form.triggerInstanceIds,triggers) || !eligible(form.researchInstanceIds,enabled)}>保存规则</button>
           <button type="button" disabled={pending} onClick={() => setShowForm(false)}>取消编辑</button>
         </div>
       </form>}

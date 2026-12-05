@@ -21,6 +21,11 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
       res.end(JSON.stringify({ stateId: id, asOf, symbol: "601398.SH", t0: "2006-10-27",
         dataVersion: "frozen-data", ruleVersion: "test-rule", auditVersion: "v1",
         layers: [{layer:"strokes", comparison:"paired"}] }));
+    } else if (url.pathname === `/api/research/backtests/${id}/summary`) {
+      res.end(JSON.stringify({resultId:id,runId:id,symbol:"601398.SH",from:asOf,to:asOf,observedThrough:asOf,horizon:5,
+        version:"test",ruleVersion:"test",dataVersion:id,availability:"historical-reconstruction",audit:[],
+        counts:{observed:0,pending:1,missing:0},meanAdjustedReturnPct:null,
+        retrievedAt:"2026-12-03T03:00:00Z",recordedAt:"2026-12-04T08:00:00.000010Z"}));
     } else {
       res.writeHead(404).end();
     }
@@ -55,6 +60,9 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
     const missing = await client.callTool({ name: "query_framework_state",
       arguments: { framework: "chanlun", stateId: id, asOf } });
     assert.equal(missing.isError, true);
+    const query = (knownAt:string) => client.callTool({name:"query_archive_backtest",arguments:{resultId:id,asOf,knownAt}});
+    assert.equal((await query("2026-12-04T08:00:00.000020Z")).structuredContent?.resultId,id);
+    assert.equal((await query("2026-12-04T08:00:00.000003Z")).isError,true);
   } finally {
     await client.close();
     await new Promise<void>((resolve) => http.close(() => resolve()));

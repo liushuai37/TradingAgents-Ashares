@@ -145,9 +145,10 @@ test("normal worker wires pinned methods, references and descriptions into actua
       }
     }
     const instanceId = "a".repeat(64);
+    const priceInstanceId = "d".repeat(64);
     await worker({
       ...basic,
-      frameworkInstanceIds: [instanceId],
+      frameworkInstanceIds: [instanceId, priceInstanceId],
       frameworkSnapshots: [
         {
           frameworkId: "chanlun",
@@ -162,6 +163,36 @@ test("normal worker wires pinned methods, references and descriptions into actua
           dataVersion: "price-test",
           summary: { counts: { bars: 120 } },
         },
+        {
+          frameworkId: "price-evidence",
+          instanceId: priceInstanceId,
+          observationId: "e".repeat(64),
+          stateId: "f".repeat(64),
+          symbol: basic.symbol,
+          samplingPeriod: "1d",
+          asOf: basic.date,
+          t0: "2006-10-27",
+          ruleVersion: "price-evidence/1",
+          dataVersion: "price-test",
+          summary: {
+            counts: { bars: 5 },
+            observations: 5,
+            missingCloses: 0,
+            first: { date: "2026-11-26", close: 9 },
+            last: { date: basic.date, close: 9.1 },
+            changePct: 1.1111,
+            priceBasis: "unadjusted",
+            currency: "CNY",
+            complete: true,
+            priceSource: "local-fixture",
+            methodId: "price-evidence-review",
+            methodVersion: "1.0.0",
+            suspendedSessions: [],
+            missingSessions: [],
+            windowStart: "2026-11-26",
+            windowEnd: basic.date,
+          },
+        },
       ],
       materials: edition(
         [
@@ -172,6 +203,8 @@ test("normal worker wires pinned methods, references and descriptions into actua
           "tool.tushare_dataset",
           "tool.read_framework_snapshots",
           "skill.chan-theory",
+          "skill.price-evidence-review",
+          "reference.price-evidence-review.coverage",
         ],
         "C",
       ),
@@ -179,6 +212,8 @@ test("normal worker wires pinned methods, references and descriptions into actua
     expect(packets.length).toBeGreaterThan(3);
     const manual = packets[3]!;
     expect(manual.system).toContain("冻结正文-skill.chan-theory-版C");
+    expect(manual.system).toContain("冻结正文-skill.price-evidence-review-版C");
+    expect(manual.system).toContain("冻结正文-reference.price-evidence-review.coverage-版C");
     expect(
       manual.tools.find((t) => t.function.name === "read_framework_snapshots")?.function.description,
     ).toContain("冻结正文-tool.read_framework_snapshots-版C");

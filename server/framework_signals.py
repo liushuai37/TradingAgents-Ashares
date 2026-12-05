@@ -99,6 +99,16 @@ def observation_at(store, instance, day, through, *, source_ref=None):
     pin = source_ref or {}
     if day > end.astimezone(SHANGHAI).date():
         raise KeyError("截止时点尚未到达研究日")
+    if instance["frameworkId"] == "price-evidence" and instance["samplingPeriod"] == "1d":
+        if pin:
+            raise KeyError("该旁证框架没有触发事件版本。")
+        cutoff = day if end >= _close(day) else day - timedelta(days=1)
+        state = registry.get("price-evidence").observe_at_or_before(instance["stateId"], cutoff.isoformat())
+        acquired = _instant(state["sourceRetrievedAt"])
+        if (state["symbol"] != instance["symbol"] or state["dataVersion"] != instance["dataVersion"]
+                or acquired > end):
+            raise KeyError("截至触发时点，此股票对应版本的日线归档尚不可用。")
+        return {**state, "availableAt": _stamp(max(acquired, _close(date.fromisoformat(state["asOf"]))))}
     if instance["frameworkId"] != "chanlun":
         raise KeyError("框架缺少已注册的知识时点观察")
     if instance["samplingPeriod"] == "1d":

@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Boolean, Column, ForeignKey, Index, JSON, String, Table, UniqueConstraint, func, insert, select, update
 
-from .framework_instances import Symbol, canonical, instance_changes, instances, observations, pack_observation, record
+from .framework_instances import Symbol, canonical, instance_changes, instance_operations, instances, observations, pack_observation, record
 from .market_collection import SHANGHAI
 from .settings import resolve_task_config
 from .store import request_hash, schema, tasks
@@ -92,10 +92,13 @@ def configure(store, symbol, body):
     config = body.model_dump()
     needed = set(body.triggerInstanceIds + body.researchInstanceIds)
     with store._write() as conn:
-        found = set(conn.scalars(select(instances.c.id).where(instances.c.symbol == symbol,
-                    instances.c.enabled.is_(True), instances.c.id.in_(needed))))
-        if needed != found:
+        found = dict(conn.execute(select(instances.c.id, instances.c.definition).where(instances.c.symbol == symbol,
+                    instances.c.enabled.is_(True), instances.c.id.in_(needed))).all())
+        if needed != found.keys():
             raise HTTPException(422, "请选择本股已启用的框架实例。")
+        if any(found[i]["frameworkId"] != "chanlun" or "getEvents" not in instance_operations(found[i])
+               for i in body.triggerInstanceIds):
+            raise HTTPException(422, "触发条件需要支持确认事件的框架实例。")
         row = conn.execute(select(rules).where(rules.c.symbol == symbol, rules.c.mode == body.mode,
                            rules.c.strategy == body.strategy)).first()
         if row and row.config == config:

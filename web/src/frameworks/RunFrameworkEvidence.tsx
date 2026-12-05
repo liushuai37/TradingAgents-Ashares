@@ -4,6 +4,8 @@ import { sessionsApi } from "../session-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { ObservationDetail, SnapshotFacts, type StructureSummary } from "./chanlun/Observation";
 import { MinuteFacts, type MinuteState } from "./MinuteResearch";
+import { ArchivedPrice } from "./PriceObservation";
+import { priceFrameworkId, frameworkName } from "./framework-route";
 import "./frameworks.css";
 
 export type Retained = {
@@ -90,9 +92,8 @@ export function RetainedEvidence({
         return (
           <section className="framework-details" key={item.instanceId}>
             <h4>
-              {item.frameworkId === "chanlun" ? "缠论" : item.frameworkId} · {item.symbol} ·{" "}
-              {item.samplingPeriod}
-              {item.variant && ` · ${item.variant} 组`}
+              {frameworkName(item.frameworkId)} · {item.symbol} · {item.samplingPeriod}
+              {item.frameworkId === "chanlun" && item.variant && ` · ${item.variant} 组`}
             </h4>
             <p>
               计算起点 {item.t0} · 观察截止 {item.asOf}
@@ -111,6 +112,7 @@ export function RetainedEvidence({
                 </p>
               )}
             </details>
+            {item.frameworkId === priceFrameworkId && <ArchivedPrice path={detail} identity={identity} />}
             {item.frameworkId === "chanlun" &&
               (item.samplingPeriod === "1m" ? (
                 <ArchivedMinute path={detail} identity={identity} />

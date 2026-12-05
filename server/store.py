@@ -128,6 +128,7 @@ def request_hash(data, retry_of, session_id=None):
 
 class Store:
     def __init__(self, url):
+        from . import archive_backtests  # Include independently reproducible market replay results.
         from . import automatic_research, research_notifications  # Register trigger and notification tables in workers.
         from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.

@@ -1,4 +1,8 @@
 export type FrameworkSelection = { framework?: string; symbol?: string; state?: string; asOf?: string };
+export const priceFrameworkId = "price-evidence";
+export const priceFrameworkName = "日线行情证据复核";
+export const frameworkName = (id: string) =>
+  id === "chanlun" ? "缠论" : id === priceFrameworkId ? priceFrameworkName : id;
 
 export function frameworkHref(selection: FrameworkSelection = {}) {
   const params = new URLSearchParams({ view: "frameworks" });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { frameworkName } from "../frameworks/framework-route";
 import { InstrumentPicker } from "../InstrumentPicker";
 import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
@@ -193,7 +194,7 @@ export function StockCarousel({
             {stock.frameworks.length
               ? stock.frameworks
                   .map(
-                    (f) => (f.frameworkId === "chanlun" ? "缠论" : f.frameworkId) + " · " + f.samplingPeriod,
+                    (f) => frameworkName(f.frameworkId) + " · " + f.samplingPeriod,
                   )
                   .join("、")
               : "暂无已知配置"}

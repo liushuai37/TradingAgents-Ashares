@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分钟行情发布与消费容量实测</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.7 system-ui,sans-serif}
+body{max-width:1080px;margin:auto;padding:2rem 1.25rem 4rem}
+h1,h2{line-height:1.35}h2{margin-top:2rem}p{max-width:85ch}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;width:100%}
+th,td{text-align:right;border-bottom:1px solid #8887;padding:.55rem .7rem}th:first-child,td:first-child{text-align:left}
+.scroll,pre{overflow:auto}pre{padding:1rem;background:#8882}code{font-family:ui-monospace,monospace}
+</style>
+<main>
+<h1>分钟行情发布与消费容量实测</h1>
+<p><time datetime="2026-12-05T23:18:32+08:00">2026 年 12 月 5 日 23:18（上海）</time>，单机 PostgreSQL 17.12。</p>
+<p>5,582 只模拟证券的三轮分钟行情全部通过 Java 发布器写入，最慢一轮耗时 <strong>5.44 秒</strong>。
+暂停消费两轮后，HTTP 客户端从磁盘游标续读 11,164 条变更，<strong>2.37 秒</strong>追平发布水位。
+测试使用本机生成的证券名称与报价。供应商接入时延、账号额度、真实交易时段内的连续采集和全市场框架运算仍需分别测量。</p>
+
+<h2>分钟写入</h2>
+<p>各档依次发布 09:31、09:32、09:33 三批合成报价，每只股票每分钟一条，单写者以最多 500 条为一个发布事务。
+计时从调用 <code>MarketPublisher.publish</code> 到该分钟所有批次提交且水位可见，包含压缩、版本判定和分表写入。三轮连续加压。
+吞吐按总报价数除以三轮发布耗时之和计算，可用余量按 60 秒减去最慢一轮计算。</p>
+<div class="scroll"><table>
+<thead><tr><th>证券数</th><th>三轮报价数</th><th>各轮耗时（秒）</th><th>吞吐（条/秒）</th><th>60 秒预算余量</th><th>实际命中分表</th><th>库增长（MiB）</th></tr></thead>
+<tbody>
+<tr><td>128</td><td>384</td><td>0.353 / 0.121 / 0.112</td><td>656</td><td>59.65 秒</td><td>85 / 128</td><td>2.45</td></tr>
+<tr><td>1,024</td><td>3,072</td><td>0.603 / 1.056 / 0.837</td><td>1,231</td><td>58.94 秒</td><td>128 / 128</td><td>3.16</td></tr>
+<tr><td>5,582</td><td>16,746</td><td>3.609 / 4.944 / 5.436</td><td>1,197</td><td>54.56 秒</td><td>128 / 128</td><td>17.04</td></tr>
+</tbody></table></div>
+<p>每档分别使用 2025-01-06、01-13、01-20 三个历史交易日及独立的模拟证券集合。三个场景共用本轮新建的数据库，以允许观察已有分表空间的复用。
+增长量取证券目录登记完成至该档校验结束的 <code>pg_database_size</code> 差额，覆盖分钟事实、历史版本、源批次、索引和数据页分配。WAL 和消费者 SQLite 另计。第一档还包含一条修订和一条撤回。</p>
+
+<h2>暂停消费与追赶</h2>
+<p>消费从实际 Netty 路由 <code>GET /v1/market/intraday-minutes</code> 获取第一分钟快照，将签名游标保存至磁盘。发布后两个分钟期间停止读取。新建 HTTP 客户端后从该游标请求 changes，直到服务返回发布头水位。
+每页最多 1,000 条，计时包含本机网络传输、分页查询、解析和逐行校验。</p>
+<div class="scroll"><table>
+<thead><tr><th>证券数</th><th>待消费变更</th><th>页数</th><th>追赶耗时</th><th>目标水位序号</th><th>最终有效行情</th><th>覆盖证券</th><th>剩余积压</th></tr></thead>
+<tbody>
+<tr><td>128</td><td>258</td><td>1</td><td>0.155 秒</td><td>6</td><td>383</td><td>128 / 128</td><td>0</td></tr>
+<tr><td>1,024</td><td>2,048</td><td>3</td><td>0.509 秒</td><td>18</td><td>3,072</td><td>1,024 / 1,024</td><td>0</td></tr>
+<tr><td>5,582</td><td>11,164</td><td>12</td><td>2.365 秒</td><td>66</td><td>16,746</td><td>5,582 / 5,582</td><td>0</td></tr>
+</tbody></table></div>
+<p>程序校验预期证券集合、每条行情的证券与分钟唯一键、修订撤回后的总行数、各页水位以及追平后空轮次。三档均通过，全程 HTTP 失败、意外缺条、重复行情均为 0。
+首档另启真实 <code>market_research.minute_feed</code> 单股消费者，退出后以同一 SQLite 日志恢复，包含 Python 进程启动的耗时为 <strong>0.586 秒</strong>。</p>
+
+<h2>修订、撤回与可见时间</h2>
+<ul>
+<li>第一档将首只证券的 09:31 收盘从 10 修订为 12，撤回其 09:32 报价。固定原始水位重读时返回的每一行与初始快照一致。发布同一修订两次，第二次发布的水位保持一致。</li>
+<li>对每条读取记录核验发布序号不晚于页水位、分钟收盘时刻不晚于该条可见时间、该条可见时间不晚于读页的可见时间。</li>
+<li>重启 Python 消费者并再次轮询后，从落盘日志独立读到 1 条初始快照、2 条新增、1 条修订及 1 条撤回。有效收盘价只剩 09:31 的 12 和 09:33 的 10。</li>
+</ul>
+<p>独立的工商银行历史归档覆盖 4,863 根真实日线和 4,885 个开市日，截止日为 2026-12-02。该归档提供复权和留存口径的单股对照；上表全部数值来自生成的分钟报价。<a href="market-research-data.md">工商银行行情归档与核对结果</a></p>
+
+<h2>复现环境</h2>
+<p>Windows 10 22H2，Intel Core i7-8565U，8 个逻辑处理器，可见物理内存 15.81 GiB。
+JDK 21.0.7，Spring Boot 3.5.16，Maven 3.6.3，PostgreSQL 17.12，Python 3.12.16。使用 PostgreSQL 初始默认配置、4 个 JDBC 连接和 4 个 Netty 读取工作线程。
+第一次独立建库运行时，5,582 只股票最慢一轮为 3.73 秒，积压追平耗时 1.53 秒。表中采用第二次独立建库、包含 SQLite 日志校验的完整复测。三个分钟的短样本不足以推算持续全日吞吐或尾延迟。</p>
+<p>复现需要 PostgreSQL 17 的 <code>initdb</code>、<code>pg_ctl</code>、项目 Python 环境（含 psycopg）及已缓存本项目依赖的 Maven。
+在仓库根目录运行以下 PowerShell 命令。可用 <code>--sizes</code> 指定证券数量。项目提供的示例缓存位于本地实验目录，其他机器可替换为自己的 PostgreSQL 路径、Maven 缓存和镜像设置。</p>
+<pre><code>$env:JAVA_HOME = 'C:/Program Files/Java/jdk-21'
+.\.venv\Scripts\python.exe scripts/benchmark_market_capacity.py `
+  --pg-bin .research/market-service-dev/pg17/bin `
+  --maven-repo .research/market-service-dev/m2 `
+  --maven-settings .research/market-service-dev/maven/settings.xml `
+  --sizes 128,1024,5582 --output .research/cockpit-validation/market-capacity.json</code></pre>
+<p>脚本新建临时 PostgreSQL 集群并执行真实 Flyway 迁移，服务仅绑定回环地址，Maven 离线运行。结束时停库并清理临时目录，输出 JSON 保留每轮原始耗时、完整水位和 SQLite 校验结果。
+<a href="../scripts/benchmark_market_capacity.py">运行脚本</a> · <a href="../market-data-service/src/test/java/cn/tradingagents/marketdata/http/route/MarketCapacityBenchmark.java">发布、读取和断言</a></p>
+</main>
+</html>

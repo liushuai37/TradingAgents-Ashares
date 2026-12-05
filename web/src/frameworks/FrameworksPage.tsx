@@ -1,4 +1,5 @@
 import { ArrowRightOutlined, BranchesOutlined } from "@ant-design/icons";
+import { lazy, Suspense } from "react";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { FrameworkView } from "./FrameworkView";
 import { type Framework, frameworkHref } from "./framework-route";
@@ -7,6 +8,7 @@ import "./frameworks.css";
 import { MaterialsDesk } from "./materials/MaterialsDesk";
 import { MaterialProposals } from "./materials/MaterialProposals";
 import { materialsHref } from "./materials/materials-data";
+const ArchiveBacktests = lazy(() => import("./ArchiveBacktests"));
 
 const operationNames: Record<string, string> = {
   getSnapshot: "观察日快照",
@@ -49,7 +51,7 @@ export default function FrameworksPage({ hash }: { hash: string }) {
   const frameworkId = params.get("framework");
   const symbol = params.get("symbol") ?? "";
   const section = params.get("section");
-  const catalog = section !== "materials" && section !== "proposals";
+  const catalog = section !== "materials" && section !== "proposals" && section !== "backtests";
   const { data, error, refresh } = useMonitorSnapshot<{ frameworks: Framework[] }>(
     catalog ? "/api/research/frameworks" : null,
     false,
@@ -67,6 +69,12 @@ export default function FrameworksPage({ hash }: { hash: string }) {
         <a href={frameworkHref({ symbol })} aria-current={catalog ? "page" : undefined}>
           已注册框架
         </a>
+        <a
+          href="#view=frameworks&section=backtests"
+          aria-current={section === "backtests" ? "page" : undefined}
+        >
+          历史检验
+        </a>
         <a href={materialsHref()} aria-current={section === "materials" ? "page" : undefined}>
           文字资料
         </a>
@@ -77,6 +85,11 @@ export default function FrameworksPage({ hash }: { hash: string }) {
           待确认的资料修改
         </a>
       </nav>
+      {section === "backtests" && (
+        <Suspense fallback={<p role="status">正在加载历史检验…</p>}>
+          <ArchiveBacktests />
+        </Suspense>
+      )}
       {section === "materials" && <MaterialsDesk selected={params.get("material") ?? ""} />}
       {section === "proposals" && <MaterialProposals />}
       {catalog && (

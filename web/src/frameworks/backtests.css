@@ -1,0 +1,45 @@
+.archive-study {
+  margin-block: 1rem;
+}
+.archive-study code {
+  overflow-wrap: anywhere;
+}
+.archive-study form,
+.archive-study nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.8rem;
+  margin-block: 1rem;
+}
+.archive-study label {
+  display: inline-grid;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+.archive-study input,
+.archive-study select {
+  min-height: 2.4rem;
+  max-width: 100%;
+}
+.archive-study-table {
+  overflow-x: auto;
+  margin-block: 1rem;
+}
+.archive-study-table table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.archive-study-table th,
+.archive-study-table td {
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid #d7ded6;
+  font-variant-numeric: tabular-nums;
+}
+.archive-study-table caption {
+  text-align: left;
+  font-weight: 650;
+  margin-block-end: 0.3rem;
+}

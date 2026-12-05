@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import save_comparison, validate_research_comparison
+from .archive_backtests import router as backtests_router
 from .automatic_research import monitor_automatic, router as automatic_router
 from .research_notifications import monitor_notifications, router as notification_router
 from .chart_layers import router as chart_router
@@ -178,6 +179,7 @@ app.include_router(material_proposal_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(research_cycles_router)
+app.include_router(backtests_router)
 app.include_router(cycle_proposals_router)
 app.include_router(cycle_improvements_router)
 app.include_router(portfolio_router)

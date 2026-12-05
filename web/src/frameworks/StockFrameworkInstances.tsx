@@ -1,22 +1,32 @@
 import { useEffect, useState } from "react";
 import { request } from "../task-data";
+import { priceFrameworkId, priceFrameworkName, type Framework } from "./framework-route";
 
 export type FrameworkInstance = {
   instanceId: string;
   symbol: string;
   samplingPeriod: "1d" | "1m";
   enabled: boolean;
+  frameworkId?: string;
+  operations?: string[];
   t0?: string;
   stateId?: string;
   variant?: string;
 };
-type State = { stateId: string; symbol: string; t0: string; variant: string };
+type State = { stateId: string; symbol: string; t0: string; variant?: string; frameworkId: string };
 const route = (symbol: string) => "/api/research/framework-instances/" + encodeURIComponent(symbol);
 const stock = /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/;
 export const instanceTitle = (item: FrameworkInstance) =>
-  item.samplingPeriod === "1m"
-    ? "缠论 · 1 分钟 · 当日开盘起"
-    : `缠论 · 日线 · ${item.variant} 组 · T0 ${item.t0}`;
+  item.frameworkId === priceFrameworkId
+    ? `${priceFrameworkName} · 起点 ${item.t0}`
+    : item.frameworkId && item.frameworkId !== "chanlun"
+      ? item.frameworkId + " · " + item.samplingPeriod
+      : item.samplingPeriod === "1m"
+        ? "缠论 · 1 分钟 · 当日开盘起"
+        : `缠论 · 日线 · ${item.variant} 组 · T0 ${item.t0}`;
+
+export const canTrigger = (item: FrameworkInstance) =>
+  item.operations?.includes("getEvents") ?? (item.frameworkId == null || item.frameworkId === "chanlun");
 
 function useInstances(symbol: string, version = 0) {
   const [state, setState] = useState<{ symbol: string; items: FrameworkInstance[]; error?: string }>();
@@ -48,11 +58,31 @@ function InstanceEditor({ symbol }: { symbol: string }) {
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    request<{ states: State[] }>(
-      `/api/research/frameworks/chanlun/states?symbol=${encodeURIComponent(symbol)}`,
-      { signal: controller.signal },
-    )
-      .then(({ states }) => {
+    const options = { signal: controller.signal };
+    request<{ frameworks: Framework[] }>("/api/research/frameworks", options)
+      .then(async ({ frameworks }) => {
+        const daily = frameworks.filter((f) =>
+          f.samplingPeriods.some((p) => ["1d", "daily", "day"].includes(p)),
+        );
+        const results = await Promise.allSettled(
+          daily.map((f) =>
+            request<{ states: State[] }>(
+              "/api/research/frameworks/" +
+                encodeURIComponent(f.id) +
+                "/states?" +
+                new URLSearchParams({ symbol }),
+              options,
+            ),
+          ),
+        );
+        if (controller.signal.aborted) return;
+        const states = results.flatMap((r, i) =>
+          r.status === "fulfilled" ? r.value.states.map((s) => ({ ...s, frameworkId: daily[i]!.id })) : [],
+        );
+        const failures = results.flatMap((r, i) =>
+          r.status === "rejected" ? [daily[i]!.name + "状态读取失败"] : [],
+        );
+        setError(failures.join("；"));
         if (!controller.signal.aborted) {
           setChoices(states);
           setPicked(states[0]?.stateId ?? "1m");
@@ -71,7 +101,11 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         ? { enabled: !item.enabled }
         : picked === "1m"
           ? { samplingPeriod: "1m" }
-          : { samplingPeriod: "1d", stateId: picked };
+          : {
+              samplingPeriod: "1d",
+              stateId: picked,
+              frameworkId: choices.find((s) => s.stateId === picked)?.frameworkId,
+            };
       await request(route(symbol) + (item ? "/" + item.instanceId : ""), {
         method: item ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -95,7 +129,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         <select value={picked} onChange={(e) => setPicked(e.target.value)}>
           {choices.map((s) => (
             <option key={s.stateId} value={s.stateId}>
-              缠论 · 日线 · {s.variant} 组 · T0 {s.t0}
+              {instanceTitle({ ...s, instanceId: s.stateId, enabled: true, samplingPeriod: "1d" })}
             </option>
           ))}
           <option value="1m">缠论 · 1 分钟 · 当日开盘起</option>

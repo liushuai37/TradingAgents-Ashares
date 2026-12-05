@@ -6,6 +6,7 @@
       "label": "行情复核方法",
       "owner": "price-evidence-review",
       "sourcePath": "src/extensions/methods/price-evidence-review/SKILL.md",
+      "frameworks": ["price-evidence"],
       "workflows": [
         "price-review"
       ]
@@ -69,6 +70,7 @@
       "label": "行情覆盖检查",
       "owner": "price-evidence-review",
       "sourcePath": "src/extensions/methods/price-evidence-review/references/coverage.md",
+      "frameworks": ["price-evidence"],
       "workflows": [
         "price-review"
       ]

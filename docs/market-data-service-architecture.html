@@ -54,6 +54,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#cockpit-replay">9. 驾驶舱与工行分钟回放实测</a></li>
 <li><a href="#research-materials">10. 研究如何留存每轮使用的资料</a></li>
 <li><a href="#cycle-review">11. 成交复盘使用哪一版行情</a></li>
+<li><a href="#capacity-results">12. 归档检验和容量实测</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -667,6 +668,11 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p>研究会话按策略保存实际成交和费用，使用可核查的逐日人民币未复权收盘价估值。报告保留日线、交易日历的来源与知识截止时间。已清仓的盈亏可以凭借成交核算。缺少交易日历，或持仓日没有可核验的收盘价时，回撤显示为资料不完整。</p>
 <p>隔离账户使用工行的真实日线演练了两条路径。在 2026 年 11 月 19 日至 24 日按未复权收盘价模拟买入、加仓、减仓及清仓，每笔 100 股并计 1 元费用。已实现盈亏为 −17.00 元，四个交易日的日末权益依次为 1,851、1,880、1,829、1,835 元，最大日末回撤为 2.7128%。另一会话在 11 月 18 日放弃交易，使用 12 月 2 日新增的同股证据复核原判断。两条路径均保存了人工理由并完成归档。</p>
 <p>从研究会话可打开历次复盘、报告、框架与数据版本。操作者分别检查算法、规则、分析与实际执行，再用独立历史样本核验改进建议。<a href="http://127.0.0.1:8000/#view=sessions">打开本机研究会话</a></p>
+</section>
+<section aria-labelledby="capacity-results"><h2 id="capacity-results">12. 归档检验和容量实测</h2>
+<p>在「研究框架与资料 → 历史检验」选择工行日线归档，按信号首次出现在逐日已确认结构中的日期统计。2025-12-31 至 2026-12-02 共得到 10 个能观察到后续 5 个交易日的样本。截取区间首末观察日可见的全部历史价格分别复算，已确认笔数为 208 与 217，与逐日归档一致。原始行情取得时间、规则、版本和结果编号都可回查。这项检验计算确认日收盘至期末收盘的价格涨跌。</p>
+<p>本机独立 PostgreSQL 17.12 容量测试在 5,582 只模拟证券上连续写入三个分钟，共 16,746 条记录。最慢一轮 5.436 秒，128 张分表都有写入。从保存的消费位置追平两轮 11,164 条变更用时 2.365 秒。真实行情源配额与整日持续运行的覆盖率仍需实盘测量。</p>
+<p><a href="market-capacity-benchmark.html">各档测量、原始耗时与复现条件</a> · <a href="http://127.0.0.1:8000/#view=frameworks&amp;section=backtests">打开本机历史检验</a></p>
 </section>
 <a class="back" href="#top">返回顶部</a>
 </main></div>

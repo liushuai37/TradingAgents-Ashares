@@ -37,6 +37,7 @@ def canonical(value):
 class InstanceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     samplingPeriod: Literal["1d", "1m"]
+    frameworkId: str = Field("chanlun", pattern=r"^[a-z][a-z0-9-]{0,63}$")
     stateId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
 
@@ -45,8 +46,20 @@ class EnabledInput(BaseModel):
     enabled: bool
 
 
+def instance_operations(item):
+    if "operations" in item:
+        return item["operations"]
+    if item.get("frameworkId") == "chanlun" and item.get("samplingPeriod") == "1m":
+        return ["getSnapshot", "getEvents", "replay"]
+    try:
+        states = registry.get(item["frameworkId"]).states(item["symbol"])["states"]
+        return next((s["operations"] for s in states if s["stateId"] == item.get("stateId")), [])
+    except KeyError:
+        return []
+
+
 def record(row):
-    return {**row.definition, "instanceId": row.id, "enabled": row.enabled}
+    return {**row.definition, "instanceId": row.id, "enabled": row.enabled, "operations": instance_operations(row.definition)}
 
 
 def _record_enabled(conn, instance_id, enabled):
@@ -71,18 +84,26 @@ def stock_instances(symbol: Symbol, request: Request):
 @router.post("/framework-instances/{symbol}")
 def configure(symbol: Symbol, body: InstanceInput, request: Request):
     if body.samplingPeriod == "1d":
-        states = registry.get("chanlun").states(symbol)["states"]
+        try:
+            framework = registry.get(body.frameworkId)
+        except KeyError as exc:
+            raise HTTPException(422, "请选择已注册的研究框架。") from exc
+        states = framework.states(symbol)["states"]
         state = next((s for s in states if s["stateId"] == body.stateId), None)
         if state is None:
             raise HTTPException(422, "请选择该股票已发布的日线状态。")
         definition = {key: state[key] for key in ("frameworkId", "symbol", "stateId", "samplingPeriod",
                                                    "t0", "variant", "parameters", "dataVersion", "ruleVersion")}
     else:
+        if body.frameworkId != "chanlun":
+            raise HTTPException(422, "该框架没有已注册的分钟观察。")
         if body.stateId:
             raise HTTPException(422, "分钟实例按交易日从共享行情读取版本。")
         definition = {"frameworkId": "chanlun", "symbol": symbol, "samplingPeriod": "1m",
                       "parameters": {"scope": "trade-date", "adjustment": "none"}}
     instance_id = hashlib.sha256(canonical(definition)).hexdigest()
+    # Capabilities describe a publication and do not change the historical instance identity.
+    definition["operations"] = state["operations"] if body.samplingPeriod == "1d" else instance_operations(definition)
     with request.app.state.store._write() as conn:
         prior = conn.execute(select(instances).where(instances.c.id == instance_id)).first()
         if prior:
@@ -138,6 +159,7 @@ def pack_observation(instance_id, value):
         "stateId", "frameworkId", "runId", "symbol", "variant", "t0", "actualStart", "asOf", "samplingPeriod",
         "parameters", "dataVersion", "ruleVersion", "morphologyVersion", "viewerUrl", "summary", "tradeDate",
         "generation", "availableAt", "consumedAt", "coverage", "status", "barCount",
+        "sourceRetrievedAt",
         "lastMinuteEndAt", "continuityCount", "internalMissingSlotCount", "hasInternalGaps",
     ) if k in value}
     return instance_id, hashlib.sha256(raw).hexdigest(), zlib.compress(raw, level=3), header
