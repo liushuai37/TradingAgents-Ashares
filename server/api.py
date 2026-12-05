@@ -42,6 +42,8 @@ from .position_monitor import run_monitor
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
 from .research_cycles import router as research_cycles_router
+from .research_comparison import router as research_comparison_router
+from .research_search import router as research_search_router
 from .reviews import router as review_router
 from .rotation_watch_service import RotationWatchService
 from .runtime_logs import RuntimeLogs, resolve_log_path
@@ -182,6 +184,8 @@ app.include_router(material_proposal_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(research_cycles_router)
+app.include_router(research_search_router)
+app.include_router(research_comparison_router)
 app.include_router(backtests_router)
 app.include_router(cycle_proposals_router)
 app.include_router(cycle_improvements_router)

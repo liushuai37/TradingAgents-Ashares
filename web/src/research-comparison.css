@@ -1,0 +1,65 @@
+.judgment-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.judgment-table {
+  width: 100%;
+  min-width: 38rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.judgment-table th,
+.judgment-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.8rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.judgment-table th:first-child {
+  width: 6rem;
+}
+.judgment-table thead th {
+  background: var(--paper, #fafbf9);
+}
+.judgment-table tbody th {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.judgment-table details {
+  margin-top: 0.55rem;
+}
+.judgment-table ul {
+  margin: 0.35rem 0;
+  padding-inline-start: 1.2rem;
+}
+.judgment-table li + li {
+  margin-top: 0.5rem;
+}
+.judgment-table td p {
+  font-size: inherit;
+  color: inherit;
+  margin: 0 0 0.45rem;
+}
+.judgment-table td a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.judgment-table .judgment-excerpt {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  margin: 0.3rem 0;
+}
+@media (max-width: 680px) {
+  .judgment-table {
+    min-width: 31rem;
+  }
+  .judgment-table th:first-child {
+    width: 4rem;
+  }
+  .judgment-table th,
+  .judgment-table td {
+    padding: 0.5rem;
+  }
+}

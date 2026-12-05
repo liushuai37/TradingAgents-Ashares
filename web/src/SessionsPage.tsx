@@ -1,16 +1,21 @@
 import { CommentOutlined, FolderOpenOutlined, RightOutlined } from "@ant-design/icons";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
 import { SessionCyclePanel, SessionCyclePage } from "./cycle/SessionCycle";
 import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
 import { pageSize, symbolPattern } from "./history-query";
+import { manualSymbol } from "./instrument-search";
 import { SessionJournal } from "./SessionJournal";
 import { SessionProposals } from "./SessionProposals";
 import { SessionTrades } from "./SessionTrades";
 import { followupIntent, type ResearchSession, sessionHref, sessionRoute, sessionsApi } from "./session-data";
 import { activeTask, modeText, request, statusText, type Task, taskHref } from "./task-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
+import { parseSearch, runSearchHref } from "./research-history";
 import "./sessions.css";
+
+const ResearchHistorySearch = lazy(() => import("./ResearchHistorySearch"));
+const ResearchComparison = lazy(() => import("./ResearchComparison"));
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -359,7 +364,10 @@ function Detail({
               {sessionSource(session.source)} · {session.mode ? modeText(session.mode) : "来源未记录"} ·
               创建于 {timeLabel(session.createdAt)} · 共 {session.runCount} 轮
             </p>
-            <small>会话编号 {session.id}</small>
+            <small>会话编号 {session.id}</small>{" "}
+            <a className="text-action" href={runSearchHref({ filters: { sessionId: session.id } })}>
+              检索本会话轮次
+            </a>
           </section>
           <SessionCyclePanel session={session} changed={info.refresh} />
           <div className="session-columns">
@@ -409,6 +417,10 @@ function Detail({
 
 export default function SessionsPage({ hash, onCreate }: { hash: string; onCreate: (task: Task) => void }) {
   const route = sessionRoute(hash);
+  const panel = new URLSearchParams(hash.slice(1)).get("panel");
+  const search = parseSearch(hash);
+  const inSearch = panel === "search" || panel === "comparison";
+  const directorySymbol = route.symbol === "A股市场" ? route.symbol : manualSymbol("stock", route.symbol);
   return (
     <div className="sessions-page">
       <header className="page-title">
@@ -417,7 +429,31 @@ export default function SessionsPage({ hash, onCreate }: { hash: string; onCreat
         </span>
         <h1>研究会话中心</h1>
       </header>
-      {route.session && new URLSearchParams(hash.slice(1)).get("panel")==="cycle" ? (
+      {(!route.session || inSearch) && (
+        <nav className="session-center-nav" aria-label="研究会话视图">
+          <a href={sessionHref()} aria-current={inSearch ? undefined : "page"}>会话目录</a>
+          <a
+            href={inSearch ? runSearchHref(search) : runSearchHref({ filters: { symbol: directorySymbol } })}
+            aria-current={inSearch ? "page" : undefined}
+          >
+            历史检索
+          </a>
+        </nav>
+      )}
+      {inSearch ? (
+        <Suspense fallback={<p role="status">正在载入历史研究…</p>}>
+          {panel === "comparison" && search.picks.length === 2 ? (
+            <ResearchComparison
+              left={search.picks[0]}
+              right={search.picks[1]}
+              backHref={runSearchHref(search)}
+              knownAt={search.filters.knownAt || search.anchor || undefined}
+            />
+          ) : (
+            <ResearchHistorySearch hash={hash} />
+          )}
+        </Suspense>
+      ) : route.session && panel === "cycle" ? (
         <SessionCyclePage sid={route.session} key={route.session} />
       ) : route.session && route.run ? (
         <SessionJournal key={hash} route={route} />

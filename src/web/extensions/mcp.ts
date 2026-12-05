@@ -8,6 +8,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import { z } from "zod";
 import { defineTool, type Tool } from "../../tools/tool.js";
 import { priceMethodSchema } from "./mcp-method.js";
+import { historyTools, renderHistoryRead, renderHistorySearch, type HistoryScope } from "./history-retrieval.js";
 import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
 /** A workflow declares its trusted names and output contracts in code. Discovery adds no other tools. */
@@ -58,6 +59,8 @@ function adapt(client: Client, descriptor: McpTool, binding: SessionBinding): To
     parallelSafe: !binding.draft,
     input,
     output: binding.output,
+    ...(binding.remote === "search_research_history" ? { render: renderHistorySearch } : {}),
+    ...(binding.remote === "read_research_history" ? { render: renderHistoryRead } : {}),
     async run(args, { signal }) {
       signal.throwIfAborted();
       const checked = validateInput(args);
@@ -70,6 +73,13 @@ function adapt(client: Client, descriptor: McpTool, binding: SessionBinding): To
       if (!validateOutput(result.structuredContent).valid)
         throw new Error(`MCP 工具 ${binding.remote} 输出与目录声明不符。`);
       const payload = binding.output.parse(result.structuredContent);
+      if (binding.remote === "read_research_history") {
+        const page = historyTools.read_research_history.output.parse(payload);
+        return {
+          payload: page,
+          provenance: { source: binding.source, subject: `${page.symbol} · ${page.runId}`, as_of: page.date },
+        };
+      }
       return { payload, provenance: { source: binding.source, subject: binding.description } };
     },
   });
@@ -177,8 +187,17 @@ export function openResearchMcp(signal?: AbortSignal) {
 }
 
 /** Only a worker with an externally assigned Run can attach the archive to a research model. */
-export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
+export function openSessionMcp(
+  researchDate: string,
+  signal?: AbortSignal,
+  selection?: HistoryScope & { historyOnly?: boolean },
+) {
   if (!process.env.RESEARCH_RUN_ID) return undefined;
+  const history =
+    selection &&
+    /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/.test(selection.symbol) &&
+    Boolean(process.env.RESEARCH_PROPOSAL_LEASE);
+  if (selection?.historyOnly && !history) return undefined;
   const scope = archiveScope(process.env);
   if (scope.asOf !== researchDate) throw new Error("归档授权日期与当前研究截止日不符。");
   const extension = extname(fileURLToPath(import.meta.url));
@@ -191,6 +210,13 @@ export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
       RESEARCH_RUN_ID: scope.anchor,
       RESEARCH_AS_OF: scope.asOf,
       RESEARCH_CONSOLE_URL: process.env.RESEARCH_CONSOLE_URL ?? "http://127.0.0.1:8000",
+      ...(history
+        ? {
+            RESEARCH_HISTORY_SYMBOL: selection.symbol,
+            RESEARCH_HISTORY_MODE: selection.mode,
+            RESEARCH_HISTORY_ONLY: selection.historyOnly ? "1" : "0",
+          }
+        : {}),
       ...(process.env.RESEARCH_PROPOSAL_LEASE
         ? { RESEARCH_PROPOSAL_LEASE: process.env.RESEARCH_PROPOSAL_LEASE }
         : {}),
@@ -198,13 +224,14 @@ export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
     stderr: "ignore",
     maxBufferSize: 512 * 1024,
   });
-  const bindings: SessionBinding[] = Object.entries(archiveTools).map(([name, spec]) => ({
+  const available = { ...(selection?.historyOnly ? {} : archiveTools), ...(history ? historyTools : {}) };
+  const bindings: SessionBinding[] = Object.entries(available).map(([name, spec]) => ({
     remote: name,
     name,
     ...spec,
     source: "MCP:research-session-archive",
   }));
-  if (process.env.RESEARCH_PROPOSAL_LEASE) {
+  if (process.env.RESEARCH_PROPOSAL_LEASE && !selection?.historyOnly) {
     bindings.push({name:"update_skill_text", remote:"update_skill_text", description:editMaterialDescription,
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {

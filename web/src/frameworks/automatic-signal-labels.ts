@@ -12,6 +12,7 @@ export const signalLabels: Record<string, string> = {
   strokeCenters: "笔级中枢",
   strokeMoves: "笔级走势",
   confirmed: "已确认",
+  candidate: "候选",
   revised: "已修订",
   withdrawn: "已撤回",
   turtleEntry: "通道突破",

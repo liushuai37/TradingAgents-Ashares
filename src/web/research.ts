@@ -49,6 +49,7 @@ import {
   priceSeries,
 } from "./evidence.js";
 import { openSessionMcp } from "./extensions/mcp.js";
+import { historyInstruction } from "./extensions/history-retrieval.js";
 import { relativeCloses } from "./relative-closes.js";
 import { routeBindings } from "./runtime-settings.js";
 import { type ResearchSessionContext, sessionHistory } from "./session-context.js";
@@ -386,12 +387,21 @@ export function researchExtensions() {
           if (ctx.input.automaticTrigger) {
             const trigger = validateTrigger(AUTOMATIC_TRIGGER.parse(ctx.input.automaticTrigger));
             const remote = ctx.input.mode === "tushare" ? await remoteReview(ctx.input) : undefined;
-            return automaticResearch(ctx, trigger, remote);
+            const archive = remote
+              ? await openSessionMcp(ctx.input.date, ctx.signal, { ...ctx.input, historyOnly: true })
+              : undefined;
+            try {
+              const execution = automaticResearch(ctx, trigger, remote, archive?.tools);
+              return archive ? { ...execution, close: archive.close } : execution;
+            } catch (error) {
+              await archive?.close();
+              throw error;
+            }
           }
           const retainedTools = ctx.input.frameworkSnapshots?.length ? ["read_framework_snapshots"] : [];
           if (ctx.input.cockpitSnapshotId) retainedTools.push("read_cockpit_snapshot");
           if (ctx.input.mode === "offline") return { engine: offlineEngine(ctx), retainedTools };
-          const archive = await openSessionMcp(ctx.input.date, ctx.signal);
+          const archive = await openSessionMcp(ctx.input.date, ctx.signal, ctx.input);
           try {
             const engine = await liveEngine(ctx, archive?.tools ?? []);
             return archive
@@ -451,6 +461,7 @@ async function collectReport(
 ) {
   const question = [
     input.question,
+    ...(retainedTools.includes("search_research_history") ? [historyInstruction] : []),
     ...(input.cockpitSnapshotId ? ["调用 read_cockpit_snapshot 并引用本轮被冻结的市场、覆盖及账户观察。"] : []),
     ...(input.frameworkSnapshots?.length ? ["调用 read_framework_snapshots，按各观察日、采样周期和规则版本分析用户选定的全部框架，引用其证据编号。"] : []),
     input.automaticEventId

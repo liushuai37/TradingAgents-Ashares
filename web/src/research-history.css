@@ -1,0 +1,131 @@
+.run-search-form,
+.run-search-results {
+  padding: 20px;
+  min-width: 0;
+}
+.run-search-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+.run-search-field,
+.run-search-fields .instrument-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+.run-search-field input,
+.run-search-field select,
+.run-search-actions select {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-width: 0;
+  background: white;
+  padding: 7px 9px;
+  color: var(--ink);
+}
+.run-search-form details {
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+.run-search-form summary,
+.run-hit summary {
+  color: var(--green);
+  font-weight: 600;
+}
+.run-search-actions,
+.run-compare-bar,
+.run-hit-links,
+.run-hit-meta,
+.run-search-results > header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.run-search-actions {
+  margin-top: 14px;
+}
+.run-search-results > header {
+  justify-content: space-between;
+}
+.run-search-results time {
+  overflow-wrap: anywhere;
+}
+.run-compare-bar {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #f0f4ec;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.run-hit {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.run-hit h3 {
+  font-size: 16px;
+  margin: 8px 0;
+}
+.run-hit-meta > span,
+.run-hit-facts,
+.run-search-results small,
+.run-hit-links span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.run-hit-facts {
+  display: flex;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+}
+.run-hit-choose {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.run-hit-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.run-hit-links {
+  margin: 10px 0;
+}
+.run-hit-links a,
+.run-index a {
+  color: var(--green);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+}
+.run-hit details {
+  font-size: 13px;
+}
+.run-index {
+  padding: 0 12px;
+  border-left: 2px solid var(--line);
+}
+@media (max-width: 600px) {
+  .run-search-form,
+  .run-search-results {
+    padding: 14px;
+  }
+  .run-hit-meta {
+    gap: 6px 12px;
+  }
+  .run-hit-choose {
+    margin-left: 0;
+  }
+  .run-search-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

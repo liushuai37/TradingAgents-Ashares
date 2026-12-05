@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { type AutomaticTrigger } from "../src/tools/automatic-trigger.js";
@@ -278,5 +279,123 @@ test("live adapter receives frozen facts and cannot query later daily data, exte
     for (const [k, v] of old)
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
+  }
+});
+
+test("a supervised automatic model can request a historical comparison after its frozen trigger evidence", async () => {
+  const source = {
+    sessionId: "prior-session",
+    runId: "prior-run",
+    date: "2026-11-27",
+    symbol,
+    mode: "tushare",
+    createdAt: "2026-11-27T09:00:00Z",
+    firstKnownAt: "2026-11-27T09:00:00Z",
+    reportKnownAt: "2026-11-27T09:05:00Z",
+    question: "核对先前日线判断",
+    reportAvailable: true,
+    frameworks: [],
+    materials: [],
+    methods: [],
+    signals: [],
+    outcome: null,
+    facetCounts: { frameworks: 0, methods: 0, materials: 0, signals: 0 },
+  };
+  const historyCalls: string[] = [];
+  const http = createServer((req, res) => {
+    assert.equal(req.headers["x-research-run-lease"], "fixture-lease");
+    const resource = req.url?.split("/").at(-1) ?? "";
+    historyCalls.push(resource);
+    res.end(
+      JSON.stringify(
+        resource === "search"
+          ? { knownAt, offset: 0, items: [source], nextOffset: null }
+          : {
+              knownAt,
+              runId: source.runId,
+              sessionId: source.sessionId,
+              reportExcerpt: "原会话已核验两笔成交",
+              sources: [],
+              nextOffset: null,
+            },
+      ),
+    );
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const address = http.address();
+  assert.ok(address && typeof address === "object");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const env = {
+    TRADINGAGENTS_HOME: resolve("tests/nonexistent-model-home"),
+    TRADINGAGENTS_MODEL: "history-probe",
+    TRADINGAGENTS_BASE_URL: origin + "/v1",
+    TUSHARE_TOKEN: "local-fixture",
+    RESEARCH_CONSOLE_URL: origin,
+    RESEARCH_RUN_ID: "current",
+    RESEARCH_SESSION_ID: "session",
+    RESEARCH_AS_OF: day,
+    RESEARCH_PROPOSAL_LEASE: "fixture-lease",
+  };
+  const old = Object.keys(env).map((k) => [k, process.env[k]] as const);
+  const saved = globalThis.fetch;
+  Object.assign(process.env, env);
+  let calls = 0;
+  try {
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === origin + "/v1/models")
+        return Response.json({ data: [{ id: "history-probe", max_model_len: 64000 }] });
+      assert.equal(String(url), origin + "/v1/chat/completions");
+      const data = JSON.parse(String(init?.body));
+      assert.deepEqual(data.tools.map((t: { function: { name: string } }) => t.function.name).sort(), [
+        "read_automatic_trigger",
+        "read_framework_snapshots",
+        "read_research_history",
+        "search_research_history",
+      ]);
+      const texts = JSON.stringify(data.messages);
+      assert.match(texts, /stroke:0936/);
+      const tool = ["search_research_history", "read_research_history"][calls];
+      if (calls === 0) assert.doesNotMatch(texts, /原会话已核验两笔成交|prior-run/);
+      if (calls === 1) assert.match(texts, /prior-run/);
+      if (calls === 2) assert.match(texts, /原会话已核验两笔成交/);
+      calls++;
+      const delta = tool
+        ? {
+            tool_calls: [
+              {
+                index: 0,
+                id: tool,
+                type: "function",
+                function: {
+                  name: tool,
+                  arguments: JSON.stringify(tool === "read_research_history" ? { runId: source.runId } : {}),
+                },
+              },
+            ],
+          }
+        : { content: "此前研究在 2026-11-27 已核验两笔成交 [e4]。" };
+      const wire =
+        [
+          { delta, finish_reason: null },
+          { delta: {}, finish_reason: tool ? "tool_calls" : "stop" },
+        ]
+          .map((c) => "data: " + JSON.stringify({ choices: [{ index: 0, ...c }] }) + "\n\n")
+          .join("") + "data: [DONE]\n\n";
+      return new Response(wire, { headers: { "Content-Type": "text/event-stream" } });
+    };
+    const report = await runResearch(fixture("tushare"), () => {});
+    assert.equal(calls, 3);
+    assert.deepEqual(historyCalls, ["search", "read"]);
+    assert.equal(report.sources.length, 3);
+    assert.match(JSON.stringify(report.parts), /原会话|两笔成交/);
+    assert.match(JSON.stringify(report.parts), /触发时的证据/);
+  } finally {
+    globalThis.fetch = saved;
+    for (const [k, v] of old) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    http.closeAllConnections();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
   }
 });

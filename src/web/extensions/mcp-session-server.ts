@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { afterTrigger, validateTrigger } from "../../tools/automatic-trigger.js";
+import { registerHistory } from "./history-retrieval.js";
 import {
   archiveDay,
   archiveId,
@@ -35,7 +36,7 @@ const paging = { offset: z.int().nonnegative().optional(), limit: z.int().min(1)
 const pageInput = z.strictObject({ ...dateInput, ...paging, runId: archiveId });
 const materialId = z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/);
 
-async function boundedJson(response: Response) {
+async function boundedJson(response: Response, maxBytes = 64 * 1024) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("会话归档响应为空。");
   let size = 0;
@@ -46,7 +47,7 @@ async function boundedJson(response: Response) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.byteLength;
-      if (size > 64 * 1024) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new Error("会话归档响应超出单页限制，请缩小 limit。");
       }
@@ -190,7 +191,14 @@ for (const [name, resource] of [
   );
 }
 const lease = process.env.RESEARCH_PROPOSAL_LEASE;
-if (lease) {
+const historySymbol = process.env.RESEARCH_HISTORY_SYMBOL;
+const historyMode = process.env.RESEARCH_HISTORY_MODE;
+if (lease && historySymbol && (historyMode === "offline" || historyMode === "tushare")) {
+  registerHistory(server, origin, { ...scope, symbol: historySymbol, mode: historyMode }, lease, (response) =>
+    boundedJson(response, 256 * 1024),
+  );
+}
+if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   server.registerTool("update_skill_text", {
     description:editMaterialDescription, outputSchema:editMaterialReceipt,
     inputSchema:z.strictObject({materialId,
