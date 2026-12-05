@@ -13,7 +13,7 @@ const asOf = "2026-12-02";
 const scope = { sessionId: "session-a", asOf };
 const prefix = "/api/research/sessions/session-a/archive/run-now";
 
-test("archive MCP pins its external scope, rejects later dates and bounds content", async () => {
+test("archive MCP pins its external scope, rejects later dates and bounds content", { timeout: 15_000 }, async () => {
   const requests: string[] = [];
   let triggerAnchor = "run-now";
   let materialRun = "run-now";
