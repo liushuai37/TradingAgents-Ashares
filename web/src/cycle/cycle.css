@@ -1,0 +1,112 @@
+.cycle-panel {
+  min-width: 0;
+}
+.cycle-panel a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cycle-body {
+  display: grid;
+  gap: 15px;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.cycle-state,
+.cycle-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.cycle-panel h2 + .cycle-buttons {
+  margin-top: 12px;
+}
+.cycle-state {
+  justify-content: space-between;
+}
+.cycle-subsection,
+.cycle-forms {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.cycle-subsection h3,
+.cycle-subsection h4 {
+  margin: 0 0 8px;
+}
+.cycle-panel details {
+  padding: 7px 0;
+}
+.cycle-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cycle-panel li {
+  margin: 6px 0;
+}
+.cycle-panel li small {
+  display: block;
+  color: var(--muted);
+}
+.cycle-records {
+  list-style: none;
+  padding: 0;
+}
+.cycle-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.cycle-panel dt {
+  color: var(--muted);
+}
+.cycle-panel dd {
+  margin: 4px 0 10px;
+}
+.cycle-coverage {
+  border-left: 3px solid #a85f1d;
+  padding: 5px 12px;
+}
+.cycle-form {
+  display: grid;
+  gap: 12px;
+  max-width: 48rem;
+  padding: 12px 0;
+}
+.cycle-form label {
+  display: grid;
+  gap: 4px;
+}
+.cycle-form input:not([type="checkbox"]),
+.cycle-form select,
+.cycle-form textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px;
+}
+.cycle-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  min-width: 0;
+}
+.cycle-form .cycle-check {
+  display: flex;
+  align-items: baseline;
+}
+.cycle-form button {
+  justify-self: start;
+}
+.cycle-panel li,
+.cycle-saved dd,
+.cycle-panel p {
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .cycle-form fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

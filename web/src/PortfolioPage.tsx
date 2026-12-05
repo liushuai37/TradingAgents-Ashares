@@ -1,5 +1,6 @@
 import { type FormEvent, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
+import { cycleHref } from "./cycle/cycle-data";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { MethodTable } from "./MethodReadout";
 import { PositionMonitors } from "./PositionMonitors";
@@ -131,6 +132,7 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
           "当时判断",
           "研究来源",
           "研究生成时点",
+          "会话复盘",
         ]}
         rows={p.trades.map((x) => [
           x.date,
@@ -159,6 +161,7 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
             retrospective: "事后绑定研究",
             unknown: "生成时间未知",
           }[x.researchTiming] ?? "生成时间未知",
+          x.sessionId ? <a key="cycle" href={cycleHref(x.sessionId)}>打开会话复盘</a> : "归属未记录",
         ])}
       />
       {p.notes.map((n) => (
@@ -467,6 +470,7 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
     <>
       <section className="paper review-section">
         <h2>复盘范围</h2>
+        <p><a href={sessionHref()}>按研究会话复盘交易或验证未交易决策</a></p>
         <div className="review-form">
           <label>
             记录来源

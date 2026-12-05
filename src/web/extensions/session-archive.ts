@@ -84,6 +84,18 @@ const monitor = z.object({
 });
 
 export const archiveTools = {
+  query_cycle_records: {
+    description: "分页查询本会话在研究截止日及该轮提交时已留存的人工决策、复盘与关闭记录，可取得提案引用的记录编号。",
+    output: z.object({
+      ...fields, anchorRunId: archiveId, knownAt: z.iso.datetime({ offset: true }), nextOffset,
+      records: z.array(z.object({
+        id: archiveId, kind: z.enum(["decision","review","close"]), recordedAt: z.iso.datetime({offset:true}),
+        asOf: archiveDay.nullable(), researchAsOf: archiveDay.nullable(),
+        action: z.enum(["trade","abstain"]).nullable(), path: z.enum(["traded","abstained"]).nullable(),
+        note: z.string().max(500),
+      })).max(20),
+    }),
+  },
   query_skill: {
     description: "列出本次运行或同会话历史运行冻结的研究资料。传 materialId 可分段读取原文，将 nextOffset 用于续读。",
     output: z.object({ ...fields, anchorRunId: archiveId, targetRunId: archiveId, date: archiveDay,
@@ -145,7 +157,7 @@ export const proposalReceipt = z.object({
   id: archiveId,
   sessionId: archiveId,
   runId: archiveId,
-  operation: z.enum(["record_trade", "record_cash_flow"]),
+  operation: z.enum(["record_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle"]),
   status: z.enum(["pending", "confirmed", "rejected", "expired"]),
   requestedAt: z.string(),
   expiresAt: z.string(),
@@ -153,6 +165,9 @@ export const proposalReceipt = z.object({
   resultId: archiveId.nullable(),
 });
 export const proposalTools = {
+  record_decision: "根据用户给出的交易或放弃交易决定、理由和所据报告，写入待用户确认的会话决策草稿。",
+  record_review: "为所选决策提交复盘草稿，列出算法、研究规则、分析与执行四项判断。未交易的验证要引用后续研究。须经用户确认。",
+  close_research_cycle: "请求用户复核并关闭已完成复盘的会话。须给出复盘编号和理由，用户阅读新增报告并确认后才能归档。",
   record_trade:
     "根据用户提供的完整实际成交资料创建待核对提案。成交时间按上海时区。缺少方向、数量、价格、费用、时间或归属策略时先向用户核实。待用户在会话页确认后才登记成交。",
   record_cash_flow:

@@ -132,6 +132,7 @@ class Store:
         from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.
         from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
+        from . import cycle_improvements, research_cycles, session_proposals  # Include review history in worker startup.
         from .portfolio import allow_unlinked_fills
         from .portfolio_sessions import backfill_trade_sessions
 

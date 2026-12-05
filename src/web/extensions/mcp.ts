@@ -212,7 +212,7 @@ export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
         name,
         remote: name,
         description,
-        source: "MCP:ledger-proposal",
+          source: name === "record_trade" || name === "record_cash_flow" ? "MCP:ledger-proposal" : "MCP:cycle-proposal",
         output: proposalReceipt,
         draft: true,
       });

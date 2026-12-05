@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-from typing import Literal
+from typing import Literal, get_args
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -15,6 +15,7 @@ from .store import schema, session_archives
 
 router = APIRouter(prefix="/api/research/sessions")
 Operation = Literal["record_trade", "record_cash_flow"]
+CycleOperation = Literal["record_decision", "record_review", "close_research_cycle"]
 Status = Literal["pending", "confirmed", "rejected", "expired"]
 proposals = Table("research_ledger_proposals", schema,
     Column("id", String(36), primary_key=True),
@@ -72,12 +73,16 @@ def draft_payload(operation, supplied, job):
 @router.post("/{session_id}/archive/{anchor_id}/proposals/{operation}")
 def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dict, request: Request,
             lease: str = Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)):
-    store = request.app.state.store
+    return create_draft(request.app.state.store, session_id, anchor_id, operation, lease,
+                        lambda _conn, job: draft_payload(operation, supplied, job))
+
+
+def create_draft(store, session_id, anchor_id, operation, lease, prepare):
     with store._write() as conn:
         job = store._task(conn, anchor_id)
         if not job or job["sessionId"] != session_id or conn.scalar(store._owner(conn, anchor_id, lease)) != "running":
-            raise HTTPException(403, "仅当前会话正在执行的研究可提出账务草稿。")
-        data = draft_payload(operation, supplied, job)
+            raise HTTPException(403, "仅当前会话正在执行的研究可提出草稿。")
+        data = prepare(conn, job)
         # Retries of a logical turn return its original proposal even when that proposal was already decided.
         identity = [session_id, job["rootId"], operation, data]
         digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True,
@@ -95,11 +100,14 @@ def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dic
 @router.get("/{session_id}/proposals")
 def list_proposals(session_id: str, request: Request, status: Status | None = None,
                    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
-    store = request.app.state.store
+    return proposal_page(request.app.state.store, session_id, get_args(Operation), status, offset, limit)
+
+
+def proposal_page(store, session_id, operations, status, offset, limit):
     if store.session(session_id) is None:
         raise HTTPException(404, "研究会话不存在。")
     now = stamp(datetime.now(timezone.utc))
-    query = select(proposals).where(proposals.c.session == session_id)
+    query = select(proposals).where(proposals.c.session == session_id, proposals.c.operation.in_(operations))
     if status:
         expired = (proposals.c.status == "pending") & (proposals.c.expires_at <= now)
         query = query.where(case((expired, "expired"), else_=proposals.c.status) == status)
@@ -113,12 +121,22 @@ def list_proposals(session_id: str, request: Request, status: Status | None = No
 @router.post("/{session_id}/proposals/{proposal_id}/{decision}")
 def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reject"], request: Request,
            user_action: str = Header(alias="X-Research-Decision")):
+    return decide_draft(request, session_id, proposal_id, decision, user_action, get_args(Operation), book_ledger)
+
+
+def book_ledger(conn, store, row, key):
+    if row["operation"] == "record_trade":
+        return record_fill(store, key, Fill.model_validate(row["payload"]), connection=conn)
+    return record_movement(store, key, CashMovement.model_validate(row["payload"]), connection=conn)
+
+
+def decide_draft(request, session_id, proposal_id, decision, user_action, operations, apply):
     # Explicit browser requests from the local operator's console. The MCP transport has no decision operation.
     if user_action != "user" or request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "请在会话页面核对并确认账务提案。")
+        raise HTTPException(403, "请在会话页面核对并确认提案。")
     store = request.app.state.store
     with store._write() as conn:
-        row = conn.execute(select(proposals).where(proposals.c.id == proposal_id,
+        row = conn.execute(select(proposals).where(proposals.c.id == proposal_id, proposals.c.operation.in_(operations),
                                                    proposals.c.session == session_id)).mappings().first()
         if not row:
             raise HTTPException(404, "本会话中没有这条提案。")
@@ -132,12 +150,9 @@ def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reje
         result = None
         if decision == "confirm":
             if conn.scalar(select(session_archives.c.session_id).where(session_archives.c.session_id == session_id)):
-                raise HTTPException(409, "已归档会话不能确认新的账务记录。")
+                raise HTTPException(409, "已归档会话不能确认新的提案。")
             key = "session-proposal-" + proposal_id
-            if row["operation"] == "record_trade":
-                result = record_fill(store, key, Fill.model_validate(row["payload"]), connection=conn)
-            else:
-                result = record_movement(store, key, CashMovement.model_validate(row["payload"]), connection=conn)
+            result = apply(conn, store, row, key)
         changes = dict(status=target, decided_at=now, result_id=result["id"] if result else None)
         conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(**changes))
         return public({**row, **changes}, now)

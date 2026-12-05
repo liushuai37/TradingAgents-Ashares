@@ -1,6 +1,7 @@
 import { CommentOutlined, FolderOpenOutlined, RightOutlined } from "@ant-design/icons";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
+import { SessionCyclePanel, SessionCyclePage } from "./cycle/SessionCycle";
 import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
 import { pageSize, symbolPattern } from "./history-query";
 import { SessionJournal } from "./SessionJournal";
@@ -360,6 +361,7 @@ function Detail({
             </p>
             <small>会话编号 {session.id}</small>
           </section>
+          <SessionCyclePanel session={session} changed={info.refresh} />
           <div className="session-columns">
             <section className="paper session-runs">
               <h2>历次研究</h2>
@@ -415,7 +417,9 @@ export default function SessionsPage({ hash, onCreate }: { hash: string; onCreat
         </span>
         <h1>研究会话中心</h1>
       </header>
-      {route.session && route.run ? (
+      {route.session && new URLSearchParams(hash.slice(1)).get("panel")==="cycle" ? (
+        <SessionCyclePage sid={route.session} key={route.session} />
+      ) : route.session && route.run ? (
         <SessionJournal key={hash} route={route} />
       ) : route.session && route.knownAt ? (
         <>

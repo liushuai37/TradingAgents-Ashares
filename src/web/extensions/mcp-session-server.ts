@@ -2,7 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { validateTrigger } from "../../tools/automatic-trigger.js";
+import { afterTrigger, validateTrigger } from "../../tools/automatic-trigger.js";
 import {
   archiveDay,
   archiveId,
@@ -93,6 +93,9 @@ async function read(
     throw new Error(`会话归档查询失败（HTTP ${response.status}）。`);
   }
   const value = archiveTools[name].output.parse(await boundedJson(response));
+  if ("records" in value && (value.anchorRunId !== scope.anchor || value.records.some(row =>
+      (row.asOf ?? row.researchAsOf ?? "") > asOf || afterTrigger(row.recordedAt, value.knownAt))))
+    throw new Error("复盘记录超出本轮研究时点。");
   if ("targetRunId" in value && (value.anchorRunId !== scope.anchor || value.targetRunId !== (input.runId ?? scope.anchor) ||
       value.date > asOf || value.materialId !== (input.materialId ?? null) ||
       (input.materialId ? value.materials.length !== 1 || value.materials[0]?.id !== input.materialId || value.text === null
@@ -173,6 +176,7 @@ for (const [name, resource] of [
   ["query_account_assets", "account-assets"],
   ["query_trades", "trades"],
   ["query_monitor_status", "monitor-status"],
+  ["query_cycle_records", "cycle"],
 ] as const) {
   server.registerTool(
     name,
@@ -207,7 +211,15 @@ if (lease) {
     return {structuredContent:receipt, content:[{type:"text" as const, text:JSON.stringify(receipt)}]};
   });
   const money = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/);
+  const note = z.string().trim().min(1).max(2000);
   const schemas = {
+    record_decision: z.strictObject({runId: archiveId.optional(), action: z.enum(["trade","abstain"]), reason: note}),
+    record_review: z.strictObject({
+      decisionId: archiveId, asOf: archiveDay, followupRunId: archiveId.optional(), summary: note,
+      issues: z.strictObject({algorithm: note, rule: note, analysis: note, execution: note}),
+      suggestions: z.array(note).max(20).optional(),
+    }),
+    close_research_cycle: z.strictObject({reviewId: archiveId, reason: note}),
     record_trade: z.strictObject({
       date: archiveDay,
       time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/),
@@ -225,7 +237,8 @@ if (lease) {
       note: z.string().trim().min(1).max(500),
     }),
   };
-  for (const name of ["record_trade", "record_cash_flow"] as const) {
+  for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
+    const ledger = name === "record_trade" || name === "record_cash_flow";
     server.registerTool(
       name,
       {
@@ -240,8 +253,10 @@ if (lease) {
         },
       },
       async (args: z.infer<(typeof schemas)[keyof typeof schemas]>, { signal }: { signal: AbortSignal }) => {
-        if (args.date > scope.asOf) throw new Error("业务日期晚于本轮研究截止日。");
-        const response = await fetch(new URL(`${base}/proposals/${name}`, origin), {
+        if (("date" in args && args.date > scope.asOf) || ("asOf" in args && args.asOf > scope.asOf))
+          throw new Error("业务日期晚于本轮研究截止日。");
+        const path = ledger ? "/proposals/" : "/cycle/proposals/";
+        const response = await fetch(new URL(base + path + name, origin), {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Research-Run-Lease": lease },
           body: JSON.stringify(args),
@@ -250,7 +265,7 @@ if (lease) {
         });
         if (!response.ok) {
           await response.body?.cancel();
-          throw new Error(`账务提案未被受理（HTTP ${response.status}）。`);
+          throw new Error(`提案未被受理（HTTP ${response.status}）。`);
         }
         const receipt = proposalReceipt.parse(await boundedJson(response));
         if (receipt.sessionId !== scope.sessionId || receipt.operation !== name)

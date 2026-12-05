@@ -25,6 +25,8 @@ from .chart_layers import router as chart_router
 from .cockpit_archive import router as cockpit_archive_router
 from .cockpit_market import router as cockpit_market_router
 from .cockpit_portfolio import router as cockpit_portfolio_router
+from .cycle_improvements import router as cycle_improvements_router
+from .cycle_proposals import router as cycle_proposals_router
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
@@ -37,6 +39,7 @@ from .portfolio_cash import router as portfolio_cash_router
 from .position_monitor import run_monitor
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
+from .research_cycles import router as research_cycles_router
 from .reviews import router as review_router
 from .rotation_watch_service import RotationWatchService
 from .runtime_logs import RuntimeLogs, resolve_log_path
@@ -174,6 +177,9 @@ app.include_router(material_router)
 app.include_router(material_proposal_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
+app.include_router(research_cycles_router)
+app.include_router(cycle_proposals_router)
+app.include_router(cycle_improvements_router)
 app.include_router(portfolio_router)
 app.include_router(portfolio_cash_router)
 
