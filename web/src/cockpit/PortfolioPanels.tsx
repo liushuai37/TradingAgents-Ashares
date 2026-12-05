@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { stockCockpitHref } from "./stock-route";
 import { frameworkName } from "../frameworks/framework-route";
 import { InstrumentPicker } from "../InstrumentPicker";
 import { DisclosureEvidence } from "../PortfolioDisclosures";
 import { AnnouncementCoverage, AnnouncementEvidence } from "../PortfolioAnnouncements";
 import { StrategyRiskLinks } from "../StrategyRiskLinks";
+import { StrategySessionLink } from "./StrategySessionLink";
 import { sessionHref } from "../session-data";
 import { riskHref, type RiskCutoff } from "../risk-data";
 import { request, statusText, taskHref } from "../task-data";
@@ -53,10 +55,6 @@ function Facts({ values }: { values: [string, string][] }) {
     </dl>
   );
 }
-function researchHref(symbol: string, mode: AccountMode) {
-  return "#" + new URLSearchParams({ view: "monitor", symbol, mode });
-}
-
 export function StockCarousel({
   stocks,
   mode,
@@ -73,7 +71,7 @@ export function StockCarousel({
   title: string;
   asOf?: string;
   alerts?: CockpitPortfolio["alerts"];
-  riskLinks?: {back:string;cutoff?:RiskCutoff};
+  riskLinks?: {back:string;cutoff?:RiskCutoff;snapshot?:string};
   allowEdit?: boolean;
   onRemove?: (symbol: string) => void;
   pending?: boolean;
@@ -90,6 +88,7 @@ export function StockCarousel({
     items.findIndex((s) => s.symbol === selected),
   );
   const stock = items[pos];
+  const stockHref = stock && stockCockpitHref({ mode, asOf, ...riskLinks?.cutoff, snapshot: riskLinks?.snapshot }, stock.symbol);
   const next = items.length ? items[(pos + 1) % items.length]?.symbol : undefined;
   useEffect(() => {
     if (paused || interaction || hover || term || items.length < 2 || !next) return;
@@ -162,7 +161,7 @@ export function StockCarousel({
             </div>
           )}
           <div className="cp-stock-head">
-            <a href={researchHref(stock.symbol, mode)}>
+            <a href={stockHref}>
               {stock.name && stock.name + " · "}
               {stock.symbol} ↗
             </a>
@@ -248,7 +247,8 @@ export function StockCarousel({
                       <th>股数</th>
                       <th>剩余成本（元）</th>
                       <th>可卖（股）</th>
-                    {riskLinks && <th>策略风控</th>}
+                      <th>成交归属会话</th>
+                      {riskLinks && <th>策略风控</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -258,6 +258,7 @@ export function StockCarousel({
                         <td>{numberText(s.quantity)}</td>
                         <td>{numberText(s.cost)}</td>
                         <td>{numberText(s.sellableQuantity)}</td>
+                        <td><StrategySessionLink position={s} symbol={stock.symbol} cutoff={riskLinks?.cutoff} /></td>
                         {riskLinks && <td><StrategyRiskLinks scope={{mode,symbol:stock.symbol,strategy:s.strategy,cutoff:riskLinks.cutoff}} back={riskLinks.back} /></td>}
                       </tr>
                     ))}
@@ -267,8 +268,8 @@ export function StockCarousel({
             </details>
           )}
           <nav className="monitor-links">
-            <a href={researchHref(stock.symbol, mode)}>进入个股驾驶舱</a>
-            <a href={sessionHref({ symbol: stock.symbol, asOf })}>研究会话</a>
+            <a href={stockHref}>进入个股驾驶舱</a>
+            {!riskLinks?.cutoff && <a href={sessionHref({ symbol: stock.symbol })}>该股全部研究会话</a>}
             {allowEdit && !stock.required && stock.watchlisted && (
               <button type="button" disabled={pending} onClick={() => onRemove?.(stock.symbol)}>
                 取消关注
@@ -287,10 +288,12 @@ export function PortfolioPanels({
   data,
   editable,
   onChange,
+  snapshotId,
 }: {
   data: CockpitPortfolio;
   editable: boolean;
   onChange: () => void;
+  snapshotId?: string;
 }) {
   const [selected, setSelected] = useState("");
   const [pending, setPending] = useState(false);
@@ -320,6 +323,7 @@ export function PortfolioPanels({
   }
   const a = data.account;
   const riskLinks = {
+    snapshot: snapshotId,
     back:typeof window !== "undefined" ? window.location.hash : "#view=monitor",
     cutoff:editable ? undefined : {asOf:data.asOf,knownAt:data.knownAt},
   };
@@ -356,7 +360,7 @@ export function PortfolioPanels({
               const label = section === "announcements" ? "持仓公告" : section === "disclosures" ? "审计披露" : "规则与报价";
               return (
               <li key={[r.symbol, r.kind, r.at, i].join("-")}>
-                <a href={researchHref(r.symbol, data.mode)}>{r.symbol}</a>　{r.message}{" "}
+                <a href={stockCockpitHref({mode:data.mode, asOf:data.asOf, ...riskLinks.cutoff, snapshot:snapshotId},r.symbol)}>{r.symbol}</a>　{r.message}{" "}
                 {r.at && <small>{momentText(r.at)}</small>}
                 {r.strategy && <> · <a href={riskHref(
                   {mode:data.mode,symbol:r.symbol,strategy:r.strategy,cutoff:riskLinks.cutoff},

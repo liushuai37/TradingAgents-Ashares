@@ -3,6 +3,10 @@ import { parseHistory } from "./history-query";
 import type { ResearchInput, TaskStatus } from "./task-data";
 
 export const sessionsApi = "/api/research/sessions";
+export function sessionSource(source: string) {
+  return ({ MANUAL: "手动发起", AUTO_SIGNAL: "自动研究信号", TRADE_IMPORT: "成交补录",
+    SIGNAL: "信号触发", SIGNAL_TRIGGER: "信号触发" } as Record<string, string>)[source] ?? source;
+}
 export type ResearchSession = {
   id: string;
   symbol: string | null;

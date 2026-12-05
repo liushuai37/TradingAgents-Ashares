@@ -1,7 +1,7 @@
 """Freeze the investment desk at genuine knowledge boundaries, independent of licensed data."""
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -68,6 +68,40 @@ class CockpitPortfolio(unittest.TestCase):
         self.assertEqual(strategies(self.view()), ["乙"])
         self.assertEqual(strategies(self.view(mode="tushare")), [])
         self.assertEqual(read_captured(self.store, frozen["id"]), frozen)
+
+    def test_strategy_ownership_comes_from_the_open_cycle_at_the_cutoff(self):
+        def session(source):
+            with self.store._write() as conn:
+                return self.store._create_session(conn, {"mode":"offline", "symbol":self.stock},
+                    datetime.now(timezone.utc).isoformat(), source=source)
+
+        def trade(key, sid, strategy, side, day):
+            return record_fill(self.store, key, Fill(mode="offline", symbol=self.stock, sessionId=sid,
+                strategy=strategy, date=date.fromisoformat(day), time="10:00", side=side,
+                quantity=100, price="9", fees="0"))
+
+        def owners(view):
+            stock, = view["holdings"]
+            return {p["strategy"]: (p["sessionId"],p["openingTradeId"],p["sessionSource"],p["sessionLinkReason"])
+                    for p in stock["strategies"]}
+
+        old = session("MANUAL")
+        first = trade("value-open", old, "价值", "buy", "2025-01-02")
+        trend = session("AUTO_SIGNAL")
+        second = trade("trend-open", trend, "趋势", "buy", "2025-01-02")
+        cut = datetime.now(timezone.utc)
+        with patch("server.cockpit_market.market_view", return_value={"indices":[], "venues":[]}):
+            frozen = capture(self.store, Capture(mode="offline", asOf=self.day, knownAt=cut))
+        trade("value-close", old, "价值", "sell", "2025-01-03")
+        new = session("MANUAL")
+        third = trade("value-reopen", new, "价值", "buy", "2025-01-06")
+        session("AUTO_SIGNAL")  # Independently triggered research on the same stock has no trade link.
+        prior = {"价值":(old,first["id"],"MANUAL","explicit"),"趋势":(trend,second["id"],"AUTO_SIGNAL","explicit")}
+        self.assertEqual(owners(self.view(at=cut)), prior)
+        self.assertEqual(owners(read_captured(self.store, frozen["id"])["portfolio"]), prior)
+        live = self.view()
+        self.assertEqual(owners(live), {**prior,"价值":(new,third["id"],"MANUAL","explicit")})
+        self.assertEqual(set(live["holdings"][0]["sessionIds"]), {trend,new})
 
     def test_one_account_real_prices_obligations_and_knowledge(self):
         start = datetime.now(timezone.utc)

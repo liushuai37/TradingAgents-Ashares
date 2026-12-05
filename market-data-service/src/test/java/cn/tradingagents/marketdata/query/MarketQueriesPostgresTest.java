@@ -43,6 +43,31 @@ class MarketQueriesPostgresTest {
     }
 
     @Test
+    void observedQuotesSurviveMissingCalendarButRespectRevisionsAndRetractions() {
+        String stock = "920000.BJ";
+        var first = new HashMap<>(quote("20251201", "8.5"));
+        first.put("ts_code", stock);
+        first.put("amount", "12.345");
+        var second = new HashMap<>(first);
+        second.put("trade_date", "20251202");
+        publisher.publish("daily-test", "daily", List.of(first, second));
+        var selection = Map.of("symbols", stock, "from", "2025-12-01", "to", "2025-12-02", "pageSize", "1");
+        assertEquals(0, daily(selection).path("rows").size());
+        var args = with(selection, "projection", "observed-bars-v1");
+        var head = daily(args);
+        assertEquals(stock, head.at("/rows/0/symbol").asText());
+        assertEquals("12345", new java.math.BigDecimal(head.at("/rows/0/bar/amountCny").asText()).stripTrailingZeros().toPlainString());
+        assertFalse(head.at("/rows/0/barAvailableAt").asText().isBlank());
+        String frozen = head.path("dataVersion").asText();
+        publisher.publish("daily-test", "daily", List.of(Map.of("ts_code", stock, "trade_date", "20251202", "is_retracted", "true")));
+        var pinned = daily(with(args, "cursor", head.path("nextCursor").asText()));
+        assertEquals("2025-12-02", pinned.at("/rows/0/tradeDate").asText());
+        assertEquals(frozen, pinned.path("dataVersion").asText());
+        assertTrue(daily(args).path("nextCursor").isNull());
+        assertThrows(QueryException.class, () -> daily(with(args, "symbols", STOCK + "," + stock)));
+    }
+
+    @Test
     void cockpitJoinsOnlyVisibleScopedObservationsAtBothClocks() {
         String day="20241112", prior="20241111", index="000001.SH";
         for(String symbol:List.of(STOCK,"900001.SH"))

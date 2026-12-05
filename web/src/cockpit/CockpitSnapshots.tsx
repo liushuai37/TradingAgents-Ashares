@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../task-data";
 import type { CockpitPortfolio, MarketOverview } from "./cockpit-data";
+import { publishCockpitUrl } from "./stock-route";
 
 type Mode = "offline" | "tushare";
 type Entry = { id: string; mode: Mode; asOf: string; capturedAt: string; knownAt: string };
@@ -45,9 +46,13 @@ export function CockpitSnapshots({
       p.set("snapshot", value.id);
       p.set("asOf", value.asOf);
       p.set("mode", value.mode);
-    } else p.delete("snapshot");
+      p.set("knownAt", value.knownAt);
+    } else {
+      p.delete("snapshot");
+      p.delete("knownAt");
+    }
     url.hash = p.toString();
-    window.history.replaceState(window.history.state, "", url);
+    publishCockpitUrl(url.hash);
   };
   async function load(pathname: string, options?: RequestInit) {
     action.current?.abort();

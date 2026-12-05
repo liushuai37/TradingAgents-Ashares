@@ -66,6 +66,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#position-announcements">21. 持仓股公告与自动研究证据</a></li>
 <li><a href="#market-close">22. 全市场收盘量能与指数分时</a></li>
 <li><a href="#trade-corrections">23. 成交更正与账本回放</a></li>
+<li><a href="#historical-stock">24. 从驾驶舱回看一只股票</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -846,6 +847,19 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <tr><th scope="row">甲买价误录 9.17 元</th><td>8,166.00 元</td><td>917.50 元</td><td>−8.50 元</td><td>908.00 元</td></tr>
 <tr><th scope="row">甲买价更正为 9.07 元</th><td>8,186.00 元</td><td>907.50 元</td><td>+1.50 元</td><td>908.00 元</td></tr>
 </tbody></table></div>
+</section>
+<a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="historical-stock"><h2 id="historical-stock">24. 从驾驶舱回看一只股票</h2>
+<p>在驾驶舱选择账户和观察日，然后按名称、拼音或股票代码进入个股。搜索、持仓和关注股入口传递同一观察范围。分享个股链接或返回全市场时，地址中保留账户、观察日期、知识截止时间和所选快照。</p>
+<p>个股页按指定时点读取近 30 个自然日内已发布的未复权日 K，以及当时可核实的研究框架观察。成交量以手、成交额以元展示。冻结驾驶舱使用原快照记录的市场版本和账户摘要。旧快照缺少行情版本时，页面说明原因。选择「查看截至现在的补采行情」可将同一观察日的市场行情与后来的补采结果对照，返回原观察时点仍可核查当初依据。</p>
+<p>持仓卡按策略显示开仓成交关联的研究会话。该策略平仓后再次买入，可在新持仓周期关联另一会话。同股其他策略和后来触发的自动研究各自保留原归属。历史入口携带原知识时点；旧快照没有保存归属时，页面标记「未留存归属」。</p>
+<h3>2026 年 12 月 2 日的个股回看</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">可见时点（上海）</th><th scope="col">市场发布水位</th><th scope="col">工行 601398.SH</th><th scope="col">五粮液 000858.SZ</th><th scope="col">北交所 920000.BJ</th></tr></thead><tbody>
+<tr><th scope="row">12 月 2 日日终</th><td>尚无发布</td><td>0 根</td><td>0 根</td><td>0 根</td></tr>
+<tr><th scope="row">12 月 6 日 03:55</th><td>32</td><td>22 根，12 月 2 日收 9.10 元</td><td>0 根</td><td>0 根</td></tr>
+<tr><th scope="row">12 月 6 日 04:16</th><td>40</td><td>22 根，12 月 2 日收 9.10 元</td><td>2 根，12 月 2 日收 74.12 元</td><td>2 根，12 月 2 日收 10.12 元</td></tr>
+</tbody></table></div>
+<p>表中根数对应 11 月 3 日至 12 月 2 日的显示窗口。个股页用 <code>observed-bars-v1</code> 按股票分表读取该水位已发布的真实日线；缺少交易日历的日期也可核对已成交的报价。水位 40 的 12 月 1 日和 2 日开、高、低、收、量、额已与当日原始行情包逐项核对。<a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=601398.SH&amp;mode=tushare&amp;asOf=2026-12-02">打开工行原日末视图</a> · <a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=000858.SZ&amp;mode=tushare&amp;asOf=2026-12-02&amp;knownAt=2026-12-05T20%3A16%3A15.557118Z">打开五粮液补采后视图</a></p>
 </section>
 </main></div>
 </body>

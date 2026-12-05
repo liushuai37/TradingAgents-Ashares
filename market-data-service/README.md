@@ -134,6 +134,7 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318'
 | GET `/v1/market/daily-collection` | `tradeDate=YYYY-MM-DD`。读取采集器、交易所日历、三类日终任务的完成进度、库存和异常样本 |
 | GET `/v1/market/collection-progress` | `tradeDate,dataset`，类型取 `daily,adj_factor,suspend_d,minute` 之一。可按完整股票代码或数字前缀 `symbol`、结果 `result=all/success/failed/unfinished` 筛选，`offset,limit` 分页（默认 20，上限 50，0 只取概览）。返回全组进度及当页逐股的执行结果、时间和最近五次尝试。 |
 | GET `/v1/market/daily-bars` | `symbols,from,to`。返回原价、成交股数、元、复权因子和覆盖情况。单股加 `projection=source-tables-v1&part=daily` 可取冻结源表字段，另支持 `trade_cal,adj_factor,suspend_d` |
+| GET `/v1/market/daily-bars?projection=observed-bars-v1` | 单股按 `dataVersion` 读取实际发布的未复权 OHLC、成交股数和手数、人民币成交额。每行带来源、修订号和首次可见时刻。缺少交易所日历时也能读取已发布的报价；停牌和缺数日不会生成价格行。交易日覆盖率另由默认日线视图核对。 |
 | GET `/v1/market/intraday-minutes` | `tradeDate,symbols,mode=snapshot`。读取全部快照页后，用末页 `resumeCursor` 作 `mode=changes` 的 `cursor`，按发布顺序读取新增、更正和撤回 |
 | POST / GET `/v1/market/intraday-minutes/recovery` | POST 传查询参数 `symbol,from,to`，请求最多 31 个已收盘的自然日。GET 传 `symbol,tradeDate`，读取补数状态、来源、摘要及可用记录 |
 | GET `/v1/market/indices` | 指数目录。可按 `symbols` 或 `kind=broad`、`kind=sw_l1` 筛选 |

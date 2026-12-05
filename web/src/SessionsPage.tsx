@@ -8,7 +8,7 @@ import { manualSymbol } from "./instrument-search";
 import { SessionJournal } from "./SessionJournal";
 import { SessionProposals } from "./SessionProposals";
 import { SessionTrades } from "./SessionTrades";
-import { followupIntent, type ResearchSession, sessionHref, sessionRoute, sessionsApi } from "./session-data";
+import { followupIntent, type ResearchSession, sessionHref, sessionRoute, sessionSource, sessionsApi } from "./session-data";
 import { activeTask, modeText, request, statusText, type Task, taskHref } from "./task-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
 import { parseSearch, runSearchHref } from "./research-history";
@@ -24,19 +24,6 @@ const clock = new Intl.DateTimeFormat("zh-CN", {
 });
 function timeLabel(value: string | null | undefined) {
   return value && Number.isFinite(Date.parse(value)) ? clock.format(new Date(value)) : "未记录";
-}
-function sessionSource(source: string) {
-  return (
-    (
-      {
-        MANUAL: "手动发起",
-        AUTO_SIGNAL: "自动研究信号",
-        TRADE_IMPORT: "成交补录",
-        SIGNAL: "信号触发",
-        SIGNAL_TRIGGER: "信号触发",
-      } as Record<string, string>
-    )[source] ?? source
-  );
 }
 function stateLabel(session: ResearchSession) {
   if (session.archivedAt) return "已归档";

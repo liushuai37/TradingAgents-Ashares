@@ -82,7 +82,9 @@ export type CockpitStock = {
     quotedAt?: string | null;
   } | null;
   frameworks: { frameworkId: string; samplingPeriod: string; instanceId: string }[];
-  strategies: { strategy: string; quantity: MaybeNumber; cost: MaybeNumber; sellableQuantity: MaybeNumber }[];
+  strategies: { strategy: string; quantity: MaybeNumber; cost: MaybeNumber; sellableQuantity: MaybeNumber;
+    sessionId?: string | null; sessionSource?: string | null; sessionLinkReason?: string | null;
+    openingTradeId?: string | null }[];
   monitorStatus: string | null;
   required: boolean | null;
   sessionIds: string[];
@@ -144,8 +146,9 @@ export function initialScope(hash: string, today = shanghaiToday()) {
     snapshot: p.get("snapshot") || undefined,
   };
 }
-export function livePaths(mode: AccountMode, day: string, today = shanghaiToday()) {
-  const historical = day < today ? { knownAt: day + "T23:59:59.999999+08:00" } : undefined;
+export function livePaths(mode: AccountMode, day: string, today = shanghaiToday(), cutoff?: string) {
+  const knownAt = cutoff || (day < today ? day + "T23:59:59.999999+08:00" : undefined);
+  const historical = knownAt ? { knownAt } : undefined;
   return {
     market: "/api/market-monitor/cockpit/market?" + new URLSearchParams({ tradeDate: day, ...historical }),
     portfolio: "/api/cockpit/portfolio?" + new URLSearchParams({ mode, asOf: day, ...historical }),

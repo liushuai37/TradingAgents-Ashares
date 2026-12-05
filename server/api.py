@@ -25,6 +25,7 @@ from .research_notifications import monitor_notifications, router as notificatio
 from .chart_layers import router as chart_router
 from .cockpit_archive import router as cockpit_archive_router
 from .cockpit_market import router as cockpit_market_router
+from .cockpit_stock import router as cockpit_stock_router
 from .cockpit_portfolio import router as cockpit_portfolio_router
 from .cycle_improvements import router as cycle_improvements_router
 from .cycle_proposals import router as cycle_proposals_router
@@ -182,6 +183,7 @@ app.include_router(automatic_router)
 app.include_router(notification_router)
 app.include_router(cockpit_archive_router)
 app.include_router(cockpit_market_router)
+app.include_router(cockpit_stock_router)
 app.include_router(cockpit_portfolio_router)
 app.include_router(chanlun_router)
 app.include_router(market_collection_router)

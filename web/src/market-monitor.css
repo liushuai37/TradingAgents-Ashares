@@ -79,6 +79,10 @@
 .monitor-digest {
   overflow-wrap: anywhere;
 }
+.stock-observation-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .collection-toolbar,
 .collection-exchanges {
   display: flex;

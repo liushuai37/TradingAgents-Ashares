@@ -230,6 +230,39 @@ final class DailyQueries {
         return closed > 0 && unpublished + unknown == 0 ? "closed" : "unpublished";
     }
 
+    /** Actual quotes at the requested release, independently of venue calendar and archive certification. */
+    void observedBars(QueryPage page, String symbol) {
+        page.bind.addValue("symbol", symbol);
+        List<String> keys = page.keys(1);
+        String after = "";
+        if (!keys.isEmpty()) {
+            page.bind.addValue("afterDay", LocalDate.parse(keys.get(0)));
+            after = " AND b.trade_date > :afterDay";
+        }
+        var rows = sql.query("""
+            SELECT d.*,s.source,p.visibility_observed_at
+            FROM md.instrument i JOIN md.instrument_route r USING(instrument_id)
+            JOIN LATERAL (
+                SELECT DISTINCT ON(b.trade_date) b.*
+                FROM md.daily_bar_rev b WHERE b.instrument_id=r.instrument_id AND b.shard_id=r.shard_id
+                  AND b.release_id<=:w AND b.trade_date BETWEEN :start AND :end
+            """ + after + """
+                ORDER BY b.trade_date,b.release_id DESC
+            ) d ON NOT d.is_retracted
+            JOIN md.source_batch s ON s.batch_id=d.batch_id JOIN md.publication p ON p.release_id=d.release_id
+            WHERE i.symbol=:symbol ORDER BY d.trade_date LIMIT :take
+            """, page.bind, (rs, i) -> {
+            String day = rs.getString("trade_date");
+            var bar = prices(rs);
+            bar.put("volumeLots", rs.getString("volume_lots"));
+            return new QueryPage.Row(Map.of("symbol", symbol, "tradeDate", day, "bar", bar,
+                    "barSource", rs.getString("source"), "barRelease", rs.getLong("release_id"),
+                    "barAvailableAt", QueryPage.observed(MinuteQueries.instant(rs, "visibility_observed_at"))),
+                    List.of(day));
+        });
+        page.finish(rows, QueryCursor.Mode.PAGE, false);
+    }
+
     void daily(QueryPage page) {
         String after = "";
         List<String> keys = page.keys(2);

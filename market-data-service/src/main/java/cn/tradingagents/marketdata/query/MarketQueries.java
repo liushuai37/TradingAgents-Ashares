@@ -77,6 +77,10 @@ public class MarketQueries {
         }
         page.result.put("units", Map.of("prices", "CNY", "volumeLots", "lot", "volumeShares", "share",
                 "amountThousandCny", "thousand_CNY", "amountCny", "CNY", "timezone", "Asia/Shanghai"));
+        if (query.observedBars()) {
+            dailyQueries.observedBars(page, symbols.get(0));
+            return page.result;
+        }
         dailyQueries.coverage(page, symbols);
         if (query.part() == null) dailyQueries.daily(page);
         else dailyQueries.projection(page, symbols.get(0), query.part());

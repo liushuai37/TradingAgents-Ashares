@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { publishCockpitUrl } from "./stock-route";
 import { isCalendarDate } from "../../../src/contracts/dates";
 import { shanghaiToday } from "../dataset-query";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
@@ -36,6 +37,7 @@ export function Cockpit({ hash = "" }: { hash?: string }) {
   const [initial] = useState(() => initialScope(hash));
   const [mode, setMode] = useState<AccountMode>(initial.mode);
   const [day, setDay] = useState(initial.asOf);
+  const [cutoff, setCutoff] = useState(new URLSearchParams(hash.slice(1)).get("knownAt") ?? "");
   const [awaitingArchive, setAwaitingArchive] = useState(!!initial.snapshot);
   const [frozen, setFrozen] = useState<FrozenCockpit | null>(null);
   const [visible, setVisible] = useState(
@@ -50,8 +52,8 @@ export function Cockpit({ hash = "" }: { hash?: string }) {
   }, []);
   const live = !frozen && !awaitingArchive;
   const today = shanghaiToday();
-  const paths = livePaths(mode, day, today);
-  const poll = live && visible && day === today;
+  const paths = livePaths(mode, day, today, cutoff);
+  const poll = live && visible && day === today && !cutoff;
   const market = useMonitorSnapshot<MarketOverview>(live ? paths.market : null, poll);
   const portfolio = useMonitorSnapshot<CockpitPortfolio>(live ? paths.portfolio : null, poll);
   const mkt = frozen ? frozen.market : live ? market.data : undefined;
@@ -61,16 +63,20 @@ export function Cockpit({ hash = "" }: { hash?: string }) {
     if (!isCalendarDate(nextDay) || nextDay > today) return;
     setMode(nextMode);
     setDay(nextDay);
+    setCutoff("");
     setInitialId(undefined);
     setFrozen(null);
     setAwaitingArchive(false);
     const h = new URLSearchParams({ view: "monitor", mode: nextMode, asOf: nextDay });
-    window.history.replaceState(window.history.state, "", "#" + h);
+    publishCockpitUrl("#" + h);
   }
   function open(archive: FrozenCockpit | null) {
     setAwaitingArchive(false);
     setFrozen(archive);
-    if (!archive) setInitialId(undefined);
+    if (!archive) {
+      setInitialId(undefined);
+      setCutoff("");
+    }
     if (archive) {
       setMode(archive.mode);
       setDay(archive.asOf);
@@ -108,7 +114,7 @@ export function Cockpit({ hash = "" }: { hash?: string }) {
               ? "冻结于 " + momentText(frozen.capturedAt)
               : awaitingArchive
                 ? "正在打开历史快照"
-                : day === today
+                : cutoff ? "知识截止 " + momentText(cutoff) + "（上海）" : day === today
                   ? "今日观察 · 上海时间"
                   : "历史观察 · 当日上海时间日终截止"}
           </small>
@@ -141,7 +147,8 @@ export function Cockpit({ hash = "" }: { hash?: string }) {
         <PortfolioPanels
           key={mode + day + (frozen?.id ?? "live")}
           data={account}
-          editable={live && day === today}
+          editable={live && day === today && !cutoff}
+          snapshotId={frozen?.id}
           onChange={portfolio.refresh}
         />
       ) : live ? (

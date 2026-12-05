@@ -10,12 +10,12 @@ from sqlalchemy import func, select
 from .framework_instances import instance_changes, instances
 from .market_collection import SHANGHAI
 from .portfolio import Mode, check_day, portfolio, rounded
-from .portfolio_sessions import monitor_changes, monitor_samples, sample_state, set_monitor
+from .portfolio_sessions import monitor_changes, monitor_samples, sample_state, set_monitor, trade_links
 from .position_disclosures import disclosure_overview
 from .position_announcements import announcement_overview
 from .position_exit import exit_overview
-from .position_risk import risk_overview
-from .store import events, extension_evidence, run_checkpoints, session_runs, task_states, tasks
+from .position_risk import _load_positions, risk_overview
+from .store import events, extension_evidence, research_sessions, run_checkpoints, session_runs, task_states, tasks
 
 router = APIRouter(prefix="/api/cockpit")
 Stock = Annotated[str, Path(pattern=r"^[0-9]{6}\.(?:SH|SZ|BJ)$")]
@@ -178,6 +178,34 @@ _WARNINGS = {
 }
 
 
+def _strategy_sessions(conn, mode, day, at, strategies):
+    symbols = {p["symbol"] for p in strategies if (p["quantity"] or 0) > 0}
+    positions = _load_positions(conn, mode, symbols, day, at) if symbols else {}
+    cycles = {p["cycle"] for p in positions.values() if p["verified"] and p["cycle"]}
+    sessions = {}
+    if cycles:
+        details = select(trade_links.c.trade, trade_links.c.reason, research_sessions).join(
+            research_sessions, research_sessions.c.id == trade_links.c.session_id
+        ).where(trade_links.c.trade.in_(cycles), research_sessions.c.mode == mode)
+        sessions = {row.trade: row for row in conn.execute(details)}
+    grouped = defaultdict(list)
+    for strategy in strategies:
+        symbol = strategy["symbol"]
+        current = positions.get((symbol, strategy["strategy"]))
+        owner = None
+        if current and current["verified"] and current["quantity"] == strategy["quantity"]:
+            row = sessions.get(current["cycle"])
+            if row and row.id == current["session"] and row.symbol == symbol:
+                created = _ts(row.created_at)
+                if created and created <= at:
+                    owner = row
+        grouped[symbol].append({**strategy, "sessionId": owner.id if owner else None,
+                                "sessionSource": owner.source if owner else None,
+                                "sessionLinkReason": owner.reason if owner else None,
+                                "openingTradeId": owner.trade if owner else None})
+    return grouped
+
+
 def portfolio_section(store, mode, as_of: date, known_at: datetime | None = None):
     if mode not in ("offline", "tushare"):
         raise HTTPException(422, "请选择离线或正式行情账本。")
@@ -196,19 +224,12 @@ def portfolio_section(store, mode, as_of: date, known_at: datetime | None = None
         frameworks = _frameworks(conn, symbols, stamp)
         signals = _signals(conn, mode, day, at, symbols)
         activity = _recent_activity(conn, mode, day, at)
+        strategies = _strategy_sessions(conn, mode, as_of, at, book["strategyPositions"])
         alerts = risk_overview(conn, mode, as_of, at, book["strategyPositions"])
         alerts.extend(exit_overview(conn, mode, as_of, at, book["strategyPositions"]))
         alerts.extend(disclosure_overview(conn, mode, as_of, at, book["strategyPositions"]))
         alerts.extend(announcement_overview(conn, mode, as_of, at, book["strategyPositions"]))
 
-    strategies = defaultdict(list)
-    for position in book["strategyPositions"]:
-        strategies[position["symbol"]].append(position)
-    session_balances = defaultdict(lambda: defaultdict(int))
-    for trade in book["trades"]:
-        sid, qty = trade.get("sessionId"), trade["quantity"]
-        if sid:
-            session_balances[trade["symbol"]][sid] += qty if trade["side"] == "buy" else -qty
     cash, totals = book["account"], book["totals"]
     nav, market_value = cash["totalAssets"], totals["value"]
     account = {k: cash[k] for k in ("currency", "openingKnown", "cash", "netFunding", "totalAssets",
@@ -233,7 +254,7 @@ def portfolio_section(store, mode, as_of: date, known_at: datetime | None = None
         row.update(symbol=symbol, quantity=quantity, required=required, quote=quote, changePct=_quote_change(quote),
                    watchlisted=bool(cfg.get("enabled") and not required), monitorStatus=status,
                    monitoredAt=sample.get("checkedAt") if sample else None,
-                   strategies=strategies[symbol], sessionIds=sorted(s for s,n in session_balances[symbol].items() if n > 0),
+                   strategies=strategies[symbol], sessionIds=sorted({s["sessionId"] for s in strategies[symbol] if s["sessionId"]}),
                    frameworks=frameworks[symbol], signal=signal)
         warning = _WARNINGS.get(status)
         if status == "prior_close" and sample and sample.get("quote", {}).get("minuteMissing"):
