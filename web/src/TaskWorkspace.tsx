@@ -29,6 +29,7 @@ import { ResearchFlow } from "./ResearchFlow";
 import { TaskConfigSummary } from "./ResearchSettings";
 import { reviewLink } from "./review-data";
 import { SpecialistEvidence } from "./SpecialistEvidence";
+import { sessionHref } from "./session-data";
 import { TaskActions } from "./TaskActions";
 import {
   datasetHref,
@@ -262,6 +263,8 @@ export function TaskWorkspace({
       </p>
     );
   const info = task.input;
+  const question = info.question || "原问题未记录";
+  const completedAt = events.findLast(({ event }) => event.type === "turn.completed")?.ts;
   const endedWithoutReport = task.status === "failed" || task.status === "cancelled";
   const firstParagraph = report?.parts.find((part) => part.kind === "paragraph");
   const tabs = [
@@ -293,9 +296,9 @@ export function TaskWorkspace({
           )}
         </div>
         <div className="banner-title">
-          <h1>{info.question.length > 100 ? `${info.question.slice(0, 100)}…` : info.question}</h1>
+          <h1>{question.length > 100 ? `${question.slice(0, 100)}…` : question}</h1>
         </div>
-        {info.question.length > 100 && (
+        {question.length > 100 && (
           <details className="full-question">
             <summary>完整研究问题</summary>
             <p>{info.question}</p>
@@ -319,6 +322,19 @@ export function TaskWorkspace({
             复用研究条件
           </button>
           <TaskActions task={task} onCreate={onCreate} onUpdate={updateTask} />
+          {task.sessionId && (
+            <a className="repeat-button" href={sessionHref({ session: task.sessionId })}>
+              所属研究会话{task.runNumber ? ` · 第 ${task.runNumber} 轮` : ""}
+            </a>
+          )}
+          {view === "report" && task.sessionId && completedAt && info.date && info.symbol !== "A股市场" && (
+            <a
+              className="repeat-button"
+              href={sessionHref({ session: task.sessionId, asOf: info.date, knownAt: completedAt })}
+            >
+              报告生成时已知的持仓
+            </a>
+          )}
           {task.status === "succeeded" && (
             <a className="repeat-button" href={reviewLink("replay", { task: task.id })}>
               回放与评估

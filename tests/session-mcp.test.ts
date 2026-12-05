@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { ExtensionSnapshot } from "../src/web/evidence.js";
+import { openSessionMcp } from "../src/web/extensions/mcp.js";
+import { runResearch } from "../src/web/research.js";
+
+const script = fileURLToPath(new URL("../src/web/extensions/mcp-session-server.ts", import.meta.url));
+const asOf = "2026-12-02";
+const scope = { sessionId: "session-a", asOf };
+const prefix = "/api/research/sessions/session-a/archive/run-now";
+
+test("archive MCP pins its external scope, rejects later dates and bounds content", async () => {
+  const requests: string[] = [];
+  const http = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    requests.push(url.pathname + url.search);
+    if (url.pathname === prefix) res.end(JSON.stringify({ ...scope, symbol: "601398.SH", runCount: 2 }));
+    else if (url.pathname === `${prefix}/history`) {
+      res.end(
+        JSON.stringify({
+          ...scope,
+          runs: [{ runId: "r1", date: asOf, question: "观察收盘价", status: "succeeded" }],
+          nextOffset: 1,
+        }),
+      );
+    } else if (url.pathname === `${prefix}/runs/r1/report`) {
+      res.end(JSON.stringify({ ...scope, runId: "r1", date: asOf, items: ['"报告片段"'], nextOffset: null }));
+    } else if (url.pathname === `${prefix}/runs/r1/evidence`) {
+      res.end(
+        JSON.stringify({
+          ...scope,
+          sessionId: "session-b",
+          runId: "r1",
+          date: asOf,
+          items: ["private"],
+          nextOffset: null,
+        }),
+      );
+    } else if (url.pathname === `${prefix}/runs/large/evidence`) {
+      res.end(
+        JSON.stringify({
+          ...scope,
+          runId: "large",
+          date: asOf,
+          items: ["a".repeat(66000)],
+          nextOffset: null,
+        }),
+      );
+    } else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const address = http.address();
+  assert.ok(address && typeof address !== "string");
+  const env = {
+    RESEARCH_CONSOLE_URL: `http://127.0.0.1:${address.port}`,
+    RESEARCH_SESSION_ID: scope.sessionId,
+    RESEARCH_AS_OF: asOf,
+    RESEARCH_RUN_ID: "run-now",
+    TRADINGAGENTS_MODEL: "archive-test",
+    TRADINGAGENTS_BASE_URL: "http://127.0.0.1:19191/v1",
+    TRADINGAGENTS_HOME: fileURLToPath(new URL("./nonexistent-model-home", import.meta.url)),
+    TUSHARE_TOKEN: "local-test",
+  };
+  const client = new Client({ name: "archive-test", version: "1" });
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--no-env-file", script],
+        env,
+      }),
+    );
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+      "query_account_assets",
+      "query_evidence",
+      "query_monitor_status",
+      "query_positions",
+      "query_reports",
+      "query_session",
+      "query_session_history",
+      "query_trades",
+    ]);
+    assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
+    assert.equal((await call("query_session", {})).structuredContent?.runCount, 2);
+    assert.equal(
+      (await call("query_session_history", { offset: 0, limit: 1 })).structuredContent?.nextOffset,
+      1,
+    );
+    assert.deepEqual((await call("query_reports", { runId: "r1" })).structuredContent?.items, ['"报告片段"']);
+    const requested = requests.length;
+    for (const input of [{ sessionId: "session-b" }, { anchor: "r2" }, { asOf: "2026-12-03" }]) {
+      assert.equal((await call("query_session", input)).isError, true);
+    }
+    assert.equal((await call("query_reports", { runId: "../outside" })).isError, true);
+    assert.equal(requests.length, requested);
+    for (const runId of ["r1", "large", "external"]) {
+      const rejected = await call("query_evidence", { runId });
+      assert.equal(rejected.isError, true);
+      assert.doesNotMatch(JSON.stringify(rejected), /private/);
+    }
+    assert.ok(requests.every((url) => url.startsWith(prefix) && url.includes(`asOf=${asOf}`)));
+
+    const saved = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
+    Object.assign(process.env, env);
+    try {
+      assert.throws(() => openSessionMcp("2026-11-30"), /授权日期/);
+      const connection = await openSessionMcp(asOf);
+      assert.ok(connection);
+      try {
+        const query = connection.tools.find((tool) => tool.name === "query_session_history");
+        assert.ok(query && query.kind === "data");
+        const answer = await query.run({ limit: 1 }, { signal: new AbortController().signal });
+        assert.equal(answer.provenance.source, "MCP:research-session-archive");
+      } finally {
+        await connection.close();
+      }
+      const originalLease = process.env.RESEARCH_PROPOSAL_LEASE;
+      try {
+        process.env.RESEARCH_PROPOSAL_LEASE = "test-fixture";
+        const supervised = await openSessionMcp(asOf);
+        assert.ok(supervised);
+        try {
+          const drafts = supervised.tools.filter((tool) => tool.name.startsWith("record_"));
+          assert.deepEqual(drafts.map((tool) => tool.name).sort(), ["record_cash_flow", "record_trade"]);
+          assert.ok(drafts.every((tool) => !tool.parallelSafe));
+          assert.ok(supervised.tools.every((tool) => !tool.name.includes("confirm")));
+        } finally {
+          await supervised.close();
+        }
+      } finally {
+        if (originalLease === undefined) delete process.env.RESEARCH_PROPOSAL_LEASE;
+        else process.env.RESEARCH_PROPOSAL_LEASE = originalLease;
+      }
+      // Exercise the normal model-facing entry and confirm the resulting Run retains the historical lookup.
+      const originalFetch = globalThis.fetch;
+      let calls = 0;
+      try {
+        globalThis.fetch = async (input, init) => {
+          if (String(input) === `${env.TRADINGAGENTS_BASE_URL}/models`)
+            return Response.json({ data: [{ id: env.TRADINGAGENTS_MODEL, max_model_len: 64000 }] });
+          assert.equal(String(input), `${env.TRADINGAGENTS_BASE_URL}/chat/completions`);
+          const request = JSON.parse(String(init?.body));
+          const first = ++calls === 1;
+          if (first) {
+            const offered = request.tools.map((t: { function: { name: string } }) => t.function.name);
+            assert.ok(tools.every((t) => offered.includes(t.name)));
+          } else assert.match(JSON.stringify(request.messages), /报告片段/);
+          const delta = first
+            ? {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "lookup",
+                    type: "function",
+                    function: { name: "query_reports", arguments: JSON.stringify({ runId: "r1" }) },
+                  },
+                ],
+              }
+            : { content: "# 历史报告复核\n\n已获取首轮报告 [e1]。" };
+          const chunks = [
+            { choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }] },
+            { choices: [{ index: 0, delta: {}, finish_reason: first ? "tool_calls" : "stop" }] },
+          ];
+          return new Response(
+            `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`,
+            { headers: { "Content-Type": "text/event-stream" } },
+          );
+        };
+        const retained: ExtensionSnapshot[] = [];
+        const report = await runResearch(
+          { mode: "tushare", symbol: "601398.SH", date: asOf, question: "复核首轮报告" },
+          (_event, _s, _t, _c, _m, extension) => {
+            if (extension) retained.push(extension);
+          },
+        );
+        assert.equal(calls, 2);
+        assert.deepEqual(
+          retained.map((entry) => [entry.tool, entry.evidence, entry.source]),
+          [["query_reports", "e1", "MCP:research-session-archive"]],
+        );
+        assert.equal(report.title, "历史报告复核");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  } finally {
+    await client.close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});

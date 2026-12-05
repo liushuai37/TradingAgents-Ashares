@@ -28,6 +28,7 @@ import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-m
 import { EvidenceStore } from "../tools/evidence-store.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
+import type { Tool } from "../tools/tool.js";
 import { tushareDatasetTool } from "../tools/tushare-dataset.js";
 import type { ResearchConfigSnapshot } from "./config-contract.js";
 import {
@@ -42,6 +43,7 @@ import {
   type PriceSeries,
   priceSeries,
 } from "./evidence.js";
+import { openSessionMcp } from "./extensions/mcp.js";
 import { relativeCloses } from "./relative-closes.js";
 import { routeBindings } from "./runtime-settings.js";
 import { type ResearchSessionContext, sessionHistory } from "./session-context.js";
@@ -189,13 +191,10 @@ async function liveSettings(input: ResearchInput) {
   return { model, settings, options, paths, context };
 }
 
-async function liveEngine({
-  providers,
-  input,
-  evidence,
-  roles,
-  initialHistory,
-}: WorkflowContext): Promise<Engine> {
+async function liveEngine(
+  { providers, input, evidence, roles, initialHistory }: WorkflowContext,
+  archiveTools: readonly Tool[],
+): Promise<Engine> {
   const { model, settings, options, paths, context } = await liveSettings(input);
   const { createEngine } = await import("../engine/factory.js");
   const { symbol, date } = input;
@@ -209,7 +208,7 @@ async function liveEngine({
     evidence,
     ...(initialHistory ? { initialHistory } : {}),
     providers,
-    sourceTools: [dataset, performance, market],
+    sourceTools: [dataset, performance, market, ...archiveTools],
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
     version: VERSION,
@@ -314,9 +313,19 @@ export function researchExtensions() {
       registry.register({
         descriptor,
         hooks: (input) => [generalHook(input)],
-        prepare: async (ctx) => ({
-          engine: ctx.input.mode === "offline" ? offlineEngine(ctx) : await liveEngine(ctx),
-        }),
+        prepare: async (ctx) => {
+          if (ctx.input.mode === "offline") return { engine: offlineEngine(ctx) };
+          const archive = await openSessionMcp(ctx.input.date, ctx.signal);
+          try {
+            const engine = await liveEngine(ctx, archive?.tools ?? []);
+            return archive
+              ? { engine, retainedTools: archive.tools.map((tool) => tool.name), close: archive.close }
+              : { engine };
+          } catch (error) {
+            await archive?.close();
+            throw error;
+          }
+        },
       });
     else throw new Error(`缺少工作流工厂：${descriptor.id}`);
   }

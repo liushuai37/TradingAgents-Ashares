@@ -26,12 +26,17 @@ from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
 from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
+from .portfolio_cash import router as portfolio_cash_router
+from .position_monitor import run_monitor
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
 from .reviews import router as review_router
 from .rotation_watch_service import RotationWatchService
 from .runtime_logs import RuntimeLogs, resolve_log_path
 from .service_logs import ServiceRequestLog, router as service_log_router
+from .session_archive import evidence_bundle, router as session_archive_router
+from .session_portfolio_archive import router as session_portfolio_router
+from .session_proposals import router as session_proposals_router
 from .settings import settings_router, resolve_task_config
 from .store import Store, TERMINAL
 from .worker import Workers, database_url, worker_command
@@ -114,6 +119,7 @@ async def lifespan(app):
         app.state.instruments = InstrumentDirectory(load_instrument_directory, cache_dir=instrument_cache_dir(store.db.url))
         stop = asyncio.Event()
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
+        position_watch = asyncio.create_task(run_monitor(store, stop))
         watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
         app.state.rotation_watch = watch
         watch_task = asyncio.create_task(watch.run())
@@ -123,7 +129,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task)
+            await asyncio.gather(reaper, watch_task, position_watch)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -140,9 +146,13 @@ app.include_router(chanlun_router)
 app.include_router(market_collection_router)
 app.include_router(market_experiment_router)
 app.include_router(research_frameworks_router)
+app.include_router(session_archive_router)
+app.include_router(session_portfolio_router)
+app.include_router(session_proposals_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(portfolio_router)
+app.include_router(portfolio_cash_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):
@@ -274,11 +284,27 @@ def session_history(session_id: str, limit: int = Query(50, ge=1, le=200), offse
     return {"runs": app.state.store.session_history(session_id, limit, offset)}
 
 
+@app.put(SESSIONS + "/{session_id}/archive")
+def archive_session(session_id: str):
+    return app.state.store.archive_session(session_id)
+
+
+@app.get(SESSIONS + "/{session_id}/runs/{run_id}/journal")
+def run_journal(session_id: str, run_id: str, after: int = Query(-1, ge=-1), limit: int = Query(50, ge=1, le=100)):
+    return app.state.store.run_journal(session_id, run_id, after, limit)
+
+
+@app.get(SESSIONS + "/{session_id}/runs/{run_id}/checkpoint")
+def run_checkpoint(session_id: str, run_id: str):
+    return app.state.store.run_checkpoint(session_id, run_id)
+
+
 @app.post(SESSIONS + "/{session_id}/runs", status_code=202)
 def continue_session(session_id: str, data: RunQuestion, request: Request,
                      idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
     store = app.state.store
-    previous = store.session_history(session_id, limit=1)[0]
+    history = store.session_history(session_id, limit=1)
+    previous = history[0] if history else {"input": get_session(session_id), "config": None}
     # An attachment is pinned to its original observation date. A follow-up starts with fresh evidence.
     fields = ("symbol", "mode", "workflowId", "modelProfile", "depth")
     inherited = {k: previous["input"][k] for k in fields if k in previous["input"]}
@@ -330,13 +356,7 @@ def list_tasks(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0
 @app.get(TASKS + "/{task_id}/evidence")
 def get_evidence(task_id: str):
     get_task(task_id)
-    tables = app.state.store.tables(task_id)
-    comparisons = app.state.store.comparisons(task_id)
-    markets = app.state.store.markets(task_id)
-    extensions = app.state.store.extensions(task_id)
-    return {"series": app.state.store.evidence(task_id), **({"tables": tables} if tables else {}),
-            **({"comparisons": comparisons} if comparisons else {}), **({"markets": markets} if markets else {}),
-            **({"extensions": extensions} if extensions else {})}
+    return evidence_bundle(app.state.store, task_id)
 
 
 @app.get(TASKS + "/{task_id}/report")

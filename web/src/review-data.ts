@@ -62,6 +62,8 @@ export type Evaluation = {
 };
 export type Trade = {
   id: string;
+  sessionId?: string;
+  strategy?: string;
   symbol: string;
   mode: string;
   date: string;
@@ -81,7 +83,7 @@ type Holding = {
   symbol: string;
   quantity: number;
   cost: number;
-  averageCost: number;
+  averageCost: number | null;
   realized: number;
   unrealized: number | null;
   value: number | null;
@@ -101,6 +103,21 @@ export type Portfolio = {
   snapshotId: string;
   trades: Trade[];
   positions: Holding[];
+  strategyPositions?: (Holding & { strategy: string; sellableQuantity: number })[];
+  account?: {
+    currency: string;
+    openingKnown: boolean;
+    cash: number | null;
+    netFunding: number;
+    totalAssets: number | null;
+    cashFlows: {
+      id: string;
+      date: string;
+      kind: "opening" | "deposit" | "withdrawal";
+      amount: string;
+      note: string;
+    }[];
+  };
   totals: {
     fees: number;
     netCashFlow: number;

@@ -5,6 +5,7 @@ import {
   BarChartOutlined,
   BookOutlined,
   BranchesOutlined,
+  CommentOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   HeatMapOutlined,
@@ -51,10 +52,12 @@ const PortfolioPage = lazy(() => import("./PortfolioPage").then((m) => ({ defaul
 const RuntimeLogs = lazy(() => import("./RuntimeLogs"));
 const MarketMonitor = lazy(() => import("./MarketMonitor"));
 const FrameworksPage = lazy(() => import("./frameworks/FrameworksPage"));
+const SessionsPage = lazy(() => import("./SessionsPage"));
 const ServiceMetricsMonitor = lazy(() => import("./ServiceMetricsMonitor"));
 const pageTitles = {
   monitor: "全市场监控驾驶舱",
   frameworks: "研究框架",
+  sessions: "研究会话中心",
   "service-metrics": "服务运行监控",
   logs: "运行日志",
   replay: "历史回放与评估",
@@ -185,6 +188,10 @@ function App() {
               <AppstoreOutlined />
               研究工作台
             </a>
+            <a href="#view=sessions" aria-current={page === "sessions" ? "page" : undefined}>
+              <CommentOutlined aria-hidden="true" />
+              研究会话中心
+            </a>
             <a href="#view=history" aria-current={page === "history" ? "page" : undefined}>
               <HistoryOutlined />
               研究记录
@@ -284,6 +291,11 @@ function App() {
             </div>
           )}
           {page === "history" && <HistoryPage key={hash} hash={hash} recent={items} />}
+          {page === "sessions" && (
+            <Suspense fallback={<p role="status">正在打开研究会话…</p>}>
+              <SessionsPage hash={hash} onCreate={created} />
+            </Suspense>
+          )}
           {page === "frameworks" && (
             <Suspense fallback={<p role="status">正在打开研究框架…</p>}>
               <FrameworksPage hash={hash} />

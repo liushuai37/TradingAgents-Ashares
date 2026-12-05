@@ -1,0 +1,143 @@
+"""A research Run drafts ledger entries. Only a separate operator decision can book one."""
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from pydantic import ValidationError
+from sqlalchemy import JSON, Column, ForeignKey, String, Table, case, insert, select, update
+
+from .portfolio import Fill, record_fill
+from .portfolio_cash import CashMovement, record_movement
+from .store import schema, session_archives
+
+router = APIRouter(prefix="/api/research/sessions")
+Operation = Literal["record_trade", "record_cash_flow"]
+Status = Literal["pending", "confirmed", "rejected", "expired"]
+proposals = Table("research_ledger_proposals", schema,
+    Column("id", String(36), primary_key=True),
+    Column("session", String(36), ForeignKey("research_sessions.id"), nullable=False, index=True),
+    Column("run", String(36), ForeignKey("research_tasks.id"), nullable=False),
+    Column("fingerprint", String(64), nullable=False, unique=True),
+    Column("operation", String(20), nullable=False), Column("payload", JSON, nullable=False),
+    Column("status", String(16), nullable=False), Column("requested_at", String(32), nullable=False),
+    Column("expires_at", String(32), nullable=False), Column("decided_at", String(32)),
+    Column("result_id", String(36)),
+)
+
+
+def stamp(instant):
+    return instant.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def public(row, now):
+    state = "expired" if row["status"] == "pending" and row["expires_at"] <= now else row["status"]
+    return {"id": row["id"], "sessionId": row["session"], "runId": row["run"], "operation": row["operation"],
+            "status": state, "payload": row["payload"], "requestedAt": row["requested_at"],
+            "expiresAt": row["expires_at"], "decidedAt": row["decided_at"], "resultId": row["result_id"]}
+
+
+def draft_payload(operation, supplied, job):
+    if any(key in supplied for key in ("sessionId", "symbol", "mode", "taskId", "evidence")):
+        raise HTTPException(422, "会话、证券和账户由运行时绑定。")
+    context = job["input"]
+    try:
+        if operation == "record_trade":
+            if "strategy" not in supplied:
+                raise HTTPException(422, "请明确本笔成交归属的策略。")
+            entry = Fill.model_validate({**supplied, "mode": context["mode"], "symbol": context["symbol"],
+                                         "sessionId": job["sessionId"]})
+            data = entry.model_dump(mode="json", exclude_none=True)
+            data.update(price=format(entry.price.normalize(), "f"), fees=format(entry.fees.normalize(), "f"))
+            if len(data["time"]) == 5:
+                data["time"] += ":00"
+            actual = datetime.fromisoformat(f'{data["date"]}T{data["time"]}+08:00')
+            if actual > datetime.now(timezone.utc):
+                raise HTTPException(422, "成交时间不能晚于当前时间。")
+        else:
+            entry = CashMovement.model_validate({**supplied, "mode": context["mode"]})
+            if entry.kind != "opening" and not entry.amount:
+                raise HTTPException(422, "转入或转出金额须大于零。")
+            data = entry.model_dump(mode="json")
+            data["amount"] = format(entry.amount, ".2f")
+    except ValidationError as exc:
+        raise HTTPException(422, "提案参数不满足该笔账务操作的要求。") from exc
+    if data["date"] > context["date"]:
+        raise HTTPException(422, "提案的业务日期不能晚于本轮观察日。")
+    return data
+
+
+@router.post("/{session_id}/archive/{anchor_id}/proposals/{operation}")
+def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dict, request: Request,
+            lease: str = Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)):
+    store = request.app.state.store
+    with store._write() as conn:
+        job = store._task(conn, anchor_id)
+        if not job or job["sessionId"] != session_id or conn.scalar(store._owner(conn, anchor_id, lease)) != "running":
+            raise HTTPException(403, "仅当前会话正在执行的研究可提出账务草稿。")
+        data = draft_payload(operation, supplied, job)
+        # Retries of a logical turn return its original proposal even when that proposal was already decided.
+        identity = [session_id, job["rootId"], operation, data]
+        digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True,
+                                           separators=(",", ":")).encode()).hexdigest()
+        row = conn.execute(select(proposals).where(proposals.c.fingerprint == digest)).mappings().first()
+        now = datetime.now(timezone.utc)
+        if not row:
+            row = dict(id=str(uuid4()), session=session_id, run=anchor_id, operation=operation, payload=data,
+                       fingerprint=digest, status="pending", requested_at=stamp(now), expires_at=stamp(now + timedelta(days=1)),
+                       result_id=None, decided_at=None)
+            conn.execute(insert(proposals).values(**row))
+        return public(row, stamp(now))
+
+
+@router.get("/{session_id}/proposals")
+def list_proposals(session_id: str, request: Request, status: Status | None = None,
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    store = request.app.state.store
+    if store.session(session_id) is None:
+        raise HTTPException(404, "研究会话不存在。")
+    now = stamp(datetime.now(timezone.utc))
+    query = select(proposals).where(proposals.c.session == session_id)
+    if status:
+        expired = (proposals.c.status == "pending") & (proposals.c.expires_at <= now)
+        query = query.where(case((expired, "expired"), else_=proposals.c.status) == status)
+    with store.db.connect() as conn:
+        rows = conn.execute(query.order_by(proposals.c.requested_at.desc(), proposals.c.id)
+                            .offset(offset).limit(limit + 1)).mappings().all()
+    return {"proposals": [public(r, now) for r in rows[:limit]],
+            "nextOffset": offset + limit if len(rows) > limit else None}
+
+
+@router.post("/{session_id}/proposals/{proposal_id}/{decision}")
+def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reject"], request: Request,
+           user_action: str = Header(alias="X-Research-Decision")):
+    # Explicit browser requests from the local operator's console. The MCP transport has no decision operation.
+    if user_action != "user" or request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "请在会话页面核对并确认账务提案。")
+    store = request.app.state.store
+    with store._write() as conn:
+        row = conn.execute(select(proposals).where(proposals.c.id == proposal_id,
+                                                   proposals.c.session == session_id)).mappings().first()
+        if not row:
+            raise HTTPException(404, "本会话中没有这条提案。")
+        now = stamp(datetime.now(timezone.utc))
+        view = public(row, now)
+        target = "confirmed" if decision == "confirm" else "rejected"
+        if view["status"] == target:
+            return view
+        if view["status"] != "pending":
+            raise HTTPException(409, "提案已过期或已有其他处理结果。")
+        result = None
+        if decision == "confirm":
+            if conn.scalar(select(session_archives.c.session_id).where(session_archives.c.session_id == session_id)):
+                raise HTTPException(409, "已归档会话不能确认新的账务记录。")
+            key = "session-proposal-" + proposal_id
+            if row["operation"] == "record_trade":
+                result = record_fill(store, key, Fill.model_validate(row["payload"]), connection=conn)
+            else:
+                result = record_movement(store, key, CashMovement.model_validate(row["payload"]), connection=conn)
+        changes = dict(status=target, decided_at=now, result_id=result["id"] if result else None)
+        conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(**changes))
+        return public({**row, **changes}, now)

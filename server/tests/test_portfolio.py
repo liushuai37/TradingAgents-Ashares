@@ -102,6 +102,33 @@ class PortfolioTest(unittest.TestCase):
             self.fill("sellnew",date="2026-11-17",time="10:06",side="sell",quantity=1)
         self.assertEqual(self.read("2026-11-17")["positions"][0]["quantity"],20)
 
+    def test_one_account_keeps_icbc_strategy_costs_and_sellable_shares_separate(self):
+        base = dict(mode="offline", symbol="601398.SH", date="2026-11-16", time="10:00",
+                    side="buy", quantity=100, price=5, fees=1, judgment="测试交割单")
+        def trade(key, strategy, **changes):
+            return record_fill(self.store, key, Fill.model_validate({**base, "strategy": strategy, **changes}))
+        trade("first", "缠论", fees=2)
+        trade("second", "海龟", date="2026-11-17", quantity=200, price=8, fees=4)
+        # The account owns 300 shares. The turtle lot was bought today; the Chan lot only has 100.
+        for label, qty in [("海龟", 1), ("缠论", 101)]:
+            with self.assertRaises(HTTPException) as blocked:
+                trade("invalid", label, side="sell", date="2026-11-17", quantity=qty)
+            self.assertEqual(blocked.exception.status_code, 409)
+        trade("sell", "缠论", date="2026-11-17", side="sell", quantity=40, price=7, fees=1)
+        with self.assertRaises(HTTPException):
+            trade("first", "其他策略", fees=2)
+        snap = self.read("2026-11-17")
+        by_strategy = {p["strategy"]: p for p in snap["strategyPositions"]}
+        self.assertEqual((by_strategy["缠论"]["quantity"], by_strategy["缠论"]["cost"],
+                          by_strategy["缠论"]["realized"], by_strategy["缠论"]["sellableQuantity"]),
+                         (60, 301.2, 78.2, 60))
+        self.assertEqual((by_strategy["海龟"]["cost"], by_strategy["海龟"]["realized"],
+                          by_strategy["海龟"]["sellableQuantity"]), (1604, 0, 0))
+        self.assertEqual((snap["positions"][0]["quantity"], snap["totals"]["cost"],
+                          snap["totals"]["netCashFlow"]), (260, 1905.2, -1827))
+        next_day = {p["strategy"]: p["sellableQuantity"] for p in self.read("2026-11-18")["strategyPositions"]}
+        self.assertEqual(next_day, {"缠论": 60, "海龟": 200})
+
     def test_manual_fill_without_study_can_be_replayed_and_mixed_with_linked_fills(self):
         data = dict(mode="offline", symbol=self.stock, date="2026-11-12", time="11:00",
                     side="buy", quantity=100, price=92, fees=1, judgment="历史交割单补录")
@@ -126,7 +153,8 @@ class PortfolioTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy.db"
             template = self.fill("original")
-            data = {k:v for k,v in template.items() if k not in ("id", "researchDate")}
+            # The pre-session schema had no session binding or recording timestamp.
+            data = {k:v for k,v in template.items() if k not in ("id", "researchDate", "recordedAt", "sessionId", "actualAt")}
             data.update(price="100", fees="5")
             with closing(sqlite3.connect(path)) as conn, conn:
                 conn.executescript("""
@@ -142,11 +170,19 @@ class PortfolioTest(unittest.TestCase):
                     (47,template["id"],"original","offline",self.stock,template["date"],template["time"],
                      "a",template["researchDate"],json.dumps(data)))
             url = "sqlite:///" + path.as_posix()
+            migrated_session = None
             for _ in range(2):
                 upgraded = Store(url)
                 try:
                     report = portfolio(upgraded, "offline", date(2026,11,17))
-                    self.assertEqual(report["trades"][0],template)
+                    actual = report["trades"][0]
+                    self.assertEqual({k:v for k,v in actual.items() if k not in ("recordedAt", "sessionId")},
+                                     {k:v for k,v in template.items() if k not in ("recordedAt", "sessionId")})
+                    self.assertIsNone(actual["recordedAt"])
+                    self.assertTrue(actual["sessionId"])
+                    if migrated_session:
+                        self.assertEqual(actual["sessionId"], migrated_session)
+                    migrated_session = actual["sessionId"]
                     entry = {k:v for k,v in data.items() if k in Fill.model_fields}
                     standalone = Fill.model_validate({**entry, "taskId":None,"evidence":None, "date":"2026-11-17",
                         "time":"11:00","price":100,"fees":5})

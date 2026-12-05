@@ -1,0 +1,132 @@
+.sessions-page {
+  display: grid;
+  gap: 16px;
+}
+.sessions-page > .page-title,
+.sessions-page h2,
+.session-run h3 {
+  margin: 0;
+}
+.session-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+.session-heading,
+.session-runs {
+  padding: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.session-asof {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.session-trade-table {
+  overflow-x: auto;
+}
+.session-trade-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.session-trade-table :is(caption, th, td) {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.session-trade-messages {
+  margin-top: 14px;
+}
+.session-proposal {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.session-proposal-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.session-proposal-fields dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.session-proposal-fields dd {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.session-proposal > details {
+  margin: 10px 0;
+}
+.session-decision button + button {
+  margin-left: 10px;
+}
+.session-heading p,
+.session-run-meta,
+.session-heading small,
+.session-events time {
+  color: var(--muted);
+  font-size: 13px;
+}
+.session-run {
+  padding: 17px 0;
+  border-bottom: 1px solid var(--line);
+}
+.session-run:last-child {
+  border-bottom: none;
+}
+.session-run h3 {
+  margin: 8px 0;
+  font-size: 16px;
+}
+.session-run nav,
+.session-run-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.session-run nav a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.session-actions > h2 {
+  margin-bottom: 16px;
+}
+.session-archive {
+  margin-top: 20px;
+}
+.session-archive button + button {
+  margin-left: 8px;
+}
+.session-events {
+  padding: 0;
+  list-style: none;
+}
+.session-events li {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+.sessions-page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.session-answer {
+  white-space: pre-wrap;
+}
+.sessions-page .history-filter {
+  margin: 0;
+}
+@media (max-width: 820px) {
+  .session-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sessions-page .history-list > a {
+    flex-wrap: wrap;
+  }
+}

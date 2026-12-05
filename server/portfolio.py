@@ -1,19 +1,23 @@
 """Manual A-share cash equity fills and reproducible end-of-day portfolio valuations."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date as Date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import JSON, Column, ForeignKey, Integer, MetaData, String, Table, insert, inspect, select
 
 from .snapshots import retain_snapshot
+from .portfolio_cash import account_cash, flows, known_by
+from .portfolio_sessions import link_fill, read_monitors, session_trades, set_monitor, trade_links, visible_trade_rows
 from .store import events, price_series, schema, tasks
 
 router = APIRouter(prefix="/api/research/portfolio")
 Mode = Literal["offline", "tushare"]
+UNASSIGNED_STRATEGY = "未分配"
 fills = Table("research_portfolio_fills", schema,
     Column("seq", Integer, primary_key=True), Column("id", String(36), unique=True, nullable=False),
     Column("request_key", String(160), unique=True, nullable=False),
@@ -29,13 +33,15 @@ class Fill(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     mode: Mode
     symbol: str = Field(pattern=r"^[0-9]{6}\.(SH|SZ|BJ)$")
+    strategy: str = Field(default=UNASSIGNED_STRATEGY, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")
     date: Date
     time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$")
     side: Literal["buy", "sell"]
     quantity: int = Field(strict=True, gt=0, le=1_000_000_000)
     price: Decimal = Field(gt=0, max_digits=13, decimal_places=4)
     fees: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
-    judgment: str = Field(min_length=1, max_length=2000)
+    judgment: str = Field(default="", max_length=2000)
+    sessionId: str | None = Field(None, min_length=1, max_length=36)
     taskId: str | None = Field(default=None, min_length=1, max_length=36)
     evidence: str | None = Field(default=None, pattern=r"^e[1-9]\d{0,7}$")
 
@@ -111,12 +117,17 @@ def research_timing(stamp, execution):
 
 
 def public_fill(row):
-    return {**row["payload"], "price": float(row["payload"]["price"]), "fees": float(row["payload"]["fees"]),
+    return {**row["payload"], "strategy": row["payload"].get("strategy", UNASSIGNED_STRATEGY),
+            "price": float(row["payload"]["price"]), "fees": float(row["payload"]["fees"]),
+            "sessionId": row["session_id"], "recordedAt": row["recorded_at"],
+            "actualAt": f'{row["date"]}T{row["time"]}+08:00',
             "id": row["id"], "researchDate": row["research_date"]}
 
 
 def ledger_query(mode):
-    return select(fills).where(fills.c.mode == mode).order_by(fills.c.date, fills.c.time, fills.c.seq)
+    return (select(fills, trade_links.c.session_id, trade_links.c.recorded_at)
+            .outerjoin(trade_links, trade_links.c.trade == fills.c.id)
+            .where(fills.c.mode == mode).order_by(fills.c.date, fills.c.time, fills.c.seq))
 
 
 @dataclass
@@ -150,28 +161,53 @@ class Holding:
         self.realized += amount - fees_paid - released
 
 
-def holdings(rows):
+def strategy_key(row):
+    return row["symbol"], row["payload"].get("strategy", UNASSIGNED_STRATEGY)
+
+
+def strategy_holdings(rows):
     positions = {}
     for row in rows:
-        symbol = row["symbol"]
-        if symbol not in positions:
-            positions[symbol] = Holding()
-        positions[symbol].apply(row["payload"])
+        data = row["payload"]
+        key = strategy_key(row)
+        if key not in positions:
+            positions[key] = Holding()
+        positions[key].apply(data)
     return positions
 
 
-def record_fill(store, key, fill):
+def account_holdings(strategies):
+    positions = {}
+    for (symbol, _), holding in strategies.items():
+        if symbol not in positions:
+            positions[symbol] = Holding()
+        total = positions[symbol]
+        total.quantity += holding.quantity
+        total.cost += holding.cost
+        total.realized += holding.realized
+        total.fees += holding.fees
+        total.net_cash += holding.net_cash
+    return positions
+
+
+def record_fill(store, key, fill, *, connection=None):
     data = fill.model_dump(mode="json")
     data.update(price=format(fill.price.normalize(), "f"), fees=format(fill.fees.normalize(), "f"))
     if len(data["time"]) == 5:
         data["time"] += ":00"
-    with store._write() as conn:
-        existing = conn.execute(select(fills).where(fills.c.request_key == key)).mappings().first()
+    with (store._write() if connection is None else nullcontext(connection)) as conn:
+        existing = conn.execute(ledger_query(fill.mode).where(fills.c.request_key == key)).mappings().first()
+        if not existing and conn.scalar(select(fills.c.id).where(fills.c.request_key == key)):
+            raise HTTPException(409, "此提交标识已用于另一笔成交。")
         if existing:
-            if any(existing["payload"].get(field) != value for field, value in data.items()):
+            recorded = {"strategy": UNASSIGNED_STRATEGY, **existing["payload"]}
+            if any(recorded.get(field) != value for field, value in data.items()):
                 raise HTTPException(409, "此提交标识已用于另一笔成交。")
             return public_fill(existing)
         research_date, completed_at = check_observation(conn, fill)
+        opening_day = conn.scalar(select(flows.c.day).where(flows.c.mode == fill.mode, flows.c.kind == "opening"))
+        if opening_day and data["date"] < opening_day:
+            raise HTTPException(409, "成交日期不能早于该账户的期初资金日期。")
         execution = datetime.fromisoformat(f"{data['date']}T{data['time']}+08:00")
         if execution > datetime.now(timezone.utc):
             raise HTTPException(422, "人工成交时间不得晚于当前时间。")
@@ -181,11 +217,13 @@ def record_fill(store, key, fill):
                    time=data["time"], task=fill.taskId, research_date=research_date, payload=data)
         conn.execute(insert(fills).values(**row))
         # Recheck every later sale too. The existing write transaction serializes concurrent fills.
-        holdings(conn.execute(ledger_query(fill.mode).where(fills.c.symbol == fill.symbol)).mappings())
-        return public_fill(row)
+        rows = conn.execute(ledger_query(fill.mode).where(fills.c.symbol == fill.symbol)).mappings().all()
+        strategy_holdings(rows)
+        link = link_fill(conn, store, row, rows)
+        return public_fill({**row, **link})
 
 
-def mark_candidates(conn, mode, as_of, symbols):
+def mark_candidates(conn, mode, as_of, symbols, known_at=None):
     if not symbols:
         return
     query = (select(price_series.c.task, price_series.c.snapshot, tasks.c.input)
@@ -194,14 +232,20 @@ def mark_candidates(conn, mode, as_of, symbols):
                     tasks.c.input["date"].as_string() <= as_of,
                     price_series.c.snapshot["symbol"].as_string().in_(symbols))
              .order_by(tasks.c.input["date"].as_string(), tasks.c.created_at, tasks.c.id, price_series.c.seq))
-    for task, series, task_input in conn.execute(query):
-        if series.get("currency") == "CNY" and series.get("priceBasis") == "unadjusted":
+    if known_at is not None:
+        completed = (select(events.c.envelope["ts"].as_string())
+                     .where(events.c.task == tasks.c.id, events.c.envelope["event"]["type"].as_string() == "turn.completed")
+                     .order_by(events.c.seq.desc()).limit(1).correlate(tasks).scalar_subquery())
+        query = query.add_columns(completed)
+    for task, series, task_input, *stamp in conn.execute(query):
+        if ((known_at is None or known_by(stamp[0], known_at))
+                and series.get("currency") == "CNY" and series.get("priceBasis") == "unadjusted"):
             yield task, series, task_input["date"]
 
 
-def marks(conn, mode, as_of, symbols):
+def marks(conn, mode, as_of, symbols, known_at=None):
     selected = {}
-    for task, series, cutoff in mark_candidates(conn, mode, as_of, symbols):
+    for task, series, cutoff in mark_candidates(conn, mode, as_of, symbols, known_at):
         symbol = series["symbol"]
         for bar in series["bars"]:
             price, day = bar.get("close"), bar["date"]
@@ -244,24 +288,51 @@ def report_positions(book, quotes):
     unrealized = None if market_value is None else market_value - totals["cost"]
     totals.update(value=market_value, unrealized=unrealized,
                   pnl=None if unrealized is None else totals["realized"] + unrealized)
-    return result, {key: rounded(n) for key, n in totals.items()}
+    return result, {key: rounded(n) for key, n in totals.items()}, market_value
 
 
-def portfolio(store, mode, day):
+def portfolio(store, mode, day, *, known_at=None):
     check_day(day)
     as_of = day.isoformat()
-    with store._write() as conn:
+    with (store._write() if known_at is None else store.db.connect()) as conn:
         rows = conn.execute(ledger_query(mode).where(fills.c.date <= as_of)).mappings().all()
-        book = holdings(rows)
-        quotes = marks(conn, mode, as_of, [symbol for symbol, h in book.items() if h.quantity])
-        positions, totals = report_positions(book, quotes)
-        payload = {"version": "1.0.0", "mode": mode, "asOf": as_of, "trades": [public_fill(r) for r in rows],
+        rows, unknown = visible_trade_rows(rows, known_at)
+        uncertain_strategies = {strategy_key(r) for r in unknown}
+        strategies = strategy_holdings(r for r in rows if strategy_key(r) not in uncertain_strategies)
+        book = account_holdings(strategies)
+        quotes = marks(conn, mode, as_of, [symbol for symbol, h in book.items() if h.quantity], known_at)
+        positions, totals, gross_value = report_positions(book, quotes)
+        strategy_positions = []
+        for (symbol, strategy), holding in sorted(strategies.items()):
+            mark = quotes.get(symbol)
+            detail = position(symbol, holding, mark, marked_value(holding, mark), gross_value)
+            today_buys = holding.today_buys if holding.day == as_of else 0
+            strategy_positions.append({**detail, "strategy": strategy, "sellableQuantity": holding.quantity - today_buys})
+        if unknown:
+            # A known sale may have been funded by an older un-timestamped buy.
+            # Neither its cost nor broker inventory at this knowledge boundary can be reconstructed.
+            uncertain_symbols = {symbol for symbol, _ in uncertain_strategies}
+            empty = dict.fromkeys(("quantity", "cost", "averageCost", "realized", "unrealized", "value", "mark", "weightPct"))
+            positions = [p for p in positions if p["symbol"] not in uncertain_symbols]
+            positions.extend({"symbol": symbol, **empty} for symbol in sorted(uncertain_symbols))
+            previously_visible = uncertain_strategies.intersection(strategy_key(r) for r in rows)
+            strategy_positions.extend({"symbol": symbol, "strategy": strategy, "sellableQuantity": None, **empty}
+                                      for symbol, strategy in sorted(previously_visible))
+            for pos in (*positions, *strategy_positions):
+                pos["weightPct"] = None
+            totals = dict.fromkeys(totals)
+        payload = {"version": "2.0.0", "mode": mode, "asOf": as_of, "trades": [public_fill(r) for r in rows],
+            "account": account_cash(conn, mode, as_of, totals, known_at),
+            "strategyPositions": strategy_positions,
             "positions": positions, "totals": totals, "notes": [
-                "人民币现货账本按逐笔移动平均成本计算。买入实际费用计入成本，卖出实际费用扣减回款；同一时间的成交按录入先后处理。",
+                "人民币现货按策略分别计算移动平均成本和 T+1 可售数量。买入费用计入对应策略成本，卖出费用从该策略回款扣除。账户按证券汇总各策略，历史未标注策略的成交归入“未分配”。",
                 "估值采用研究截止日内已保存的未复权人民币日线，显示报价日和自然日滞后。缺少任何在仓标的报价时，组合总市值、未实现盈亏和权重均未知。",
-                "净现金流仅累计成交收支。分红、送转、税务调整和资金划拨尚未计入，涉及公司行为时需按交割记录另行核对。",
+                "账户现金按期初资金加转入、减转出、加成交净现金流计算。期初资金缺失时现金和总资产未知。分红、送转及其他公司行为需按交割记录另行核对。",
                 "成交来自人工录入的交割记录，停牌、节假日和成交明细请按交割单核实。研究实际在成交后才完成时，绑定的报告仅供事后复盘。",
                 "日线快照按研究截止日筛选，历史数据可能经供应商修订。快照编号固定本次账本、估值和所用证据。"]}
+        if known_at is not None:
+            payload["account"]["unknownRecordedAtCount"] = len(unknown)
+            return payload
         ref = retain_snapshot(conn, snapshots, payload)
     return {**payload, "snapshotId": ref}
 
@@ -287,3 +358,24 @@ def get_portfolio(request: Request, mode: Mode, asOf: Date):
 @router.get("/snapshots/{ref}")
 def get_snapshot(ref: str, request: Request):
     return stored_snapshot(request.app.state.store, ref)
+
+
+class MonitorSetting(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+
+
+@router.get("/sessions/{session_id}/trades")
+def read_session_trades(session_id: str, request: Request, asOf: Date, knownAt: datetime | None = None):
+    return session_trades(request.app.state.store, session_id, asOf, knownAt)
+
+
+@router.get("/monitors")
+def get_monitors(request: Request, mode: Mode):
+    return read_monitors(request.app.state.store, mode)
+
+
+@router.put("/monitors/{symbol}")
+def configure_monitor(request: Request, mode: Mode, setting: MonitorSetting,
+                      symbol: str = Path(pattern=r"^[0-9]{6}\.(SH|SZ|BJ)$")):
+    return set_monitor(request.app.state.store, mode, symbol, setting.enabled)

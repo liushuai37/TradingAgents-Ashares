@@ -160,6 +160,10 @@ class Workers:
             command = [command[0], "--no-env-file", *command[1:]]
         child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=stderr, env={**os.environ, "RESEARCH_PYTHON": sys.executable,
+                                                     "RESEARCH_SESSION_ID": job.get("sessionId") or "",
+                                                     "RESEARCH_RUN_ID": job["id"],
+                                                     "RESEARCH_AS_OF": job["input"]["date"],
+                                                     "RESEARCH_PROPOSAL_LEASE": job["lease"],
                                                      "RESEARCH_SUPERVISED": "1", "RESEARCH_LOG_STDERR": "1"})
         done = Event()
         watcher = Thread(target=self._watch, args=(job, child, done))

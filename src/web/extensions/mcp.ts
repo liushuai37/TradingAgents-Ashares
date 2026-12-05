@@ -8,6 +8,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import { z } from "zod";
 import { defineTool, type Tool } from "../../tools/tool.js";
 import { priceMethodSchema } from "./mcp-method.js";
+import { archiveScope, archiveTools, proposalReceipt, proposalTools } from "./session-archive.js";
 
 /** A workflow declares its trusted names and output contracts in code. Discovery adds no other tools. */
 export type ReadOnlyMcpBinding = {
@@ -29,8 +30,19 @@ function concreteSchema(schema: McpTool["inputSchema"]) {
   };
 }
 
-function adapt(client: Client, descriptor: McpTool, binding: ReadOnlyMcpBinding): Tool {
-  if (descriptor.annotations?.readOnlyHint !== true || !descriptor.outputSchema)
+type SessionBinding = ReadOnlyMcpBinding & { draft?: true };
+
+function adapt(client: Client, descriptor: McpTool, binding: SessionBinding): Tool {
+  if (binding.draft) {
+    if (
+      descriptor.annotations?.readOnlyHint !== false ||
+      descriptor.annotations.destructiveHint !== false ||
+      descriptor.annotations.idempotentHint !== true ||
+      !descriptor.outputSchema
+    ) {
+      throw new Error("账务提案 MCP 必须声明幂等、待人工核对的写入契约。");
+    }
+  } else if (descriptor.annotations?.readOnlyHint !== true || !descriptor.outputSchema)
     throw new Error(`MCP 工具 ${binding.remote} 需要声明只读和结构化输出。`);
   if (descriptor.execution?.taskSupport === "required")
     throw new Error("此工作流需要可直接返回结果的 MCP 工具。");
@@ -43,7 +55,7 @@ function adapt(client: Client, descriptor: McpTool, binding: ReadOnlyMcpBinding)
     name: binding.name,
     description: binding.description,
     kind: "data",
-    parallelSafe: true,
+    parallelSafe: !binding.draft,
     input,
     output: binding.output,
     async run(args, { signal }) {
@@ -86,9 +98,9 @@ async function discover(client: Client, signal: AbortSignal) {
 }
 
 /** Each research task owns its transport. An individual call can be cancelled without ending sibling calls. */
-export async function connectReadOnlyMcp(
+async function connectBoundMcp(
   transport: Transport,
-  bindings: readonly ReadOnlyMcpBinding[],
+  bindings: readonly SessionBinding[],
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
@@ -121,6 +133,24 @@ export async function connectReadOnlyMcp(
   }
 }
 
+export function connectReadOnlyMcp(
+  transport: Transport,
+  bindings: readonly ReadOnlyMcpBinding[],
+  signal?: AbortSignal,
+) {
+  return connectBoundMcp(
+    transport,
+    bindings.map(({ remote, name, description, source, output }) => ({
+      remote,
+      name,
+      description,
+      source,
+      output,
+    })),
+    signal,
+  );
+}
+
 export function openResearchMcp(signal?: AbortSignal) {
   const extension = extname(fileURLToPath(import.meta.url));
   const file = fileURLToPath(new URL(`./mcp-method-server${extension}`, import.meta.url));
@@ -144,4 +174,47 @@ export function openResearchMcp(signal?: AbortSignal) {
     ],
     signal,
   );
+}
+
+/** Only a worker with an externally assigned Run can attach the archive to a research model. */
+export function openSessionMcp(researchDate: string, signal?: AbortSignal) {
+  if (!process.env.RESEARCH_RUN_ID) return undefined;
+  const scope = archiveScope(process.env);
+  if (scope.asOf !== researchDate) throw new Error("归档授权日期与当前研究截止日不符。");
+  const extension = extname(fileURLToPath(import.meta.url));
+  const file = fileURLToPath(new URL(`./mcp-session-server${extension}`, import.meta.url));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: process.versions.bun ? ["--no-env-file", file] : [file],
+    env: {
+      RESEARCH_SESSION_ID: scope.sessionId,
+      RESEARCH_RUN_ID: scope.anchor,
+      RESEARCH_AS_OF: scope.asOf,
+      RESEARCH_CONSOLE_URL: process.env.RESEARCH_CONSOLE_URL ?? "http://127.0.0.1:8000",
+      ...(process.env.RESEARCH_PROPOSAL_LEASE
+        ? { RESEARCH_PROPOSAL_LEASE: process.env.RESEARCH_PROPOSAL_LEASE }
+        : {}),
+    },
+    stderr: "ignore",
+    maxBufferSize: 512 * 1024,
+  });
+  const bindings: SessionBinding[] = Object.entries(archiveTools).map(([name, spec]) => ({
+    remote: name,
+    name,
+    ...spec,
+    source: "MCP:research-session-archive",
+  }));
+  if (process.env.RESEARCH_PROPOSAL_LEASE) {
+    for (const [name, description] of Object.entries(proposalTools)) {
+      bindings.push({
+        name,
+        remote: name,
+        description,
+        source: "MCP:ledger-proposal",
+        output: proposalReceipt,
+        draft: true,
+      });
+    }
+  }
+  return connectBoundMcp(transport, bindings, signal);
 }

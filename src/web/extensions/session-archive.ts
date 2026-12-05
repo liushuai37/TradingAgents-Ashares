@@ -1,0 +1,141 @@
+import { z } from "zod";
+
+// Earlier task databases contain short IDs as well as UUIDs. Both forms occupy one URL segment.
+export const archiveId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,35}$/);
+export const archiveDay = z.iso.date();
+const fields = { sessionId: archiveId, asOf: archiveDay };
+const nextOffset = z.int().nonnegative().nullable();
+export const archiveSummary = z.object({ ...fields, symbol: z.string(), runCount: z.int().nonnegative() });
+export const archiveHistory = z.object({
+  ...fields,
+  runs: z
+    .array(z.object({ runId: archiveId, date: archiveDay, question: z.string(), status: z.string() }))
+    .max(20),
+  nextOffset,
+});
+export const archivePage = z.object({
+  ...fields,
+  runId: archiveId,
+  date: archiveDay,
+  items: z.array(z.string()).max(20),
+  nextOffset,
+});
+
+const portfolioFields = {
+  ...fields,
+  symbol: z.string(),
+  knownAt: z.iso.datetime({ offset: true }),
+  nextOffset,
+};
+const amount = z.number().nullable().optional();
+const position = z.object({
+  scope: z.enum(["account-stock", "account-strategy", "session-stock"]),
+  symbol: z.string(),
+  quantity: amount,
+  strategy: z.string().optional(),
+  cost: amount,
+  averageCost: amount,
+  sellableQuantity: amount,
+  realized: amount,
+  unrealized: amount,
+  value: amount,
+  weightPct: amount,
+  mark: z.object({ price: z.number(), date: archiveDay, source: z.string(), staleDays: z.int() }).optional(),
+});
+const assets = z.object({
+  scope: z.literal("account"),
+  currency: z.literal("CNY"),
+  openingKnown: z.boolean(),
+  unknownRecordedAtCount: z.int().nonnegative().optional(),
+  cash: amount,
+  netFunding: amount,
+  totalAssets: amount,
+  value: amount,
+  cost: amount,
+  realized: amount,
+  unrealized: amount,
+  fees: amount,
+  pnl: amount,
+});
+const trade = z.object({
+  scope: z.literal("session"),
+  id: archiveId,
+  symbol: z.string(),
+  strategy: z.string(),
+  side: z.enum(["buy", "sell"]),
+  quantity: z.int(),
+  price: z.number(),
+  fees: z.number(),
+  date: archiveDay,
+  time: z.string(),
+  actualAt: z.string(),
+  recordedAt: z.string().nullable(),
+});
+const monitor = z.object({
+  scope: z.literal("stock"),
+  enabled: z.boolean().nullable(),
+  required: z.boolean().nullable(),
+  quantity: amount,
+  executionStatus: z.string(),
+  status: z.string().optional(),
+  unknownRecordedAtCount: z.int().optional(),
+});
+
+export const archiveTools = {
+  query_session: { description: "读取当前研究会话及截至观察日可查的历史运行数。", output: archiveSummary },
+  query_session_history: {
+    description: "分页查看本会话的历史问题、研究日和运行编号，供后续查阅证据。",
+    output: archiveHistory,
+  },
+  query_reports: {
+    description: "按本会话的历史运行编号获取原报告 JSON 片段，按 items 顺序拼接，nextOffset 可续页。",
+    output: archivePage,
+  },
+  query_evidence: {
+    description: "按本会话的历史运行编号获取原证据 JSON 片段，按 items 顺序拼接，nextOffset 可续页。",
+    output: archivePage,
+  },
+  query_positions: {
+    description:
+      "按当前研究股票读取账户汇总、策略持仓和本会话归属数量。仅含本轮提交时已登记且观察日已发生的交易。",
+    output: z.object({ ...portfolioFields, scope: z.literal("stock"), items: z.array(position).max(20) }),
+  },
+  query_account_assets: {
+    description: "读取当前数据模式账户的资金和净资产汇总，缺少期初或估值时字段可为空。",
+    output: z.object({ ...portfolioFields, scope: z.literal("account"), items: z.array(assets).max(1) }),
+  },
+  query_trades: {
+    description: "分页读取本会话的已登记成交明细，保留实际成交时点与录入时点。",
+    output: z.object({ ...portfolioFields, scope: z.literal("session"), items: z.array(trade).max(20) }),
+  },
+  query_monitor_status: {
+    description: "读取本股在研究时点的持仓监控义务、已登记开关和执行状态。缺少历史执行证据时显示未核实。",
+    output: z.object({ ...portfolioFields, scope: z.literal("stock"), items: z.array(monitor).max(1) }),
+  },
+};
+
+export function archiveScope(env: NodeJS.ProcessEnv) {
+  return {
+    sessionId: archiveId.parse(env.RESEARCH_SESSION_ID),
+    anchor: archiveId.parse(env.RESEARCH_RUN_ID),
+    asOf: archiveDay.parse(env.RESEARCH_AS_OF),
+  };
+}
+
+export const proposalReceipt = z.object({
+  id: archiveId,
+  sessionId: archiveId,
+  runId: archiveId,
+  operation: z.enum(["record_trade", "record_cash_flow"]),
+  status: z.enum(["pending", "confirmed", "rejected", "expired"]),
+  requestedAt: z.string(),
+  expiresAt: z.string(),
+  decidedAt: z.string().nullable(),
+  resultId: archiveId.nullable(),
+});
+export const proposalTools = {
+  record_trade:
+    "根据用户提供的完整实际成交资料创建待核对提案。成交时间按上海时区。缺少方向、数量、价格、费用、时间或归属策略时先向用户核实。待用户在会话页确认后才登记成交。",
+  record_cash_flow:
+    "根据用户提供的完整人民币资金流水创建待核对提案。缺少金额、日期、类型或事由时先向用户核实。待用户在会话页确认后才写入台账。",
+};

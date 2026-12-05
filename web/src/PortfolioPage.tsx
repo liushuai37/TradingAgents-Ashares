@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { MethodTable } from "./MethodReadout";
+import { PositionMonitors } from "./PositionMonitors";
 import {
   type Portfolio,
   reviewLink,
@@ -11,11 +12,13 @@ import {
   useResearchChoices,
   useSnapshot,
 } from "./review-data";
+import { type ResearchSession, sessionHref, sessionsApi } from "./session-data";
 import { TradeChart } from "./TradeChart";
 import { api, modeText, request, type Task, taskHref } from "./task-data";
 import "./review-desk.css";
 
 const path = "/api/research/portfolio";
+const cashKinds = { opening: "期初资金", deposit: "转入资金", withdrawal: "转出资金" } as const;
 export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
   const t = p.totals;
   return (
@@ -26,6 +29,7 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
       </p>
       <dl className="review-metrics">
         {Object.entries({
+          ...(p.account ? { 账户现金: p.account.cash, 账户总资产: p.account.totalAssets } : {}),
           持仓市值: t.value,
           持仓成本: t.cost,
           已实现盈亏: t.realized,
@@ -40,6 +44,14 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
           </div>
         ))}
       </dl>
+      {p.account && !p.account.openingKnown && <p>该日尚无期初资金记录，账户现金与总资产待核对。</p>}
+      {!!p.account?.cashFlows.length && (
+        <MethodTable
+          caption="账户资金流水"
+          headings={["日期", "类型", "金额（元）", "说明"]}
+          rows={p.account.cashFlows.map((f) => [f.date, cashKinds[f.kind], f.amount, f.note])}
+        />
+      )}
       {!p.positions.length && <p>截至该日没有持仓。</p>}
       {p.positions.some((h) => h.weightPct != null && h.quantity > 0) && (
         <figure className="weight-chart">
@@ -84,10 +96,32 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
         ])}
       />
       <TradeChart portfolio={p} />
+      {p.strategyPositions && p.strategyPositions.length > 0 && (
+        <MethodTable
+          caption="按策略核算的仓位与成本"
+          headings={[
+            "策略",
+            "证券",
+            "持仓 / 可卖（股）",
+            "剩余成本（元）",
+            "平均成本",
+            "已实现 / 浮动盈亏（元）",
+          ]}
+          rows={p.strategyPositions.map((h) => [
+            h.strategy,
+            h.symbol,
+            `${h.quantity} / ${h.sellableQuantity}`,
+            shown(h.cost),
+            shown(h.averageCost),
+            shown(h.realized) + " / " + shown(h.unrealized),
+          ])}
+        />
+      )}
       <MethodTable
         caption="人工成交与当时判断"
         headings={[
           "成交日",
+          "策略",
           "时间",
           "证券",
           "方向",
@@ -100,6 +134,7 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
         ]}
         rows={p.trades.map((x) => [
           x.date,
+          x.strategy ?? "未分配",
           x.time,
           x.symbol,
           x.side === "buy" ? "买入" : "卖出",
@@ -110,6 +145,10 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
           x.taskId ? (
             <a key="report" href={taskHref(x.taskId, "report")}>
               {x.researchDate} · {x.evidence}
+            </a>
+          ) : x.sessionId ? (
+            <a key="session" href={sessionHref({ session: x.sessionId })}>
+              成交归属会话
             </a>
           ) : (
             "未关联研究"
@@ -143,15 +182,23 @@ function RecordTrade({
   task,
   mode,
   initialEvidence,
+  strategies,
   onSaved,
 }: {
   task?: Task;
   mode: "offline" | "tushare";
   initialEvidence: string;
+  strategies: string[];
   onSaved: (date: string) => void;
 }) {
   const { data, error: loadError } = useSnapshot<BarsEvidence>(task ? api + "/" + task.id + "/evidence" : "");
   const [symbol, setSymbol] = useState("");
+  const chosenSymbol = task?.input.symbol ?? symbol;
+  const sessions = useSnapshot<{ sessions: ResearchSession[] }>(
+    !task && /^\d{6}\.(?:SH|SZ|BJ)$/.test(chosenSymbol)
+      ? sessionsApi + "?" + new URLSearchParams({ symbol: chosenSymbol, limit: "200" })
+      : "",
+  );
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const prior = useRef<{ body: string; key: string } | null>(null);
@@ -172,8 +219,10 @@ function RecordTrade({
       f = new FormData(form);
     const body = JSON.stringify({
       ...(task ? { taskId: task.id, evidence: f.get("evidence") } : {}),
+      ...(!task && f.get("session") ? { sessionId: f.get("session") } : {}),
       mode,
       symbol: task?.input.symbol ?? symbol,
+      strategy: String(f.get("strategy") ?? "").trim(),
       date: f.get("date"),
       time: f.get("time"),
       side: f.get("side"),
@@ -253,9 +302,40 @@ function RecordTrade({
         </label>
       )}
       <label>
+        成交归属策略
+        <input
+          name="strategy"
+          list="trade-strategies"
+          required
+          maxLength={80}
+          placeholder="选择已有策略或输入策略名称"
+        />
+        <datalist id="trade-strategies">
+          {strategies.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      </label>
+      <label>
         成交日期
         <input type="date" name="date" required max={shanghaiToday()} />
       </label>
+      {!task && (
+        <label>
+          归属研究会话
+          <select key={chosenSymbol} name="session" defaultValue="">
+            <option value="">按策略持仓匹配，首次买入建立补录会话</option>
+            {sessions.data?.sessions
+              .filter((s) => s.mode === mode && !s.archivedAt)
+              .map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.source === "TRADE_IMPORT" ? "成交补录" : "研究"} ·{" "}
+                  {s.createdAt?.slice(0, 10) ?? "日期未知"} · {s.id}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       <label>
         成交时间（上海）
         <input type="time" name="time" required />
@@ -280,13 +360,13 @@ function RecordTrade({
         <input type="number" name="fees" required min="0" step="0.01" />
       </label>
       <label className="review-wide">
-        当时的判断与依据
-        <textarea name="judgment" required rows={3} maxLength={2000} />
+        当时的判断与依据（选填）
+        <textarea name="judgment" rows={3} maxLength={2000} />
       </label>
       <p className="muted review-wide">
         {task
           ? `依据研究截至 ${task.input.date}，成交应发生在其后的交易日。`
-          : "独立录入的成交仅保留交割记录及手工判断。"}
+          : "直接录入的成交按所选策略入账，可在归属会话查看交割记录。"}
         按交割记录填写实际价格和费用。
       </p>
       {loadError || error ? <p role="alert">{loadError || error}</p> : null}
@@ -296,6 +376,78 @@ function RecordTrade({
     </form>
   );
 }
+function CashEntry({ mode, onSaved }: { mode: "offline" | "tushare"; onSaved: (day: string) => void }) {
+  const last = useRef<{ body: string; key: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const day = String(fields.get("date"));
+    const body = JSON.stringify({
+      mode,
+      date: day,
+      kind: fields.get("kind"),
+      amount: fields.get("amount"),
+      note: fields.get("note"),
+    });
+    const key = last.current?.body === body ? last.current.key : crypto.randomUUID();
+    last.current = { body, key };
+    setBusy(true);
+    setFeedback("");
+    try {
+      await request(path + "/cash-flows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body,
+      });
+      last.current = null;
+      form.reset();
+      onSaved(day);
+      setFeedback(`${day} 的资金流水已保存。`);
+    } catch (error) {
+      setFeedback((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="paper review-section">
+      <h2>记录账户资金</h2>
+      <form onSubmit={submit} className="review-form">
+        <label>
+          流水类型
+          <select name="kind">
+            {Object.entries(cashKinds).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          资金日期
+          <input required type="date" name="date" max={shanghaiToday()} />
+        </label>
+        <label>
+          金额（元）
+          <input required type="number" name="amount" min="0" step="0.01" />
+        </label>
+        <label>
+          流水说明
+          <input required name="note" maxLength={500} />
+        </label>
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? "正在保存…" : "保存资金流水"}
+        </button>
+        {feedback && <p role="status">{feedback}</p>}
+      </form>
+    </section>
+  );
+}
+
 function PortfolioDesk({ params }: { params: URLSearchParams }) {
   const { tasks, error: taskError } = useResearchChoices();
   const [mode, setMode] = useState<"tushare" | "offline">(
@@ -341,6 +493,15 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
       ) : (
         <p role="status">{snapshot.error || "正在读取组合…"}</p>
       )}
+      <PositionMonitors key={"monitor-" + mode} mode={mode} revision={revision} />
+      <CashEntry
+        key={mode}
+        mode={mode}
+        onSaved={(date) => {
+          setRevision((n) => n + 1);
+          if (date > day) setDay(date);
+        }}
+      />
       <section className="paper review-section">
         <h2>记录人工成交</h2>
         <label className="review-field">
@@ -352,7 +513,7 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
               setSaved("");
             }}
           >
-            <option value="">独立录入（未关联研究）</option>
+            <option value="">直接录入实际成交</option>
             {available.map((t) => (
               <option value={t.id} key={t.id}>
                 {taskLabel(t)}
@@ -368,6 +529,7 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
             task={task}
             mode={mode}
             initialEvidence={params.get("evidence") ?? ""}
+            strategies={[...new Set((snapshot.data?.strategyPositions ?? []).map((p) => p.strategy))]}
             onSaved={(date) => {
               setSaved(date);
               setRevision((n) => n + 1);

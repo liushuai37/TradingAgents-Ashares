@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from "react";
+import { type ResearchSession, sessionHref, sessionsApi } from "./session-data";
+import { request } from "./task-data";
+import { useMonitorSnapshot } from "./useMonitorSnapshot";
+
+const states = { pending: "待确认", confirmed: "已确认", rejected: "已拒绝", expired: "已过期" };
+type Proposal = {
+  id: string;
+  sessionId: string;
+  runId: string;
+  operation: "record_trade" | "record_cash_flow";
+  status: keyof typeof states;
+  payload: Record<string, unknown>;
+  requestedAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+  resultId: string | null;
+};
+type Page = { proposals: Proposal[]; nextOffset: number | null };
+const operations = { record_trade: "实际成交", record_cash_flow: "资金流水" };
+const kinds = { opening: "期初资金", deposit: "转入资金", withdrawal: "转出资金" };
+function value(payload: Proposal["payload"], field: string) {
+  const raw = payload[field];
+  return raw === null || raw === undefined || raw === "" ? "未提供" : String(raw);
+}
+function account(mode: unknown) {
+  return mode === "offline" ? "离线账户（人民币）" : mode === "tushare" ? "正式账户（人民币）" : "账户未识别";
+}
+
+export function ProposalReview({
+  item,
+  scope,
+  archived,
+  pending,
+  decide,
+}: {
+  item: Proposal;
+  scope: string;
+  archived: boolean;
+  pending: boolean;
+  decide: (item: Proposal, decision: "confirm" | "reject") => void;
+}) {
+  const trade = item.operation === "record_trade";
+  const payload = item.payload;
+  const direction =
+    payload.side === "buy" ? "买入" : payload.side === "sell" ? "卖出" : value(payload, "side");
+  const kind = kinds[payload.kind as keyof typeof kinds] ?? value(payload, "kind");
+  const fields = [
+    ["账户", account(payload.mode)],
+    ...(trade
+      ? [
+          ["标的", value(payload, "symbol")],
+          ["策略", value(payload, "strategy")],
+          ["方向", direction],
+          ["实际成交时间（上海）", `${value(payload, "date")} ${value(payload, "time")}`],
+          ["股数", value(payload, "quantity")],
+          ["成交价（元）", value(payload, "price")],
+          ["费用（元）", value(payload, "fees")],
+          ["成交理由", value(payload, "judgment")],
+        ]
+      : [
+          ["资金类型", kind],
+          ["发生日期（上海）", value(payload, "date")],
+          ["金额（元）", value(payload, "amount")],
+          ["备注", value(payload, "note")],
+        ]),
+    ["提案时间", item.requestedAt],
+    ["到期时间", item.expiresAt],
+    ...(item.decidedAt ? [["处理时间", item.decidedAt]] : []),
+    ...(item.resultId ? [["入账记录编号", item.resultId]] : []),
+  ];
+  const inSession = scope === item.sessionId;
+  return (
+    <details className="session-proposal">
+      <summary>
+        {states[item.status]} · {operations[item.operation] || item.operation} ·{" "}
+        {trade
+          ? `${value(payload, "symbol")} ${direction} ${value(payload, "quantity")} 股`
+          : `${kind} ${value(payload, "amount")} 元`}
+      </summary>
+      <dl className="session-proposal-fields">
+        {fields.map(([name, text]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {inSession && item.runId && (
+        <a className="text-action" href={sessionHref({ session: scope, run: item.runId })}>
+          查看来源研究
+        </a>
+      )}
+      <details>
+        <summary>查看提案原始参数</summary>
+        <pre>{JSON.stringify(payload, null, 2)}</pre>
+      </details>
+      {inSession && item.status === "pending" && operations[item.operation] && (
+        <div className="session-decision">
+          {!archived && (
+            <>
+              <p>
+                确认后将以上明细写入{account(payload.mode)}的{trade ? "成交流水" : "资金流水"}。
+              </p>
+              <button
+                className="primary"
+                type="button"
+                disabled={pending}
+                onClick={() => decide(item, "confirm")}
+              >
+                确认登记{operations[item.operation]}
+              </button>
+            </>
+          )}
+          <button
+            className="plain-button"
+            type="button"
+            disabled={pending}
+            onClick={() => decide(item, "reject")}
+          >
+            拒绝提案
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
+
+export function SessionProposals({
+  session,
+  onDecision,
+}: {
+  session: ResearchSession;
+  onDecision: () => void;
+}) {
+  const [status, setStatus] = useState<keyof typeof states>("pending");
+  const [offset, setOffset] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [receipt, setReceipt] = useState("");
+  const [error, setError] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const base = `${sessionsApi}/${encodeURIComponent(session.id)}/proposals`;
+  const result = useMonitorSnapshot<Page>(`${base}?status=${status}&offset=${offset}&limit=20`, true);
+  async function decide(item: Proposal, decision: "confirm" | "reject") {
+    if (
+      active.current ||
+      (decision === "confirm" && session.archivedAt) ||
+      item.sessionId !== session.id ||
+      item.status !== "pending"
+    )
+      return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setError("");
+    setReceipt("");
+    try {
+      const saved = await request<Proposal>(`${base}/${encodeURIComponent(item.id)}/${decision}`, {
+        method: "POST",
+        headers: { "X-Research-Decision": "user" },
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setReceipt(
+          `${operations[saved.operation]}提案${states[saved.status]}。${saved.resultId ? `入账记录编号 ${saved.resultId}` : ""}`,
+        );
+        onDecision();
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "提案处理失败。");
+    } finally {
+      if (!controller.signal.aborted) {
+        setPending(false);
+        result.refresh();
+      }
+      active.current = null;
+    }
+  }
+  return (
+    <section className="paper session-runs">
+      <h2>待办与入账提案</h2>
+      <label className="session-asof">
+        处理状态{" "}
+        <select
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value as keyof typeof states);
+            setOffset(0);
+          }}
+        >
+          {Object.entries(states).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {receipt && <p role="status">{receipt}</p>}
+      {(error || result.error) && (
+        <p role="alert" className="error-note">
+          {error || result.error}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              result.refresh();
+            }}
+          >
+            刷新提案
+          </button>
+        </p>
+      )}
+      {!result.data && !result.error && <p role="status">正在读取提案…</p>}
+      {result.data?.proposals.map((item) => (
+        <ProposalReview
+          key={item.id}
+          item={item}
+          scope={session.id}
+          archived={Boolean(session.archivedAt)}
+          pending={pending}
+          decide={(item, decision) => void decide(item, decision)}
+        />
+      ))}
+      {result.data?.proposals.length === 0 && <p>当前页没有{states[status]}的提案。</p>}
+      {(offset > 0 || result.data?.nextOffset != null) && (
+        <nav className="history-pages" aria-label="提案分页">
+          {offset > 0 && (
+            <button type="button" onClick={() => setOffset(Math.max(0, offset - 20))}>
+              上一页
+            </button>
+          )}
+          {result.data?.nextOffset != null && (
+            <button type="button" onClick={() => setOffset(result.data?.nextOffset ?? offset)}>
+              下一页
+            </button>
+          )}
+        </nav>
+      )}
+    </section>
+  );
+}

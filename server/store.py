@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from contextlib import contextmanager
 import hashlib
 import json
+import logging
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -10,9 +11,12 @@ from sqlalchemy import (
     JSON, BigInteger, Column, ForeignKey, Integer, MetaData, String, Table, Text,
     UniqueConstraint, create_engine, func, inspect, insert, select, update,
 )
+from sqlalchemy.exc import SQLAlchemyError
 
 from .snapshots import retain_snapshot
-from .research_sessions import report_excerpt
+from .research_sessions import (
+    CHECKPOINT_VERSION, build_checkpoint, context_entry, decode_checkpoint, encode_checkpoint, report_excerpt,
+)
 
 schema = MetaData()
 tasks = Table(
@@ -40,12 +44,24 @@ research_sessions = Table(
     Column("symbol", String(32)), Column("mode", String(16)),
     Column("source", String(24), nullable=False), Column("created_at", String(32)),
 )
+session_archives = Table(
+    "research_session_archives", schema,
+    Column("session_id", String(36), ForeignKey("research_sessions.id"), primary_key=True),
+    Column("archived_at", String(32), nullable=False),
+)
 session_runs = Table(
     "research_session_runs", schema,
     Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
     Column("session_id", String(36), ForeignKey("research_sessions.id"), nullable=False),
     Column("number", Integer, nullable=False),
     UniqueConstraint("session_id", "number"),
+)
+run_checkpoints = Table(
+    "research_run_checkpoints", schema,
+    Column("task", String(36), ForeignKey("research_session_runs.task"), primary_key=True),
+    Column("format_version", Integer, nullable=False), Column("created_at", String(32), nullable=False),
+    Column("status", String(12), nullable=False), Column("payload", Text), Column("digest", String(64)),
+    Column("reason", String(120)),
 )
 price_series = Table(
     "research_price_series", schema,
@@ -108,6 +124,7 @@ def request_hash(data, retry_of, session_id=None):
 class Store:
     def __init__(self, url):
         from .portfolio import allow_unlinked_fills
+        from .portfolio_sessions import backfill_trade_sessions
 
         self.db = create_engine(url)
         with self._write() as conn:
@@ -122,6 +139,7 @@ class Store:
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_queue ON research_tasks(status,created_at,id)")
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_retries ON research_tasks(retry_of)")
             self._backfill_sessions(conn)
+            backfill_trade_sessions(conn, self)
             self._expire(conn, self._now(conn))
 
     def _backfill_sessions(self, conn):
@@ -149,10 +167,10 @@ class Store:
                 self._link_run(conn, session_id, row["id"])
 
     @staticmethod
-    def _create_session(conn, data, created):
+    def _create_session(conn, data, created, *, source="MANUAL"):
         session_id = str(uuid4())
         conn.execute(insert(research_sessions).values(id=session_id, symbol=data.get("symbol"),
-                     mode=data.get("mode"), source="MANUAL", created_at=created))
+                     mode=data.get("mode"), source=source, created_at=created))
         return session_id
 
     @staticmethod
@@ -224,11 +242,14 @@ class Store:
                     config = original["config"]
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
             if session_id:
+                session = conn.execute(self._sessions().where(research_sessions.c.id == session_id)).mappings().first()
+                if session is None:
+                    raise HTTPException(404, "研究会话不存在")
+                if session["archivedAt"]:
+                    raise HTTPException(409, "已归档的研究会话仅供查询。")
                 previous = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
                                         .order_by(session_runs.c.number.desc()).limit(1)).mappings().first()
-                if previous is None:
-                    raise HTTPException(404, "研究会话不存在")
-                if any(not data.get(k) or previous["input"].get(k) != data[k] for k in ("symbol", "mode")):
+                if any(not data.get(k) or session[k] != data[k] for k in ("symbol", "mode")):
                     raise HTTPException(409, "研究对象和数据来源须与原会话一致。")
                 self._expire(conn, self._now(conn))
                 active = conn.scalar(select(session_runs.c.task).select_from(session_runs.join(tasks))
@@ -236,7 +257,7 @@ class Store:
                                             tasks.c.status.in_(("queued", *ACTIVE))).limit(1))
                 if active:
                     raise HTTPException(409, "该会话已有待执行或执行中的任务。")
-                if not retry_of and previous["config"] is not None:
+                if not retry_of and previous and previous["config"] is not None:
                     config = previous["config"]
             else:
                 session_id = self._create_session(conn, data, created)
@@ -310,7 +331,57 @@ class Store:
                 self._append(conn, task_id, final_event)
             conn.execute(update(tasks).where(tasks.c.id == task_id).values(
                 status=status, report=report, error=error, lease=None, expires=None))
+            if status == "succeeded":
+                self._save_checkpoint(conn, task_id, report)
             return status
+
+    def _save_checkpoint(self, conn, task_id, report):
+        """The immutable report and events must still commit if compression fails."""
+        metadata = {"task": task_id, "format_version": CHECKPOINT_VERSION,
+                    "created_at": datetime.now(timezone.utc).isoformat(timespec="microseconds")}
+        try:
+            with conn.begin_nested():
+                job = self._task(conn, task_id)
+                seq = events.c.seq
+                first, last, count = conn.execute(select(func.min(seq), func.max(seq), func.count(seq))
+                                                  .where(events.c.task == task_id)).one()
+                evidence_events = select(seq, events.c.envelope).where(
+                    events.c.task == task_id, events.c.envelope["event"]["type"].as_string() == "tool.completed"
+                ).order_by(seq)
+                refs = []
+                for sequence, envelope in conn.execute(evidence_events):
+                    event = envelope["event"]
+                    refs.append({"seq": sequence, **{key: event[key] for key in ("call", "evidence", "source", "asOf")
+                                                     if key in event}})
+                answer = self._raw_answer(conn, task_id, report)
+                if not isinstance(answer, str) or not answer.strip():
+                    conn.execute(insert(run_checkpoints).values(**metadata, status="failed", reason="missing_report_text"))
+                    return
+                payload = build_checkpoint(job, answer, {"first": first, "last": last, "count": count}, refs)
+                raw, digest = encode_checkpoint(payload)
+                conn.execute(insert(run_checkpoints).values(**metadata, status="ready", payload=raw, digest=digest))
+        except Exception as error:
+            # Persist the failure category without storing the exception text or interfering with the report.
+            reason = type(error).__name__
+            logging.getLogger(__name__).warning("研究上下文检查点未保存 run=%s cause=%s", task_id, reason)
+            try:
+                with conn.begin_nested():
+                    conn.execute(insert(run_checkpoints).values(**metadata, status="failed", reason=reason))
+            except SQLAlchemyError:
+                logging.getLogger(__name__).warning("检查点故障记录暂不可写 run=%s", task_id)
+
+    @staticmethod
+    def _raw_answer(conn, task_id, report):
+        try:
+            excerpt = report_excerpt(report)
+        except (TypeError, KeyError, RecursionError):
+            excerpt = ""
+        if excerpt:
+            return excerpt
+        event = events.c.envelope["event"]
+        return conn.scalar(select(event["answer"].as_string()).where(
+            events.c.task == task_id, event["type"].as_string() == "turn.completed"
+        ).order_by(events.c.seq.desc()).limit(1))
 
     def cancel(self, task_id):
         with self._write() as conn:
@@ -350,18 +421,20 @@ class Store:
     def _sessions():
         latest = (select(session_runs.c.session_id, func.max(session_runs.c.number).label("last"))
                   .group_by(session_runs.c.session_id).subquery())
-        joined = (research_sessions.join(latest, latest.c.session_id == research_sessions.c.id)
-                  .join(session_runs, (session_runs.c.session_id == latest.c.session_id) &
-                        (session_runs.c.number == latest.c.last)).join(tasks, session_runs.c.task == tasks.c.id))
+        joined = (research_sessions.outerjoin(latest, latest.c.session_id == research_sessions.c.id)
+                  .outerjoin(session_runs, (session_runs.c.session_id == latest.c.session_id) &
+                             (session_runs.c.number == latest.c.last)).outerjoin(tasks, session_runs.c.task == tasks.c.id)
+                  .outerjoin(session_archives, session_archives.c.session_id == research_sessions.c.id))
         return select(research_sessions.c.id, research_sessions.c.symbol, research_sessions.c.mode,
                       research_sessions.c.source, research_sessions.c.created_at.label("createdAt"),
-                      latest.c.last.label("runCount"), tasks.c.id.label("lastRunId"),
+                      func.coalesce(latest.c.last, 0).label("runCount"), tasks.c.id.label("lastRunId"),
+                      session_archives.c.archived_at.label("archivedAt"),
                       tasks.c.status.label("lastRunStatus")).select_from(joined)
 
     @staticmethod
     def _session_info(row):
         state = {"queued": "created", "running": "running", "cancelling": "running", "failed": "failed",
-                 "succeeded": "suspended", "cancelled": "suspended"}
+                 "succeeded": "suspended", "cancelled": "suspended", None: "suspended"}
         return {**row, "status": state[row["lastRunStatus"]]}
 
     def session(self, session_id):
@@ -376,9 +449,27 @@ class Store:
             query = query.where(code.in_([symbol + suffix for suffix in (".SH", ".SZ", ".BJ")])
                                 if symbol.isdigit() else code == symbol)
         with self.db.connect() as conn:
-            rows = conn.execute(query.order_by(tasks.c.created_at.desc().nulls_last(), research_sessions.c.id)
+            activity = func.coalesce(tasks.c.created_at, research_sessions.c.created_at)
+            rows = conn.execute(query.order_by(activity.desc().nulls_last(), research_sessions.c.id)
                                 .limit(limit).offset(offset)).mappings()
             return [self._session_info(row) for row in rows]
+
+    def archive_session(self, session_id):
+        from .portfolio_sessions import session_has_open_position
+        with self._write() as conn:
+            query = self._sessions().where(research_sessions.c.id == session_id)
+            row = conn.execute(query).mappings().first()
+            if not row:
+                raise HTTPException(404, "研究会话不存在")
+            if row["archivedAt"]:
+                return self._session_info(row)
+            if row["lastRunStatus"] in ("queued", *ACTIVE):
+                raise HTTPException(409, "运行结束后可归档此会话。")
+            if session_has_open_position(conn, session_id):
+                raise HTTPException(409, "此会话仍有关联持仓，清仓后可归档。")
+            stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            conn.execute(insert(session_archives).values(session_id=session_id, archived_at=stamp))
+            return self._session_info(conn.execute(query).mappings().one())
 
     def session_history(self, session_id, limit=50, offset=0):
         with self.db.connect() as conn:
@@ -387,6 +478,41 @@ class Store:
             rows = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
                                 .order_by(session_runs.c.number.desc()).limit(limit).offset(offset)).mappings()
             return [dict(row) for row in rows]
+
+    def _session_run(self, conn, session_id, task_id):
+        job = self._task(conn, task_id)
+        if not job or job["sessionId"] != session_id:
+            raise HTTPException(404, "该会话中没有此轮研究。")
+        return job
+
+    def run_journal(self, session_id, task_id, after=-1, limit=50):
+        if after < -1 or not 1 <= limit <= 100:
+            raise HTTPException(422, "研究事件页码或条数无效。")
+        with self.db.connect() as conn:
+            job = self._session_run(conn, session_id, task_id)
+            envelopes = list(conn.scalars(select(events.c.envelope).where(events.c.task == task_id,
+                                          events.c.seq > after).order_by(events.c.seq).limit(limit + 1)))
+            return {"sessionId": session_id, "runId": task_id, "runNumber": job["runNumber"],
+                    "question": job["input"].get("question"), "submittedAt": job["createdAt"],
+                    "status": job["status"], "events": envelopes[:limit],
+                    "nextAfter": envelopes[limit - 1]["seq"] if len(envelopes) > limit else None}
+
+    def run_checkpoint(self, session_id, task_id):
+        with self.db.connect() as conn:
+            job = self._session_run(conn, session_id, task_id)
+            row = conn.execute(select(run_checkpoints).where(run_checkpoints.c.task == task_id)).mappings().first()
+            result = {"sessionId": session_id, "runId": task_id, "runNumber": job["runNumber"],
+                      "status": "missing", "formatVersion": None, "createdAt": None, "checkpoint": None,
+                      "reason": None}
+            if row:
+                result.update(status=row["status"], formatVersion=row["format_version"],
+                              createdAt=row["created_at"], reason=row["reason"])
+                if row["status"] == "ready":
+                    if row["format_version"] == CHECKPOINT_VERSION:
+                        result["checkpoint"] = decode_checkpoint(row["payload"], row["digest"], job)
+                    if result["checkpoint"] is None:
+                        result.update(status="invalid", reason="检查点内容或版本无法校验")
+            return result
 
     def session_context(self, task_id):
         with self.db.connect() as conn:
@@ -402,19 +528,28 @@ class Store:
             inputs = task["input"]
             if any(not inputs.get(k) for k in ("date", "symbol", "mode")):
                 return {"sessionId": session_id, "runs": []}
-            query = (select(tasks.c.id, tasks.c.input, tasks.c.report).select_from(session_runs.join(tasks))
+            query = (select(tasks.c.id, tasks.c.input, session_runs.c.number.label("runNumber"),
+                            session_runs.c.session_id.label("sessionId"), run_checkpoints.c.payload,
+                            run_checkpoints.c.digest, run_checkpoints.c.format_version, run_checkpoints.c.status)
+                     .select_from(session_runs.join(tasks).outerjoin(run_checkpoints, run_checkpoints.c.task == tasks.c.id))
                      .where(session_runs.c.session_id == session_id, session_runs.c.number < boundary,
                             tasks.c.status == "succeeded", tasks.c.input["date"].as_string() <= inputs["date"],
                             tasks.c.input["symbol"].as_string() == inputs["symbol"],
                             tasks.c.input["mode"].as_string() == inputs["mode"])
                      .order_by(session_runs.c.number.desc()))
             runs = []
-            for row in conn.execute(query):
-                answer = report_excerpt(row.report)
-                question = row.input.get("question")
-                if answer and isinstance(question, str) and question.strip():
-                    runs.append({"runId": row.id, "date": row.input["date"], "question": question[:2000],
-                                 "answer": answer})
+            for row in conn.execute(query).mappings():
+                checkpoint = None
+                if row["status"] == "ready" and row["format_version"] == CHECKPOINT_VERSION:
+                    checkpoint = decode_checkpoint(row["payload"], row["digest"], row)
+                if checkpoint:
+                    entry = checkpoint["summary"]
+                else:
+                    # Historical releases, failed compression and damaged checkpoints use the original record.
+                    report = conn.scalar(select(tasks.c.report).where(tasks.c.id == row["id"]))
+                    entry = context_entry(row["id"], row["input"], self._raw_answer(conn, row["id"], report))
+                if entry:
+                    runs.append(entry)
                     if len(runs) == 3:
                         break
             return {"sessionId": session_id, "runs": list(reversed(runs))}

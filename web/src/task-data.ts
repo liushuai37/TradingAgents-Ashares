@@ -24,6 +24,8 @@ export const statusText = {
 export type TaskStatus = keyof typeof statusText;
 export type Task = {
   id: string;
+  sessionId?: string | null;
+  runNumber?: number | null;
   input: ResearchInput;
   status: TaskStatus;
   retryOf?: string | null;
@@ -102,6 +104,7 @@ export function taskHref(id: string, view: TaskView = "overview") {
 }
 
 export function workspacePage(view: string | null, emptyDesk: boolean) {
+  if (view === "sessions") return view;
   if (view === "monitor" || view === "service-metrics" || view === "frameworks") return view;
   if (view === "replay" || view === "portfolio" || view === "logs") return view;
   if (view === "workflows" || view === "breadth" || view === "rotation") return view;

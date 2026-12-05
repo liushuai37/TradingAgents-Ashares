@@ -2,13 +2,14 @@ import { ArrowRightOutlined, MonitorOutlined } from "@ant-design/icons";
 import { type FormEvent, useEffect, useState } from "react";
 import { addDays } from "../../src/contracts/dates";
 import { DailyCollectionMonitor } from "./DailyCollectionMonitor";
-import { frameworkHref } from "./frameworks/framework-route";
 import { shanghaiToday } from "./dataset-query";
+import { frameworkHref } from "./frameworks/framework-route";
 import { historyLocation } from "./history-query";
 import { IcbcExperiment } from "./IcbcExperiment";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { instrumentPagePath, lookupInstrument, manualSymbol, readDirectory } from "./instrument-search";
 import { lastSymbol, rememberSymbol } from "./instrument-selection";
+import { sessionHref } from "./session-data";
 import { datasetHref, request } from "./task-data";
 import "./market-monitor.css";
 
@@ -155,6 +156,7 @@ function StockWorkspace({ symbol }: { symbol: string }) {
             对比行业与市场
           </a>
           <a href={historyLocation({ symbol, status: "", page: 1 })}>研究记录</a>
+          <a href={sessionHref({ symbol })}>该股研究会话</a>
           <a href={frameworkHref({ symbol })}>查看该股的研究框架快照</a>
         </nav>
       </section>
