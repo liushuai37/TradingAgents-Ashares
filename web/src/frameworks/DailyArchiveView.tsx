@@ -125,7 +125,7 @@ export function DailyArchiveView(props: DailyViewProps) {
                 <small>
                   {s.variant && props.framework.id === "turtle" && s.variant + " 日 · "}
                   {s.t0} 至 {s.asOf} · {s.ruleVersion}
-                  {props.framework.id === "dragon-tiger" && (
+                  {s.availableAt && (
                     <>
                       {" "}
                       · {s.source} · 可见于 {momentText(s.availableAt)} · 版本 {s.dataVersion.slice(0, 12)}

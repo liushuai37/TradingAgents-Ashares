@@ -160,7 +160,7 @@ class MarketQueriesPostgresTest {
         var range = Map.of("from","2025-01-06","to","2025-01-06","pageSize","1");
         var quote = Map.of("trade_date","20250106","open","1300","high","1400","low","1250","close","1375","vol","2","amount","3");
         publisher.publish("index-feed", "index_daily", List.of(with(quote,"ts_code",broad)));
-        publisher.publish("index-feed", "sw_daily", List.of(with(quote,"ts_code",sector)));
+        publisher.publish("index-feed", "sw_daily", List.of(with(with(quote,"ts_code",sector),"pct_change","-0.75")));
         JsonNode catalog = json.valueToTree(service.indices(Map.of("kind","sw_l1")));
         assertEquals(sector, catalog.at("/rows/0/indexCode").asText());
         JsonNode indices = json.valueToTree(service.indexDaily(range));
@@ -169,6 +169,8 @@ class MarketQueriesPostgresTest {
         JsonNode industry = json.valueToTree(service.indexDaily(with(range,"cursor",indices.get("nextCursor").asText())));
         assertEquals("10000_shares", industry.at("/rows/0/volumeUnit").asText());
         assertEquals("10000_CNY", industry.at("/rows/0/amountUnit").asText());
+        assertEquals("-0.75", industry.at("/rows/0/reportedPctChange").asText());
+        assertTrue(indices.at("/rows/0/reportedPctChange").isNull());
         var member = Map.of("ts_code",STOCK,"l1_code",sector,"in_date","20250101");
         publisher.publish("index-feed", "index_member_all", List.of(member));
         var asOf = Map.of("asOf","2025-02-01","symbols",STOCK);
@@ -177,6 +179,8 @@ class MarketQueriesPostgresTest {
         publisher.publish("index-feed", "index_member_all", List.of(with(member,"out_date","20250201")));
         JsonNode departed = json.valueToTree(service.industryMemberships(asOf));
         assertEquals(0,departed.get("rows").size());
+        JsonNode overlap = json.valueToTree(service.industryMemberships(with(asOf,"from","2025-01-31")));
+        assertEquals("2025-02-01",overlap.at("/rows/0/effectiveToExclusive").asText());
         JsonNode historical = json.valueToTree(service.industryMemberships(with(asOf,"asOf","2025-01-31")));
         assertEquals("2025-02-01", historical.at("/rows/0/effectiveToExclusive").asText());
         JsonNode oldView = json.valueToTree(service.industryMemberships(with(asOf,"dataVersion",original.path("dataVersion").asText())));

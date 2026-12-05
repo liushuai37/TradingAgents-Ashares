@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineTool } from "./tool.js";
 import { describeTurtleEvent, turtleEvent, turtleKinds } from "./turtle-observation.js";
 import { describeDragonEvent, dragonEvent } from "./dragon-observation.js";
+import { describeSectorEvent, sectorEvent, sectorKinds } from "./sector-observation.js";
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.iso.datetime({ offset: true });
@@ -15,6 +16,7 @@ const kinds = {
   strokeCenters: "笔级中枢",
   strokeMoves: "笔级走势",
   ...turtleKinds,
+  ...sectorKinds,
   dragonListing: "龙虎榜上榜披露",
 };
 const operations = { confirmed: "确认", revised: "修订", withdrawn: "撤回" };
@@ -45,10 +47,10 @@ export const AUTOMATIC_TRIGGER = z.object({
     operation: z.enum(["confirmed", "revised", "withdrawn"]),
     confirmedAt: instant,
     knownAt: instant,
-    before: z.union([turtleEvent, dragonEvent, structureEvidence]).nullable().optional(),
-    after: z.union([turtleEvent, dragonEvent, structureEvidence]).nullable().optional(),
+    before: z.union([turtleEvent, dragonEvent, sectorEvent, structureEvidence]).nullable().optional(),
+    after: z.union([turtleEvent, dragonEvent, sectorEvent, structureEvidence]).nullable().optional(),
     sourceRef: z.object({
-      frameworkId: z.enum(["chanlun", "turtle", "dragon-tiger"]).optional(),
+      frameworkId: z.enum(["chanlun", "turtle", "dragon-tiger", "sector-rotation"]).optional(),
       objectId: z.string().min(1),
       dataVersion: z.string().min(1),
       stateId: digest,
@@ -117,10 +119,17 @@ export function validateTrigger(trigger: AutomaticTrigger) {
   const source = signal.sourceRef.frameworkId ?? frameworks.find((f) => f.triggered)?.frameworkId ?? "chanlun";
   const isTurtle = Object.hasOwn(turtleKinds, signal.kind);
   const isDragon = signal.kind === "dragonListing";
+  const isSector = Object.hasOwn(sectorKinds, signal.kind);
   const visibleDay = new Date(Date.parse(signal.knownAt) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const late = visibleDay > signal.tradeDate;
   if (
     (source === "turtle") !== isTurtle ||
+    (source === "sector-rotation") !== isSector ||
+    (isSector && (
+      (signal.operation === "withdrawn" ? !signal.before || !!signal.after : !signal.after) ||
+      [signal.before, signal.after].some((e) => e && (!("previousRank" in e) || e.kind !== signal.kind ||
+        e.date !== signal.tradeDate || e.id !== signal.sourceRef.objectId)) ||
+      !signal.sourceRef.sourceRetrievedAt || afterTrigger(signal.sourceRef.sourceRetrievedAt, signal.knownAt))) ||
     (source === "dragon-tiger") !== isDragon ||
     (isDragon && ((signal.operation === "withdrawn" ? !signal.before || !!signal.after : !signal.after)
       || [signal.before, signal.after].some((r) => r && (!("seatCoverage" in r) || r.date !== signal.tradeDate || r.id !== signal.sourceRef.objectId))
@@ -173,6 +182,7 @@ export function describeTrigger(t: AutomaticTrigger) {
     `策略「${t.strategy}」在 ${s.symbol} 观察到${kinds[s.kind]}${operations[s.operation]}。对象 ${s.sourceRef.objectId}，确认时间 ${s.confirmedAt}，系统可见时间 ${s.knownAt}，行情版本 ${s.sourceRef.dataVersion}。`,
     ...([["原记录", s.before], ["本次记录", s.after]] as const).flatMap(([label, record]) =>
       record && "unitsBefore" in record ? [`${label}：${describeTurtleEvent(record)}。`] :
+        record && "previousRank" in record ? [`${label}：${describeSectorEvent(record)}。`] :
         record && "seatCoverage" in record ? [`${label}：${describeDragonEvent(record)}。`] : []),
     `选定框架包括${selections.join("、")}。随同研究的框架按其实际观察参与研判。`,
     ...evidence,

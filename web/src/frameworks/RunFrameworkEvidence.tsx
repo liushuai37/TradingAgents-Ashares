@@ -34,14 +34,19 @@ const TurtleObservation = lazy(() =>
 const DragonObservation = lazy(() =>
   import("./DragonObservation").then((m) => ({ default: m.ReadDragonObservation })),
 );
-function ArchivedDragon({ path, identity }: { path: string; identity: Identity }) {
+const SectorObservation = lazy(() =>
+  import("./SectorObservation").then((m) => ({ default: m.ReadSectorObservation })),
+);
+function ArchivedDaily({ path, identity, framework }: { path: string; identity: Identity; framework: string }) {
   const [open, setOpen] = useState(false);
+  const sector = framework === "sector-rotation";
+  const Detail = sector ? SectorObservation : DragonObservation;
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>查看本轮留存的龙虎榜与席位</summary>
+      <summary>{sector ? "查看本轮留存的行业轮动与相对收益" : "查看本轮留存的龙虎榜与席位"}</summary>
       {open && (
-        <Suspense fallback={<p role="status">正在加载龙虎榜视图…</p>}>
-          <DragonObservation path={path} identity={identity} />
+        <Suspense fallback={<p role="status">正在加载冻结观察…</p>}>
+          <Detail path={path} identity={identity} />
         </Suspense>
       )}
     </details>
@@ -147,7 +152,8 @@ export function RetainedEvidence({
             </details>
             {item.frameworkId === priceFrameworkId && <ArchivedPrice path={detail} identity={identity} />}
             {item.frameworkId === "turtle" && <ArchivedTurtle path={detail} identity={identity} />}
-            {item.frameworkId === "dragon-tiger" && <ArchivedDragon path={detail} identity={identity} />}
+            {(item.frameworkId === "dragon-tiger" || item.frameworkId === "sector-rotation") &&
+              <ArchivedDaily path={detail} identity={identity} framework={item.frameworkId} />}
             {item.frameworkId === "chanlun" &&
               (item.samplingPeriod === "1m" ? (
                 <ArchivedMinute path={detail} identity={identity} />

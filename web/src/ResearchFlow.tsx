@@ -33,6 +33,7 @@ const toolTitles: Record<string, string> = {
   price_history: "行情日线",
   quote: "收盘报价",
   read_frozen_dragon_disclosures: "读取本轮冻结的龙虎榜与席位原文",
+  read_frozen_sector_rotation: "读取本轮冻结的行业行情与相对收益",
   run_agent: "委派研究",
 };
 const shanghai = new Intl.DateTimeFormat("zh-CN", {

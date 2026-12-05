@@ -138,6 +138,7 @@ class Store:
         from . import position_disclosures  # Register point-in-time audit disclosure coverage and records.
         from . import dragon_disclosures  # Register frozen stock-level lists and seat disclosures.
         from . import dragon_research_import, dragon_sync  # Register source import and collection progress.
+        from . import sector_rotation_sync  # Include stock industry observations and their sync queue.
         from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
         from . import cycle_improvements, research_cycles, session_proposals  # Include review history in worker startup.
         from .portfolio import allow_unlinked_fills

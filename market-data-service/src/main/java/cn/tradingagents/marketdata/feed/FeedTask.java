@@ -28,7 +28,7 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
             Map.entry("rt_min_daily","ts_code,time,open,high,low,close,vol,amount"),
             Map.entry("stk_mins","ts_code,trade_time,open,high,low,close,vol,amount"),
             Map.entry("index_basic","ts_code,name,market,publisher,category,list_date,base_date"),
-            Map.entry("index_daily",INDEX_BAR),Map.entry("sw_daily",INDEX_BAR),
+            Map.entry("index_daily",INDEX_BAR),Map.entry("sw_daily",INDEX_BAR+",pct_change"),
             Map.entry("index_classify","index_code,industry_name,industry_code,level,is_pub,src"),
             Map.entry("index_member_all","ts_code,l1_code,l1_name,l2_code,l3_code,in_date,out_date,is_new"));
     String key() {

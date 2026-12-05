@@ -121,6 +121,7 @@ export function RunSearchForm({ route, refresh }: { route: SearchLocation; refre
             <option value="price-evidence">日线行情证据复核</option>
             <option value="turtle">海龟交易</option>
             <option value="dragon-tiger">龙虎榜披露</option>
+            <option value="sector-rotation">板块轮动</option>
           </datalist>
           {input("ruleVersion", "算法 / 规则版本", { placeholder: "完整版本号" })}
           {choice("signalKind", "框架信号类型", signalKinds)}

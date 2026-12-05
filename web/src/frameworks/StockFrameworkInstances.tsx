@@ -6,6 +6,7 @@ import {
   dragonFrameworkId,
   priceFrameworkId,
   priceFrameworkName,
+  sectorFrameworkId,
   turtleFrameworkId,
   type Framework,
 } from "./framework-route";
@@ -33,6 +34,7 @@ const route = (symbol: string) => "/api/research/framework-instances/" + encodeU
 const stock = /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/;
 export function instanceTitle(item: FrameworkInstance) {
   if (item.frameworkId === dragonFrameworkId) return "龙虎榜 · 披露驱动";
+  if (item.frameworkId === sectorFrameworkId) return "板块轮动 · 申万一级行业日线";
   if (item.frameworkId === turtleFrameworkId)
     return `海龟交易 · 日线 · ${item.variant} 日通道 · T0 ${item.t0}`;
   if (item.frameworkId === priceFrameworkId) return `${priceFrameworkName} · 起点 ${item.t0}`;
@@ -132,7 +134,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [dragonAvailable, setDragonAvailable] = useState(false);
+  const [rolling, setRolling] = useState<Framework[]>([]);
   const turtleStarts = [
     ...new Set(
       saved?.items
@@ -145,13 +147,12 @@ function InstanceEditor({ symbol }: { symbol: string }) {
     const options = { signal: controller.signal };
     request<{ frameworks: Framework[] }>("/api/research/frameworks", options)
       .then(async ({ frameworks }) => {
-        if (!controller.signal.aborted)
-          setDragonAvailable(
-            frameworks.some((f) => f.id === dragonFrameworkId && f.samplingPeriods.includes("disclosure")),
-          );
-        const daily = frameworks.filter((f) =>
-          f.samplingPeriods.some((p) => ["1d", "daily", "day"].includes(p)),
-        );
+        const rolling = frameworks.filter((f) =>
+          (f.id === dragonFrameworkId && f.samplingPeriods.includes("disclosure")) ||
+          (f.id === sectorFrameworkId && f.samplingPeriods.includes("1d")));
+        if (!controller.signal.aborted) setRolling(rolling);
+        const daily = frameworks.filter((f) => !rolling.includes(f) &&
+          f.samplingPeriods.some((p) => ["1d", "daily", "day"].includes(p)));
         const results = await Promise.allSettled(
           daily.map((f) =>
             request<{ states: State[] }>(
@@ -198,8 +199,8 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         ? { enabled: !item.enabled }
         : picked === "1m"
           ? { samplingPeriod: "1m" }
-          : picked === dragonFrameworkId
-            ? { frameworkId: dragonFrameworkId, samplingPeriod: "disclosure" }
+          : rolling.some((f) => f.id === picked)
+            ? { frameworkId: picked, samplingPeriod: picked === dragonFrameworkId ? "disclosure" : "1d" }
             : {
                 samplingPeriod: "1d",
                 stateId: picked,
@@ -220,8 +221,8 @@ function InstanceEditor({ symbol }: { symbol: string }) {
   const exists = saved?.items.some((i) =>
     picked === "1m"
       ? i.samplingPeriod === "1m"
-      : picked === dragonFrameworkId
-        ? i.frameworkId === dragonFrameworkId
+      : rolling.some((f) => f.id === picked)
+        ? i.frameworkId === picked
         : i.stateId === picked,
   );
   return (
@@ -236,7 +237,9 @@ function InstanceEditor({ symbol }: { symbol: string }) {
             </option>
           ))}
           <option value="1m">缠论 · 1 分钟 · 当日开盘起</option>
-          {dragonAvailable && <option value={dragonFrameworkId}>龙虎榜 · 披露驱动</option>}
+          {rolling.map((f) => <option key={f.id} value={f.id}>
+            {f.id === dragonFrameworkId ? "龙虎榜 · 披露驱动" : "板块轮动 · 申万一级行业日线"}
+          </option>)}
         </select>
       </label>{" "}
       <button

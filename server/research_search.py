@@ -15,7 +15,8 @@ from .store import events, extension_evidence, run_checkpoints, session_runs, ta
 
 router = APIRouter(prefix="/api/research")
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
-Signal = Literal["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit", "dragonListing"]
+Signal = Literal["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit", "dragonListing",
+                 "sectorTopEntry", "sectorTopExit"]
 Outcome = Literal["profit", "loss", "flat", "abstained"]
 Lease = Annotated[str, Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)]
 TURTLE_SIGNALS = ("turtleEntry", "turtleAdd", "turtleExit")
@@ -238,7 +239,9 @@ def _facets(runs, vis):
         ctx["symbol"].as_string() == r.symbol,
         ctx["eventId"].as_string().is_not(None), ctx["operation"].as_string().in_(("confirmed","revised","withdrawn")),
         or_(and_(ref["frameworkId"].as_string() == "turtle", ctx["kind"].as_string().in_(TURTLE_SIGNALS)),
-            and_(ref["frameworkId"].as_string() == "dragon-tiger", ctx["kind"].as_string() == "dragonListing")),
+            and_(ref["frameworkId"].as_string() == "dragon-tiger", ctx["kind"].as_string() == "dragonListing"),
+            and_(ref["frameworkId"].as_string() == "sector-rotation",
+                 ctx["kind"].as_string().in_(("sectorTopEntry", "sectorTopExit")))),
         auto.c.day <= r.day, vis.by(auto.c.known), vis.by(auto.c.detected))
     return union_all(fw, method, turtle, chan, listing, triggered).cte("source_facets")
 

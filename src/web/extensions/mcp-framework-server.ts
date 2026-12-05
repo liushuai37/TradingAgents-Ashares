@@ -18,12 +18,12 @@ const knownAt = z.iso.datetime({offset:true}).optional();
 const observation = { framework, stateId, asOf: day, knownAt };
 function knowledge(frameworkId: string, cutoff?: string): Record<string,string> {
   if (!cutoff) return {};
-  if (frameworkId !== "dragon-tiger") throw new Error("只有龙虎榜框架支持按披露取得时点查询。");
+  if (!["dragon-tiger","sector-rotation"].includes(frameworkId)) throw new Error("所选框架不支持按回执取得时点查询。");
   return { knownAt: cutoff };
 }
 function checkKnowledge(row: Record<string,unknown>, cutoff?: string) {
   if (cutoff && [row.availableAt, row.sourceRetrievedAt].some(at => typeof at !== "string" || afterTrigger(at,cutoff)))
-    throw new Error("龙虎榜回执不属于所选知识时点。");
+    throw new Error("框架回执不属于所选知识时点。");
 }
 const annotations = { readOnlyHint: true, openWorldHint: false };
 const descriptor = z.looseObject({ id: framework, name: z.string(), operations: z.array(z.string()) });
@@ -86,10 +86,10 @@ server.registerTool("list_framework_states", {
 });
 
 server.registerTool("query_framework_state", {
-  description: "按状态编号和观察日读取冻结摘要。海龟含通道、ATR、假设单位和已确认事件。龙虎榜含披露原因和席位覆盖，可用 knownAt 限定知识时点，replay 按原始披露回放该日。",
+  description: "按状态编号和观察日读取冻结摘要。海龟含通道与单位，龙虎榜含披露原因和席位覆盖，板块轮动含当日历史行业归属、排名与相对收益。龙虎榜和轮动可用 knownAt 限定知识时点，replay 回放该日。",
   inputSchema: z.strictObject({ ...observation, replay: z.boolean().optional() }), outputSchema: stateSummary, annotations,
 }, async (args, { signal }) => {
-  if(args.replay && args.framework !== "dragon-tiger") throw new Error("此查询的 replay 选项用于龙虎榜披露。");
+  if(args.replay && !["dragon-tiger","sector-rotation"].includes(args.framework)) throw new Error("所选框架不支持此回执回放查询。");
   const path = `/${args.framework}/states/${args.stateId}` + (args.replay ? "/replay" : "");
   const result = await read(stateSummary, path, { asOf: args.asOf, ...knowledge(args.framework,args.knownAt) }, signal);
   const { snapshot, ...state } = result.structuredContent;
@@ -100,7 +100,7 @@ server.registerTool("query_framework_state", {
 });
 
 server.registerTool("query_framework_events", {
-  description: "按交易日分页读取缠论结构、海龟交易信号或龙虎榜披露的新增、修订和撤回记录。after 为上一页末日。",
+  description: "按交易日分页读取缠论结构、海龟、龙虎榜或行业进出前五信号的新增、修订和撤回记录。after 为上一页末日。",
   inputSchema: z.strictObject({ ...observation, after: day.optional(), limit: z.int().min(1).max(100).optional() }),
   outputSchema: eventPage, annotations,
 }, async (args, { signal }) => {
@@ -110,7 +110,9 @@ server.registerTool("query_framework_events", {
   const result = await read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
   const page = result.structuredContent;
   checkKnowledge(page,args.knownAt);
-  if (page.stateId !== args.stateId || page.asOf > args.asOf || page.events.some((e) => e.day > args.asOf)) {
+  if (page.stateId !== args.stateId || page.asOf > args.asOf ||
+      (page.frameworkId !== undefined && page.frameworkId !== args.framework) ||
+      page.events.some((e) => e.day > page.asOf || (args.after !== undefined && e.day <= args.after))) {
     throw new Error("框架事件版本或日期超出查询范围。");
   }
   return result;

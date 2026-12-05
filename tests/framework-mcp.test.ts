@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { turtleObservation, turtleEntry } from "./fixtures/turtle-observation.js";
 
-test("framework MCP calls preserve the selected stock, state, and as-of day", async () => {
+test("framework MCP calls preserve the selected stock, state, and as-of day", {timeout:20000}, async () => {
   const requests: string[] = [];
   const id = "a".repeat(64);
   const asOf = "2026-12-02";
@@ -16,10 +16,11 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
   const http = createServer((req, res) => {
     const url = new URL(req.url!, "http://localhost");
     requests.push(url.pathname + url.search);
-    if (url.pathname.includes("/dragon-tiger/")) {
-      if (url.pathname.endsWith("/states")) res.end(JSON.stringify({states:[listing]}));
-      else if (url.pathname.endsWith("/events")) res.end(JSON.stringify({...listing,events:[],nextAfter:null}));
-      else res.end(JSON.stringify({...listing,summary:{coverage:"listed"},snapshot:{raw:{}}}));
+    if (url.pathname.includes("/dragon-tiger/") || url.pathname.includes("/sector-rotation/")) {
+      const record = {...listing,frameworkId:url.pathname.includes("/dragon-tiger/")?"dragon-tiger":"sector-rotation"};
+      if (url.pathname.endsWith("/states")) res.end(JSON.stringify({states:[record]}));
+      else if (url.pathname.endsWith("/events")) res.end(JSON.stringify({...record,events:[],nextAfter:null}));
+      else res.end(JSON.stringify({...record,summary:{coverage:"complete"},snapshot:{raw:{}}}));
     } else if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}`) {
       res.end(JSON.stringify(turtleObservation));
     } else if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}/events`) {
@@ -101,11 +102,13 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
       ["query_framework_state",{stateId:id,asOf,replay:true}],
       ["query_framework_events",{stateId:id,asOf}],
     ] as const) {
-      const argumentsAt = {framework:"dragon-tiger",knownAt:availableAt,...args};
-      assert.equal((await client.callTool({ name,arguments:argumentsAt })).isError,undefined);
-      assert.equal(new URL(requests.at(-1)!,"http://localhost").searchParams.get("knownAt"),availableAt);
-      assert.equal((await client.callTool({name,arguments:{...argumentsAt,knownAt:asOf+"T10:30:00.000006Z"}})).isError,true);
-      assert.equal((await client.callTool({name,arguments:{...argumentsAt,framework:"turtle"}})).isError,true);
+      for (const framework of ["dragon-tiger","sector-rotation"]) {
+        const argumentsAt = {framework,knownAt:availableAt,...args};
+        assert.equal((await client.callTool({ name,arguments:argumentsAt })).isError,undefined);
+        assert.equal(new URL(requests.at(-1)!,"http://localhost").searchParams.get("knownAt"),availableAt);
+        assert.equal((await client.callTool({name,arguments:{...argumentsAt,knownAt:asOf+"T10:30:00.000006Z"}})).isError,true);
+      }
+      assert.equal((await client.callTool({name,arguments:{...args,knownAt:availableAt,framework:"turtle"}})).isError,true);
     }
   } finally {
     await client.close();

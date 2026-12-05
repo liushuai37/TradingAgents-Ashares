@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import Boolean, Column, ForeignKey, Index, JSON, String, Table, UniqueConstraint, func, insert, select, update
 
 from .framework_instances import Symbol, canonical, instance_changes, instance_operations, instances, observations, pack_observation, record
-from .framework_signals import DRAGON_KINDS, KINDS as CHAN_KINDS, TURTLE_KINDS
+from .framework_signals import DRAGON_KINDS, KINDS as CHAN_KINDS, SECTOR_KINDS, TURTLE_KINDS
 from .market_collection import SHANGHAI
 from .settings import resolve_task_config
 from .store import request_hash, schema, tasks
@@ -22,8 +22,9 @@ router = APIRouter(prefix="/api/research")
 Mode = Literal["offline", "tushare"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Kind = Literal["fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves",
-               "turtleEntry", "turtleAdd", "turtleExit", "dragonListing"]
-TRIGGER_KINDS = {"chanlun": CHAN_KINDS, "turtle": TURTLE_KINDS, "dragon-tiger": DRAGON_KINDS}
+               "turtleEntry", "turtleAdd", "turtleExit", "dragonListing", "sectorTopEntry", "sectorTopExit"]
+TRIGGER_KINDS = {"chanlun": CHAN_KINDS, "turtle": TURTLE_KINDS, "dragon-tiger": DRAGON_KINDS,
+                 "sector-rotation": SECTOR_KINDS}
 rules = Table("research_signal_rules", schema,
     Column("id", String(36), primary_key=True), Column("symbol", String(16), nullable=False),
     Column("mode", String(12), nullable=False), Column("strategy", String(80), nullable=False),
@@ -214,7 +215,7 @@ def retain(store, rule, event, choices, detected, read_capture=None):
     known = datetime.fromisoformat(event["knownAt"])
     day = date.fromisoformat(event["tradeDate"])
     late_withdrawal = (event["operation"] == "withdrawn"
-                       and (event.get("sourceRef") or {}).get("frameworkId") in ("turtle", "dragon-tiger"))
+                       and (event.get("sourceRef") or {}).get("frameworkId") in ("turtle", "dragon-tiger", "sector-rotation"))
     if ((not event.get("triggerEligible", True) and not late_withdrawal) or known.tzinfo is None or known > detected
             or stamp(known) <= rule.since or event["symbol"] != rule.symbol
             or event["instanceId"] not in rule.config["triggerInstanceIds"]):
@@ -241,7 +242,7 @@ def retain(store, rule, event, choices, detected, read_capture=None):
     trigger_id = event["instanceId"]
     # A version identifies the complete observation. An event row or object identifies
     # one member of that observation and remains in the archived signal.sourceRef.
-    pin = tuple((k, event["sourceRef"][k]) for k in ("stateId","dataVersion","generation","runId","archiveDay")
+    pin = tuple((k, event["sourceRef"][k]) for k in ("stateId","dataVersion","generation","runId","archiveDay","frameworkId","ruleVersion")
                 if k in event["sourceRef"])
     source_capture = read_capture(trigger_id, known, pin) if pin else None
     captures, selected = ([source_capture] if source_capture else []), []

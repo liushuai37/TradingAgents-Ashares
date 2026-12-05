@@ -52,6 +52,7 @@ from .research_comparison import router as research_comparison_router
 from .research_search import router as research_search_router
 from .reviews import router as review_router
 from .rotation_watch_service import RotationWatchService
+from .sector_rotation_sync import monitor_sector_rotation, router as sector_rotation_router
 from .runtime_logs import RuntimeLogs, resolve_log_path
 from .service_logs import ServiceRequestLog, router as service_log_router
 from .session_archive import evidence_bundle, router as session_archive_router
@@ -148,6 +149,7 @@ async def lifespan(app):
         minute_watch = asyncio.create_task(monitor_minutes(store, stop))
         daily_watch = asyncio.create_task(monitor_daily_frameworks(store, stop))
         dragon_watch = asyncio.create_task(monitor_dragon(store, stop))
+        sector_watch = asyncio.create_task(monitor_sector_rotation(store, stop))
         automatic_watch = asyncio.create_task(monitor_automatic(store, stop))
         notifications = asyncio.create_task(monitor_notifications(store, stop))
         watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
@@ -159,7 +161,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch, disclosure_watch, minute_watch, daily_watch, dragon_watch, automatic_watch, notifications)
+            await asyncio.gather(reaper, watch_task, position_watch, disclosure_watch, minute_watch, daily_watch, dragon_watch, sector_watch, automatic_watch, notifications)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -184,6 +186,7 @@ app.include_router(research_frameworks_router)
 app.include_router(framework_instance_router)
 app.include_router(daily_sync_router)
 app.include_router(dragon_sync_router)
+app.include_router(sector_rotation_router)
 app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)

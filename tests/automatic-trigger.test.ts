@@ -276,6 +276,46 @@ test("a disclosure signal and its funds dimension cite the frozen stock observat
   }
 });
 
+test("sector entries read the original cross-section, including a source outside the report attachments", async () => {
+  const base = fixture("offline"), time = day+"T10:00:00.000001Z";
+  const sectors = Array.from({length:31},(_,i)=>({code:`${801000+i}.SI`,name:i===30?"测试银行":`行业${i}`}));
+  const industryCode = sectors[30]!.code, previous = "2026-12-01";
+  const observation = {date:day,industryCodes:[industryCode],industryCode,industryName:"测试银行",rank:1,
+    rankedCount:31,coverage:"complete" as const,inTopFive:true,industryPct:3,industryClose:181,
+    benchmarkClose:101,benchmarkPct:1,relativePp:2,top:[30,29,28,27,26]};
+  const sourceRef = {kind:"market" as const,receiptId:"original-source-receipt",dataVersion:"epoch:1"};
+  const summary = {...observation,sessionCount:2,sectorCount:31 as const,benchmark:"000300.SH" as const,sourceRef};
+  const header = {...base.frameworkSnapshots[0]!,frameworkId:"sector-rotation",samplingPeriod:"1d",
+    asOf:day,t0:previous,summary,sourceRetrievedAt:time,availableAt:time,ruleVersion:"sw2021-l1-top5/1"};
+  const raw = {...observation,pct:sectors.map((_,i)=>i/10),amount:sectors.map((_,i)=>200+i),
+    close:sectors.map((_,i)=>151+i)};
+  const frozenRotation = {stateId,observationId,symbol,dataVersion:header.dataVersion,source:"market-data-service",
+    sourceRef,availableAt:time,sourceRetrievedAt:time,
+    asOf:day,sectors,rows:[{...raw,date:previous,rank:31,top:[29,28,27,26,25],inTopFive:false,
+      industryPct:-1,pct:[...raw.pct.slice(0,30),-1],benchmarkClose:100,benchmarkPct:null,relativePp:null},raw]};
+  const fact = {id:"sectorTopEntry-"+industryCode+"-"+day,kind:"sectorTopEntry" as const,date:day,
+    industryCode,industryName:"测试银行",direction:"bullish" as const,rank:1,previousRank:31,industryPct:3};
+  const signal = {...base.automaticTrigger.signal,kind:fact.kind,before:null,after:fact,confirmedAt:time,knownAt:time,
+    sourceRef:{frameworkId:"sector-rotation" as const,objectId:fact.id,stateId,dataVersion:header.dataVersion,sourceRetrievedAt:time}};
+  const trigger:AutomaticTrigger = {...base.automaticTrigger,signal,sourceObservationId:observationId,
+    frameworks:[{frameworkId:"sector-rotation",period:"1d",triggered:true,instanceId,observationId,status:"captured"}]};
+  const input = {...base,automaticTrigger:trigger,frameworkInstanceIds:[instanceId],frameworkSnapshots:[header],frozenRotation};
+  let rawRead:unknown;
+  const report = await runResearch(input,(_e,_p,_d,_c,_m,ext)=>{if(ext?.tool==="read_frozen_sector_rotation") rawRead=ext.payload;});
+  assert.match(JSON.stringify(report.parts),/行业相对沪深 300 为 2.00 个百分点/);
+  assert.match(JSON.stringify(report.parts),/从第 31 到第 1/);
+  assert.match(JSON.stringify(rawRead),/original-source-receipt/);
+  assert.match(JSON.stringify(rawRead),/"amount":230/);
+  const only = {...input,frameworkSnapshots:[],frameworkInstanceIds:[],
+    automaticTrigger:{...trigger,frameworks:[base.automaticTrigger.frameworks[1]!]}};
+  assert.match((await runResearch(only,()=>{})).sources.join(" "),/read_frozen_sector_rotation/);
+  await assert.rejects(runResearch({...input,frozenRotation:{...frozenRotation,availableAt:day+"T10:00:00.000002Z"}},()=>{}),/知识时刻/);
+  await assert.rejects(runResearch({...input,frozenRotation:{...frozenRotation,sourceRef:{...sourceRef,receiptId:"another-doc"}}},()=>{}),/来源回执/);
+  await assert.rejects(runResearch({...only,frozenRotation:undefined},()=>{}),/冻结行情/);
+  const manual = {...input,automaticEventId:undefined,automaticTrigger:undefined};
+  assert.match((await runResearch(manual,()=>{})).sources.join(" "),/read_frozen_sector_rotation/);
+});
+
 test("live adapter receives frozen facts and cannot query later daily data, external news or business MCP", async () => {
   const materials = ["reference.chanlun.frozen-observation", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map(
     (id) => {

@@ -2,6 +2,7 @@ export const signalLayers = ["fractals", "strokes", "segments", "centers", "move
 export const signalOperations = ["confirmed", "revised"] as const;
 export const turtleLayers = ["turtleEntry", "turtleAdd", "turtleExit"] as const;
 export const dragonLayers = ["dragonListing"] as const;
+export const sectorLayers = ["sectorTopEntry", "sectorTopExit"] as const;
 export type SignalCondition = { kinds: string[]; operations: ("confirmed" | "revised")[] };
 export const defaultCondition: SignalCondition = { kinds: [...signalLayers], operations: [...signalOperations] };
 export const signalLabels: Record<string, string> = {
@@ -20,4 +21,6 @@ export const signalLabels: Record<string, string> = {
   turtleAdd: "加仓",
   turtleExit: "退出",
   dragonListing: "龙虎榜上榜披露",
+  sectorTopEntry: "所属行业进入前五",
+  sectorTopExit: "所属行业离开前五",
 };

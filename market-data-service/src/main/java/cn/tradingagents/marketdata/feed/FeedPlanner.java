@@ -69,14 +69,7 @@ final class FeedPlanner {
                 q.add(task("index_basic",symbol,day,day,"","reference",10));
             if(authorized("index_classify"))q.add(task("index_classify","SW2021",day,day,"","reference",10));
         });
-        if(authorized("index_member_all")&&!q.planned("members:"+day) && !Boolean.TRUE.equals(q.db.queryForObject("""
-            select exists(select from md.feed_job where source=? and api='stock_basic' and from_day=? and state<>'done')
-            """,Boolean.class,c.source(),day))){
-            q.once("members:"+day,()->{
-                for(var stock:q.targets(first,end))for(String current:List.of("Y","N"))
-                    q.add(task("index_member_all",stock.symbol(),day,day,current,"membership",65));
-            });
-        }
+        if(authorized("index_member_all")) planMemberships(day,first,end);
         if(authorized("index_daily"))for(String symbol:c.benchmarkSymbols()) indexHistory("index_daily",symbol,first,end);
         if(authorized("idx_mins") && !c.labelFor("idx_mins").equals("unverified"))
             for(String symbol:c.benchmarkSymbols()) indexHistory("idx_mins",symbol,first,
@@ -88,6 +81,21 @@ final class FeedPlanner {
                 """,String.class);
             for(String symbol:industries)indexHistory("sw_daily",symbol,first,end);
         }
+    }
+    private void planMemberships(LocalDate day,LocalDate first,LocalDate end) {
+        boolean all = c.symbols().contains("*");
+        var configured = new TreeSet<>(c.symbols());
+        String key = "members:"+day;
+        if(!all) key += ":"+UUID.nameUUIDFromBytes(String.join(",",configured).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if(q.planned(key)) return;
+        if(all && Boolean.TRUE.equals(q.db.queryForObject("""
+                select exists(select from md.feed_job where source=? and api='stock_basic' and from_day=? and state<>'done')
+                """,Boolean.class,c.source(),day))) return;
+        q.once(key,()->{
+            Collection<String> stocks = all ? q.targets(first,end).stream().map(FeedQueue.Target::symbol).toList() : configured;
+            for(String symbol:stocks) for(String current:List.of("Y","N"))
+                q.add(task("index_member_all",symbol,day,day,current,"membership",65));
+        });
     }
     private void planIndexMinutes(LocalDateTime now) {
         boolean cumulative=authorized("rt_idx_min_daily") && !c.labelFor("rt_idx_min_daily").equals("unverified");

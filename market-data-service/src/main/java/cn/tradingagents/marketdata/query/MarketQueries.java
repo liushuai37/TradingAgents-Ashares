@@ -150,13 +150,14 @@ public class MarketQueries {
     public Object industryMemberships(IndustryMembershipQuery query) {
         var day = query.asOf();
         String index = query.indexCode();
-        String scope = tokens.scope(DEFAULT_PRINCIPAL, "industry-memberships", query.symbols(), day.toString(), day.toString(),
+        String scope = tokens.scope(DEFAULT_PRINCIPAL, "industry-memberships", query.symbols(), query.from().toString(), day.toString(),
                 "/" + (index == null ? "" : index));
         var page = readPage(query.page(), scope);
-        page.bind.addValue("symbols", query.symbols()).addValue("start", day).addValue("index", index);
+        page.bind.addValue("symbols", query.symbols()).addValue("start", query.from()).addValue("end", day).addValue("index", index);
         var request = new LinkedHashMap<String, Object>();
         request.put("symbols", query.symbols());
         request.put("asOf", day);
+        if (!query.from().equals(day)) request.put("from", query.from());
         request.put("indexCode", index);
         page.result.put("request", request);
         indexQueries.members(page, !query.symbols().isEmpty(), index != null);

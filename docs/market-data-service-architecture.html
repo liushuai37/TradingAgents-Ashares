@@ -62,6 +62,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#audit-disclosures">17. 持仓股的财务审计披露</a></li>
 <li><a href="#chanlun-window">18. 工行结构图与计算版本校勘</a></li>
 <li><a href="#dragon-disclosures">19. 龙虎榜回执、席位与研究可见时间</a></li>
+<li><a href="#sector-rotation">20. 个股行业归属、排名与轮动归档</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -784,6 +785,18 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <tr><th scope="row"><a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=dragon-tiger&amp;symbol=601398.SH&amp;state=7af3a24a021cf4b48cc17d068256b164f174b52d9bdb5731f48451a0ef274b1c&amp;asOf=2026-12-02">2026-11-19 至 2026-12-02</a></th><td>10 个开市日均已核实未上榜，席位查询不适用。</td><td>2026-12-06 02:27:58</td><td>2026-12-06 02:36:49.068850</td></tr>
 </tbody></table></div>
 <p>两份回执均在所覆盖的交易日之后取得。若将研究知识时点设为 2007-01-05 或 2026-12-02 日终，相应的这次补录均尚不可见。浏览器验收同时覆盖席位为空和十日全部未上榜；按原因展开具名席位、权限缺失及修订前后对照使用独立测试回执验证。</p>
+</section>
+<section aria-labelledby="sector-rotation"><h2 id="sector-rotation">20. 个股行业归属、排名与轮动归档</h2>
+<p>从个股驾驶舱进入「板块轮动」可以查看该股历史所属的申万 2021 版一级行业、该行业在 31 个行业中的排名，以及相对沪深 300 的当日收益差。全市场行业轮动页继续提供横向比较、前五更换率和盘前回榜提醒。</p>
+<div class="table-scroll" role="region" aria-label="行业轮动的存储与读取" tabindex="0"><table><thead><tr><th scope="col">数据</th><th scope="col">存储和读取口径</th></tr></thead><tbody>
+<tr><th scope="row">行业行情</th><td>Java 将 <code>sw_daily.pct_change</code> 随收盘、量、额写入 PostgreSQL 的 <code>md.index_daily_rev</code>。历史修订各占一个发布版本。旧行情没有保留该字段时涨跌幅为空，热力图保留缺口。行业成交额的来源单位为万元。<a href="https://tushare.pro/document/2?doc_id=327">申万行业日线字段</a></td></tr>
+<tr><th scope="row">股票历史归属</th><td><code>md.industry_member_rev</code> 保存纳入与剔除日期。区间查询读取与窗口相交的成员记录，归属按每个开市日分别判定，剔除日已离开。来源标为历史且没有剔除日期时，相关日期的归属待核实。<a href="https://tushare.pro/document/2?doc_id=335">申万行业成分字段</a></td></tr>
+<tr><th scope="row">确定性观察</th><td>一次读取固定同一行情发布水位，覆盖上交所交易日历、行业目录、行业行情、沪深 300 收盘和成员记录。研究库按内容摘要共享全市场行情窗口，按股票保存逐日行业、事件、来源回执及首次可见时刻。计算排名时需要全部 31 个涨跌幅，同幅按行业代码升序。最近十个开市日另取前一个开市日作为起算依据。行业当日涨跌幅减去沪深 300 两个相邻开市日收盘计算的涨跌幅，结果单位为百分点。</td></tr>
+<tr><th scope="row">同步与研究</th><td>沿用盘后轮动的本机截止时间（上海时间 18:45）。已启用的个股实例由后台同步，可手动指定历史日期。队列持久化在 <code>research_sector_sync</code>，浏览历史直接读取研究归档。首次进入或退出前五由相邻两次完整排名、同一行业归属确认。通过已配置研究规则的新信号各自创建会话，保留对应版本。</td></tr>
+</tbody></table></div>
+<h3>工商银行 601398.SH 实测</h3>
+<p>2026-11-18 至 2026-12-02 共 11 个开市日。隔离采集器使用已有的行情账号，经普通 Java 调度取得 341 条申万一级日线、11 条沪深 300 日线和一条覆盖窗口的工行行业记录。核对原始批次摘要后，将缺失的 31 条目录、1 条成员、341 条行业行情和 9 条基准行情发布到本机行情库。此前已归档的 2 条基准行情经核对一致。</p>
+<p>正式控制台在发布水位 32 同步了全部 11 天。12 月 2 日工行属于银行行业（801780.SI），行业当日下跌 0.44%，排名第 26，沪深 300 下跌约 0.1513%，行业相对收益为 −0.2887 个百分点。窗口内银行行业在 11 月 19 日、25 日进入前五，在 11 月 23 日、26 日退出。研究库首次可见于上海时间 2026-12-06 03:08:52.113078。回看此前的研究不会看到这次历史补录。<a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=sector-rotation&amp;symbol=601398.SH&amp;state=5559a8394a7ee9d3772a909445bae2851a440deecfe6b45609b487fd1520cbb1&amp;asOf=2026-12-02">打开本机已验证的工行归档</a></p>
 </section>
 </main></div>
 </body>

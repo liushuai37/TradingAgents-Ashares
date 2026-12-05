@@ -2,11 +2,11 @@ import { HeatmapChart } from "echarts/charts";
 import { GridComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { init, use } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import type { RotationResult } from "../../src/data/ashares/rotation-metrics";
 
 use([HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
-export function mountRotationHeatmap(node: HTMLElement, result: RotationResult, end: number) {
+export type HeatmapData = { sectors: { name: string }[]; days: { date: string; pct: (number | null)[] }[] };
+export function mountRotationHeatmap(node: HTMLElement, result: HeatmapData, end: number) {
   const days = result.days.slice(Math.max(end - 7, 0), end + 1);
   const data = days.flatMap((day, x) => day.pct.flatMap((n, y) => (n === null ? [] : [[x, y, n]])));
   const bound = Math.max(1, ...data.map((cell) => Math.ceil(Math.abs(cell[2]!))));

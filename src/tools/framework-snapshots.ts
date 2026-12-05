@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineTool } from "./tool.js";
 import { describeTurtle, turtleSummary } from "./turtle-observation.js";
 import { describeDragon, dragonSummary } from "./dragon-observation.js";
+import { describeSector, sectorSummary } from "./sector-observation.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const counts = z.record(z.string(), z.number().int().nonnegative());
@@ -54,6 +55,7 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
           summary: z.union([
             turtleSummary,
             dragonSummary,
+            sectorSummary,
             priceSummary,
             z.object({
               counts,
@@ -64,6 +66,10 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
         })
         .refine((row) => {
           const summary = row.summary;
+          if ("sectorCount" in summary) {
+            return row.frameworkId === "sector-rotation" && row.samplingPeriod === "1d" && row.asOf === summary.date;
+          }
+          if (row.frameworkId === "sector-rotation") return false;
           if ("lastListedDay" in summary) {
             return row.frameworkId === "dragon-tiger" && row.samplingPeriod === "disclosure"
               && (!summary.lastListedDay || summary.lastListedDay <= row.asOf)
@@ -95,6 +101,9 @@ export type FrameworkSnapshot = z.infer<typeof FRAMEWORK_SNAPSHOTS>["frameworks"
 export function describeFrameworks(rows: readonly FrameworkSnapshot[]) {
   return rows
     .map((r) => {
+      if ("sectorCount" in r.summary) {
+        return `${r.symbol} · 板块轮动 · ${r.asOf} · 规则 ${r.ruleVersion}。` + describeSector(r.summary);
+      }
       if ("lastListedDay" in r.summary) {
         return `${r.symbol} · 龙虎榜披露 · ${r.asOf} · 规则 ${r.ruleVersion}。` + describeDragon(r.summary);
       }

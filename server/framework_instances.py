@@ -83,7 +83,15 @@ def stock_instances(symbol: Symbol, request: Request):
 
 @router.post("/framework-instances/{symbol}")
 def configure(symbol: Symbol, body: InstanceInput, request: Request):
-    if body.samplingPeriod == "disclosure":
+    if body.frameworkId == "sector-rotation":
+        from market_research.frameworks.sector_rotation import definition as sector_definition
+        if body.samplingPeriod != "1d" or body.stateId is not None:
+            raise HTTPException(422, "板块轮动按个股跟踪日线，具体版本随当日行业归属与行情归档。")
+        try:
+            definition = sector_definition(symbol)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    elif body.samplingPeriod == "disclosure":
         from market_research.frameworks.dragon import definition as disclosure_definition
         if body.frameworkId != "dragon-tiger" or body.stateId is not None:
             raise HTTPException(422, "披露实例按股票跟踪龙虎榜，版本在收到回执后确定。")
@@ -106,6 +114,7 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
                                                    "t0", "variant", "parameters", "dataVersion", "ruleVersion")}
         if body.frameworkId == "turtle":
             definition["source"] = state["source"]
+        definition["operations"] = state["operations"]
     else:
         if body.frameworkId != "chanlun":
             raise HTTPException(422, "该框架没有已注册的分钟观察。")
@@ -115,7 +124,7 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
                       "parameters": {"scope": "trade-date", "adjustment": "none"}}
     instance_id = hashlib.sha256(canonical({k: v for k, v in definition.items() if k != "operations"})).hexdigest()
     # Capabilities describe a publication and do not change the historical instance identity.
-    definition["operations"] = state["operations"] if body.samplingPeriod == "1d" else instance_operations(definition)
+    definition["operations"] = instance_operations(definition)
     with request.app.state.store._write() as conn:
         prior = conn.execute(select(instances).where(instances.c.id == instance_id)).first()
         if prior:
@@ -159,7 +168,7 @@ def prepare(store, data):
         if item["samplingPeriod"] == "1m":
             from .minute_frameworks import retained_minute
             value = retained_minute(store, item["symbol"], date.fromisoformat(data["date"]))
-        elif item["frameworkId"] in ("turtle", "dragon-tiger"):
+        elif item["frameworkId"] in ("turtle", "dragon-tiger", "sector-rotation"):
             from .framework_signals import observation_at
             try:
                 value = observation_at(store, item, date.fromisoformat(data["date"]), known)
@@ -209,10 +218,10 @@ def run_frameworks(store, session_id, run_id):
                 "evidenceAsOf": job["input"].get("date")}
 
 
-def frozen_disclosure(store, trigger, headers):
-    """The worker reads the retained bytes bound to this run, including an unselected trigger origin."""
-    selected = next((h for h in headers if h["frameworkId"] == "dragon-tiger"), None)
-    if trigger and trigger["signal"]["kind"] == "dragonListing":
+def _frozen_source(store, trigger, headers, framework):
+    """The worker reads retained bytes by run binding or by the trigger's original observation."""
+    selected = next((h for h in headers if h["frameworkId"] == framework), None)
+    if trigger and trigger["signal"]["sourceRef"].get("frameworkId") == framework:
         ident = trigger["sourceObservationId"]
     elif selected:
         ident = selected["observationId"]
@@ -221,11 +230,29 @@ def frozen_disclosure(store, trigger, headers):
     with store.db.connect() as conn:
         row = conn.execute(select(observations).where(observations.c.id == ident)).first()
     if row is None:
-        raise ValueError("本轮引用的龙虎榜披露原文已缺失。")
+        raise ValueError("本轮引用的框架原始观察已缺失。")
     value = decode_observation(row)
-    return {"observationId": ident, **{key: value[key] for key in
-            ("symbol", "asOf", "stateId", "dataVersion", "sourceRetrievedAt", "availableAt")},
-            "raw": value["snapshot"]["raw"]}
+    if value["frameworkId"] != framework:
+        raise ValueError("本轮冻结的观察与框架不匹配。")
+    ref = {"observationId": ident, **{key: value[key] for key in
+            ("symbol", "asOf", "stateId", "dataVersion", "sourceRetrievedAt", "availableAt")}}
+    return ref, value
+
+
+def frozen_disclosure(store, trigger, headers):
+    source = _frozen_source(store, trigger, headers, "dragon-tiger")
+    if source:
+        ref, value = source
+        return {**ref, "raw": value["snapshot"]["raw"]}
+
+
+def frozen_rotation(store, trigger, headers):
+    source = _frozen_source(store, trigger, headers, "sector-rotation")
+    if source:
+        ref, value = source
+        snapshot = value["snapshot"]
+        return {**ref, "source": value["source"], "sourceRef": snapshot["sourceRef"],
+                "sectors": snapshot["sectors"], "rows": snapshot["rows"]}
 
 
 @router.get("/sessions/{session_id}/runs/{run_id}/frameworks")

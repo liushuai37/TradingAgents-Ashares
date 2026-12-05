@@ -5,26 +5,19 @@ import json
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import JSON, BigInteger, Column, String, Table, insert, select, update
+from sqlalchemy import select
 
 from market_research.data import SHANGHAI
 from market_research.instruments import exchange_for
 from .dragon_disclosures import ingest
 from .framework_instances import Symbol, instances
 from .market_collection import _read_monitor
-from .store import schema
+from .framework_window_jobs import SyncBody, WindowJobs, empty_state as _empty
 
 router = APIRouter(prefix="/api/research/framework-instances")
 log = logging.getLogger(__name__)
-jobs = Table("research_dragon_sync", schema,
-    Column("symbol", String(16), primary_key=True), Column("day", String(10), primary_key=True),
-    Column("due", BigInteger, nullable=False, index=True), Column("lease", String(32)),
-    Column("state", JSON, nullable=False), Column("work", JSON, nullable=False))
-TERMINAL = {"complete", "partial", "unavailable", "failed"}
 NO_SEATS = {"permission", "no_authorized_account"}
 REASONS = {"feed_disabled": "行情采集未启用。", "no_authorized_account": "没有为此接口配置行情账号。",
            "permission": "来源拒绝读取该接口。", "rate": "来源限制请求频率。", "token": "行情凭据不可用。"}
@@ -35,43 +28,15 @@ def cutoff(now):
     return local.date() if local.hour >= 18 else local.date() - timedelta(days=1)
 
 
-def _where(symbol, day):
-    return (jobs.c.symbol == symbol) & (jobs.c.day == day)
-
-
-def _empty(symbol, day):
-    return {"symbol": symbol, "asOf": day, "state": "idle", "completedDays": 0, "totalDays": 0}
-
-
-def schedule(conn, symbol, day, now, *, manual=False):
-    if not re.fullmatch(r"\d{6}\.(?:SH|SZ|BJ)", symbol) or day > cutoff(now):
-        raise ValueError("请选择有效股票和已到盘后采集时间的日期。")
-    key = day.isoformat()
-    old = conn.execute(select(jobs).where(_where(symbol, key))).first()
-    if old:
-        if old.state["state"] not in TERMINAL:
-            return old.state
-        if int(now.timestamp()) < old.due and not (manual and old.state["state"] in {"failed", "unavailable"}):
-            return old.state
-    state = {**_empty(symbol, key), "state": "queued", "updatedAt": now.isoformat()}
-    values = dict(state=state, work={}, lease=None, due=int(now.timestamp()))
-    if old:
-        conn.execute(update(jobs).where(_where(symbol, key)).values(**values))
-    else:
-        conn.execute(insert(jobs).values(symbol=symbol, day=key, **values))
-    return state
-
-
-class SyncBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    asOf: date
+queue = WindowJobs("research_dragon_sync", cutoff)
+jobs, schedule = queue.table, queue.schedule
 
 
 @router.get("/{symbol}/dragon-sync")
 def status(symbol: Symbol, request: Request, asOf: date | None = None):
     key = (asOf or cutoff(datetime.now(timezone.utc))).isoformat()
     with request.app.state.store.db.connect() as conn:
-        return conn.scalar(select(jobs.c.state).where(_where(symbol, key))) or _empty(symbol, key)
+        return queue.status(conn, symbol, key)
 
 
 @router.post("/{symbol}/dragon-sync", status_code=202)
@@ -197,15 +162,10 @@ def advance(state, work, call, now):
 
 
 def sync_one(store, *, call=_source, now=lambda: datetime.now(timezone.utc)):
-    stamp = int(now().timestamp())
-    with store._write() as conn:
-        row = conn.execute(select(jobs).where(jobs.c.due <= stamp,
-            jobs.c.state["state"].as_string().in_(("queued", "running"))).order_by(jobs.c.due, jobs.c.symbol).limit(1)).first()
-        if not row:
-            return False
-        key, lease = _where(row.symbol, row.day), uuid4().hex
-        state = {**row.state, "state": "running", "updatedAt": now().isoformat()}
-        conn.execute(update(jobs).where(key).values(lease=lease, state=state, due=stamp+300))
+    claim = queue.claim(store, now())
+    if not claim:
+        return False
+    row, key, lease, state = claim
     packet = None
     try:
         packet = advance(state, row.work, call, now)
@@ -216,7 +176,7 @@ def sync_one(store, *, call=_source, now=lambda: datetime.now(timezone.utc)):
     except (ValueError, TypeError, OverflowError) as exc:
         state.update(state="failed", reason=str(exc))
     with store._write() as conn:
-        if conn.scalar(select(jobs.c.lease).where(key)) != lease:
+        if not queue.owns(conn, key, lease):
             return False
         at = now()
         if packet:
@@ -229,10 +189,7 @@ def sync_one(store, *, call=_source, now=lambda: datetime.now(timezone.utc)):
                     state["reason"] = "日榜已归档，部分上榜日的席位接口不可用。"
             except ValueError as exc:
                 state.update(state="failed", reason=str(exc))
-        state["updatedAt"] = at.isoformat()
-        terminal = state["state"] in TERMINAL
-        conn.execute(update(jobs).where(key).values(state=state, work={} if terminal else row.work, lease=None,
-                     due=int(at.timestamp()) + (3600 if terminal else 5)))
+        queue.finish(conn, key, state, row.work, at)
     return True
 
 

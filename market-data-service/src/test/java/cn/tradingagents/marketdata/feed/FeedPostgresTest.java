@@ -117,6 +117,18 @@ class FeedPostgresTest {
                         io.opentelemetry.api.OpenTelemetry.noop()),
                 config,new TuShareFeed(config,mapper));
     }
+    @Test void configuredIndustryMembershipsProceedWhileDirectoryJobsArePending() {
+        try(var f=fixture(10)) {
+            var planner=new FeedPlanner(f.queue,publisher);
+            planner.plan(D.atTime(19,0));
+            planner.plan(D.atTime(19,1));
+            assertTrue(db.queryForObject("select count(*) from md.feed_job where source=? and api='stock_basic' and state<>'done'",
+                    Integer.class,f.config.source())>0);
+            assertEquals(List.of("N","Y"), db.queryForList("""
+                    select slot from md.feed_job where source=? and api='index_member_all' and scope='601398.SH' order by slot
+                    """,String.class,f.config.source()));
+        }
+    }
     @Test void auditReceiptsRetainEmptyResultsAndPinIndependentHourlyRequests() {
         try(var f=fixture(10)){
             var audits = new DisclosureReceipts(f.queue, mapper, AuditDisclosures.API);

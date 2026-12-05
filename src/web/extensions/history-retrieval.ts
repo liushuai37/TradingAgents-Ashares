@@ -55,7 +55,7 @@ const searchInput = z.strictObject({
   materialId: shortText.optional(),
   materialVersion: sha.optional(),
   signalKind: z
-    .enum(["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit", "dragonListing"])
+    .enum(["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit", "dragonListing", "sectorTopEntry", "sectorTopExit"])
     .optional(),
   outcome: outcome.optional(),
   minReturnPct: z.number().optional(),

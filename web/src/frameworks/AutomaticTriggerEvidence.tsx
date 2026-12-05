@@ -72,15 +72,16 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
   }
   if (!t || data.coverage !== "captured") return <p>该轮研究未留存触发证据。</p>;
   const s = t.signal;
+  const sector = s.kind === "sectorTopEntry" || s.kind === "sectorTopExit";
   const ref = s.sourceRef;
   return <div className="trigger-facts">
     <p><strong>{t.strategy}</strong>　{s.symbol} · {t.mode === "offline" ? "离线演练" : "正式账户"}</p>
     <dl className="fact-list">
       <div><dt>框架信号</dt><dd>{signalLabels[s.kind] ?? s.kind} · {signalLabels[s.operation] ?? s.operation}</dd></div>
-      <div><dt>{s.kind === "dragonListing" ? "披露信号确认时间" : "结构确认时间"}</dt><dd>{momentText(s.confirmedAt)}</dd></div>
+      <div><dt>{sector ? "轮动信号确认时间" : s.kind === "dragonListing" ? "披露信号确认时间" : "结构确认时间"}</dt><dd>{momentText(s.confirmedAt)}</dd></div>
       <div><dt>信号可知时间</dt><dd>{momentText(s.knownAt)}</dd></div>
       <div><dt>来源数据版本</dt><dd>{ref.dataVersion}</dd></div>
-      <div><dt>{s.kind === "dragonListing" ? "披露对象" : "结构对象"}</dt><dd>{ref.objectId}</dd></div>
+      <div><dt>{sector ? "轮动事件" : s.kind === "dragonListing" ? "披露对象" : "结构对象"}</dt><dd>{ref.objectId}</dd></div>
       {ref.ruleVersion && <div><dt>计算规则</dt><dd>{ref.ruleVersion}</dd></div>}
       {ref.generation !== undefined && <div><dt>重建代次</dt><dd>{ref.generation}</dd></div>}
       {ref.eventSeq !== undefined && <div><dt>来源事件序号</dt><dd>{ref.eventSeq}</dd></div>}

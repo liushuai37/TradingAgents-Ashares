@@ -70,6 +70,7 @@ final class IndexQueries {
             row.put("high",rs.getString("high_px"));
             row.put("low",rs.getString("low_px"));
             row.put("close",rs.getString("close_px"));
+            row.put("reportedPctChange",rs.getString("source_pct_change"));
             row.put("volume",rs.getString("source_volume"));
             row.put("amount",rs.getString("source_amount"));
             row.put("priceUnit","index_points");
@@ -94,8 +95,8 @@ final class IndexQueries {
         var rows = sql.query("""
             SELECT latest.*,b.source FROM (
                 SELECT DISTINCT ON (m.classification_version,m.index_code,i.symbol,m.effective_from)
-                       m.*,i.symbol FROM md.industry_member_rev m JOIN md.instrument i USING(instrument_id)
-                WHERE m.release_id<=:w AND m.effective_from<=:start
+                       m.*,m.payload->>'is_new' AS source_is_new,i.symbol FROM md.industry_member_rev m JOIN md.instrument i USING(instrument_id)
+                WHERE m.release_id<=:w AND m.effective_from<=:end
             """ + where + """
                 ORDER BY m.classification_version,m.index_code,i.symbol,m.effective_from,m.release_id DESC
             ) latest LEFT JOIN md.source_batch b USING(batch_id)
@@ -110,6 +111,7 @@ final class IndexQueries {
             row.put("symbol",stock);
             row.put("effectiveFrom",from);
             row.put("effectiveToExclusive",rs.getString("effective_to"));
+            row.put("sourceIsNew",rs.getString("source_is_new"));
             row.put("batchId",rs.getLong("batch_id"));
             row.put("releaseId",rs.getLong("release_id"));
             row.put("source",rs.getString("source"));

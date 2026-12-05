@@ -1,6 +1,7 @@
 package cn.tradingagents.marketdata.store;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -9,7 +10,7 @@ final class IndexFacts {
         "index_basic","ts_code name market publisher category list_date base_date",
         "index_classify","index_code industry_name level industry_code is_pub src classification_version",
         "index_daily","ts_code trade_date open high low close vol amount",
-        "sw_daily","ts_code trade_date open high low close vol amount",
+        "sw_daily","ts_code trade_date open high low close vol amount pct_change",
         "index_member_all","ts_code l1_code l1_name l2_code l2_name l3_code l3_name in_date out_date is_new"
     );
     static String code(String raw) {
@@ -47,6 +48,13 @@ final class IndexFacts {
                         if(price) throw new IllegalArgumentException("Missing index OHLC");
                     } else semantic.put(f,SourceRows.decimal(text,price));
                 }
+                String pct=raw.get("pct_change");
+                if(pct!=null && !pct.isBlank()) {
+                    BigDecimal value=new BigDecimal(pct);
+                    if(value.precision()>48 || Math.abs((long)value.scale())>36 || value.compareTo(BigDecimal.valueOf(-100))<0)
+                        throw new IllegalArgumentException("Invalid industry percentage change");
+                    semantic.put("pct_change",value.stripTrailingZeros().toPlainString());
+                }
             }
         }
         return new SourceRows.Row(dataset,symbol,day.toString(),key,removed,semantic,raw);
@@ -71,10 +79,10 @@ final class IndexFacts {
             boolean broad=dataset.equals("index_daily");
             db.update("""
                 INSERT INTO md.index_daily_rev(kind,index_code,trade_date,release_id,batch_id,open_px,high_px,low_px,close_px,
-                    source_volume,source_amount,volume_unit,amount_unit,is_retracted)
+                    source_volume,source_amount,volume_unit,amount_unit,source_pct_change,is_retracted)
                 SELECT ?,symbol,trade_date,?,?,(canonical->>'open')::numeric,(canonical->>'high')::numeric,
                     (canonical->>'low')::numeric,(canonical->>'close')::numeric,(canonical->>'vol')::numeric,
-                    (canonical->>'amount')::numeric,?,?,is_retracted FROM pg_temp.md_incoming
+                    (canonical->>'amount')::numeric,?,?,(canonical->>'pct_change')::numeric,is_retracted FROM pg_temp.md_incoming
                 """,broad?"broad":"sw_l1",release,batch,broad?"lot":"10000_shares",broad?"1000_CNY":"10000_CNY");
         }
     }

@@ -186,6 +186,11 @@ class Workers:
             if payload.get("frameworkInstanceIds"):
                 from .framework_instances import run_frameworks
                 payload["frameworkSnapshots"] = run_frameworks(self.store, job["sessionId"], job["id"])["frameworks"]
+            if payload.get("automaticTrigger") or payload.get("frameworkSnapshots"):
+                from .framework_instances import frozen_rotation
+                packet = frozen_rotation(self.store, payload.get("automaticTrigger"), payload.get("frameworkSnapshots", []))
+                if packet is not None:
+                    payload["frozenRotation"] = packet
             if payload.get("automaticTrigger"):
                 from .framework_instances import frozen_disclosure
                 packet = frozen_disclosure(self.store, payload["automaticTrigger"], payload.get("frameworkSnapshots", []))

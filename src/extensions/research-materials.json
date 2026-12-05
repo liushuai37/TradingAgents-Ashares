@@ -76,6 +76,7 @@
       "label": "行业轮动研究",
       "owner": "sector-rotation",
       "sourcePath": "src/extensions/methods/sector-rotation/SKILL.md",
+      "frameworks": ["sector-rotation"],
       "workflows": [
         "sector-rotation"
       ]
@@ -260,6 +261,16 @@
         "limit-sentiment",
         "sector-rotation"
       ]
+    },
+    {
+      "id": "tool.read_frozen_sector_rotation",
+      "kind": "tool",
+      "label": "冻结行业行情截面",
+      "owner": "read_frozen_sector_rotation",
+      "toolName": "read_frozen_sector_rotation",
+      "seedText": "逐交易日核对本股归属、申万31个行业的涨跌及指数收盘、沪深300基准与相对涨跌百分点。保留未知值。",
+      "workflows": [],
+      "frameworks": ["sector-rotation"]
     },
     {
       "id": "tool.read_automatic_trigger",

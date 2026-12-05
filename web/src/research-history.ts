@@ -38,6 +38,8 @@ export const signalKinds: Record<string, string> = {
   turtleAdd: "海龟 · 加仓",
   turtleExit: "海龟 · 退出",
   dragonListing: "龙虎榜 · 上榜披露",
+  sectorTopEntry: "板块轮动 · 进入前五",
+  sectorTopExit: "板块轮动 · 离开前五",
 };
 export const tradeOutcomes: Record<string, string> = {
   profit: "盈利",

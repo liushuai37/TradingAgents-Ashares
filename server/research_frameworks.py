@@ -35,7 +35,7 @@ def frameworks():
 def _archive_read(request, framework_id, operation, *args, **kwargs):
     framework = _read(registry.get, framework_id)
     read = getattr(framework, operation)
-    if framework_id == "dragon-tiger":
+    if framework_id in {"dragon-tiger", "sector-rotation"}:
         with request.app.state.store.db.connect() as conn:
             return _read(read, conn, *args, **kwargs)
     if kwargs.pop("known_at", None) is not None:

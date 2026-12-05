@@ -32,6 +32,7 @@ import { automaticResearch } from "./automatic-research.js";
 import { COCKPIT, cockpitObservation, cockpitTool, type CockpitRecord } from "../tools/cockpit-snapshot.js";
 import { describeFrameworks, FRAMEWORK_SNAPSHOTS, frameworkSnapshotsTool, type FrameworkSnapshot } from "../tools/framework-snapshots.js";
 import { checkedDisclosure, type FrozenDisclosure } from "../tools/frozen-dragon-disclosures.js";
+import { checkedRotation, frozenRotationTool, type FrozenRotation } from "../tools/frozen-sector-rotation.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
 import type { Tool } from "../tools/tool.js";
@@ -71,6 +72,7 @@ export type ResearchInput = {
   automaticEventId?: string;
   automaticTrigger?: AutomaticTrigger;
   frozenDisclosure?: FrozenDisclosure;
+  frozenRotation?: FrozenRotation;
   market?: MarketStudy;
   frameworkInstanceIds?: string[];
   frameworkSnapshots?: FrameworkSnapshot[];
@@ -84,7 +86,8 @@ function offlineEngine({ input, providers, evidence, initialHistory, materials }
   const market = marketTool(input);
   const frameworks = input.frameworkSnapshots?.length ? frameworkSnapshotsTool(input.frameworkSnapshots, symbol) : null;
   const cockpit = input.cockpitSnapshot ? cockpitTool(input.cockpitSnapshot) : null;
-  const attachments = [...(frameworks ? [frameworks] : []), ...(cockpit ? [cockpit] : [])];
+  const rotation = input.frozenRotation ? frozenRotationTool(input.frozenRotation) : null;
+  const attachments = [...(frameworks ? [frameworks] : []), ...(cockpit ? [cockpit] : []), ...(rotation ? [rotation] : [])];
   const requestedKind =
     input.market?.kind ??
     requestedMarketKind(input.question) ??
@@ -118,6 +121,8 @@ function offlineEngine({ input, providers, evidence, initialHistory, materials }
         yield {type:"text",text:`# 驾驶舱观察\n\n${cockpitObservation(observation)} [${cockpitResult.id}]\n\n`};
       }
       const frameworkResult = records.find((r) => r && r.tool === frameworks?.name);
+      const rotationResult = records.find((r) => r && r.tool === rotation?.name);
+      if (rotationResult) yield {type:"text",text:`板块轮动原始行业截面 [${rotationResult.id}]。\n\n`};
       if (frameworkResult) {
         const rows = FRAMEWORK_SNAPSHOTS.parse(frameworkResult.payload).frameworks;
         yield { type: "text", text: `# ${symbol} 框架观察\n\n${describeFrameworks(rows)} [${frameworkResult.id}]\n\n` };
@@ -126,7 +131,7 @@ function offlineEngine({ input, providers, evidence, initialHistory, materials }
         yield { type:"finish",reason:"stop",usage };
         return;
       }
-      const result = last.results.find((r) => r.evidence !== frameworkResult?.id && r.evidence !== cockpitResult?.id)
+      const result = last.results.find((r) => r.evidence !== frameworkResult?.id && r.evidence !== cockpitResult?.id && r.evidence !== rotationResult?.id)
         ?? last.results[0];
       const record = result?.evidence ? evidence.get(result.evidence) : undefined;
       if (record?.tool === market.name) {
@@ -244,7 +249,7 @@ async function liveEngine(
     ...(materials ? { systemAppendix: materials.prompt, toolUsageNotes: materials.toolNotes } : {}),
     ...(initialHistory ? { initialHistory } : {}),
     providers,
-    sourceTools: [dataset, performance, market, ...archiveTools, ...(input.cockpitSnapshot ? [cockpitTool(input.cockpitSnapshot)] : []), ...(input.frameworkSnapshots?.length
+    sourceTools: [dataset, performance, market, ...archiveTools, ...(input.frozenRotation ? [frozenRotationTool(input.frozenRotation)] : []), ...(input.cockpitSnapshot ? [cockpitTool(input.cockpitSnapshot)] : []), ...(input.frameworkSnapshots?.length
       ? [frameworkSnapshotsTool(input.frameworkSnapshots, symbol)] : [])],
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
@@ -318,6 +323,7 @@ function generalHook(input: ResearchInput): WorkflowHook {
         const captured = t.frameworks.filter((f) => f.status === "captured");
         const rows = input.frameworkSnapshots ?? [];
         checkedDisclosure(input.frozenDisclosure, t, rows);
+        checkedRotation(input.frozenRotation, rows, input.symbol, t);
         if (t.id !== input.automaticEventId || t.mode !== input.mode || t.signal.tradeDate !== input.date ||
             t.signal.symbol !== input.symbol || t.signal.historicalReplay || !t.signal.triggerEligible ||
             t.signal.operation === "withdrawn" || captured.length !== rows.length ||
@@ -330,6 +336,8 @@ function generalHook(input: ResearchInput): WorkflowHook {
             }) || input.cockpitSnapshotId || input.cockpitSnapshot || input.comparison || input.comparisonId ||
             input.market || input.marketId)
           throw new Error("自动研究与本轮信号、账户或冻结观察不匹配。");
+      } else {
+        checkedRotation(input.frozenRotation, input.frameworkSnapshots ?? [], input.symbol);
       }
       if (input.cockpitSnapshotId || input.cockpitSnapshot) {
         const snapshot=COCKPIT.parse(input.cockpitSnapshot);
@@ -402,6 +410,7 @@ export function researchExtensions() {
             }
           }
           const retainedTools = ctx.input.frameworkSnapshots?.length ? ["read_framework_snapshots"] : [];
+          if (ctx.input.frozenRotation) retainedTools.push("read_frozen_sector_rotation");
           if (ctx.input.cockpitSnapshotId) retainedTools.push("read_cockpit_snapshot");
           if (ctx.input.mode === "offline") return { engine: offlineEngine(ctx), retainedTools };
           const archive = await openSessionMcp(ctx.input.date, ctx.signal, ctx.input);

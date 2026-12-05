@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { type RotationResult, rotationDetails } from "../../src/data/ashares/rotation-metrics";
 import { TrendChart } from "./ReturnChart";
+import type { HeatmapData } from "./rotation-heatmap";
 import "./rotation.css";
 import "./dataset-results.css";
 
@@ -8,7 +9,7 @@ const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const rawNumber = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 17 });
 const display = (n: number | null, unit = "") => (n === null ? "—" : number.format(n) + unit);
 
-function Heatmap({ result, end }: { result: RotationResult; end: number }) {
+export function Heatmap({ result, end }: { result: HeatmapData; end: number }) {
   const node = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

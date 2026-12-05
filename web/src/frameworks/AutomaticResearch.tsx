@@ -4,7 +4,7 @@ import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { type FrameworkInstance, instanceTitle, canTrigger } from "./StockFrameworkInstances";
-import { dragonLayers, signalLabels, signalLayers, signalOperations, turtleLayers, type SignalCondition } from "./automatic-signal-labels";
+import { dragonLayers, sectorLayers, signalLabels, signalLayers, signalOperations, turtleLayers, type SignalCondition } from "./automatic-signal-labels";
 
 type Settings = {
   strategy: string;
@@ -92,12 +92,13 @@ export function TriggerConditions({ ids, instances, values = {}, onChange }: {
       const item = instances.find(i => i.instanceId === id);
       const turtle = item?.frameworkId === "turtle";
       const dragon = item?.frameworkId === "dragon-tiger";
-      const layers=dragon ? dragonLayers : turtle ? turtleLayers : signalLayers;
+      const sector = item?.frameworkId === "sector-rotation";
+      const layers=sector ? sectorLayers : dragon ? dragonLayers : turtle ? turtleLayers : signalLayers;
       const condition = values[id] ?? {kinds:[...layers],operations:[...signalOperations]};
       const set = (next: SignalCondition) => onChange({...values, [id]: next});
       return <fieldset key={id} className="automatic-condition">
         <legend>{item ? instanceTitle(item) : id}</legend>
-        <div role="group" aria-label={dragon?"披露事件类型":turtle?"海龟信号类型":"结构层"}>
+        <div role="group" aria-label={sector?"行业轮动事件":dragon?"披露事件类型":turtle?"海龟信号类型":"结构层"}>
           {layers.map(kind => <label key={kind}>
             <input type="checkbox" checked={condition.kinds.includes(kind)}
               disabled={condition.kinds.length === 1 && condition.kinds[0] === kind}
@@ -112,7 +113,7 @@ export function TriggerConditions({ ids, instances, values = {}, onChange }: {
               disabled={condition.operations.length === 1 && condition.operations[0] === operation}
               onChange={e => set({...condition,operations: e.target.checked ?
                 [...condition.operations,operation] : condition.operations.filter(op => op !== operation)})}/>
-            {dragon ? (operation === "confirmed" ? "新披露" : "已披露记录修订") : (operation === "confirmed" ? "新确认" : "已确认结构修订")}
+            {sector ? (operation === "confirmed" ? "新确认" : "轮动信号修订") : dragon ? (operation === "confirmed" ? "新披露" : "已披露记录修订") : (operation === "confirmed" ? "新确认" : "已确认结构修订")}
           </label>)}
         </div>
       </fieldset>;
