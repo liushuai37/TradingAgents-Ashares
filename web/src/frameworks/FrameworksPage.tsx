@@ -14,6 +14,7 @@ const operationNames: Record<string, string> = {
   update: "增量更新",
   getSkills: "可用 Skill",
   getTools: "可用工具",
+  audit: "规则校勘",
 };
 const periodNames: Record<string, string> = { daily: "日线", "1d": "日线", day: "日线", "1m": "1 分钟" };
 

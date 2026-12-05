@@ -34,6 +34,7 @@ export function submissionIntent(input: ResearchInput, previous?: { body: string
     comparisonId,
     marketId,
     workflowId,
+    ...(input.frameworkInstanceIds?.length ? { frameworkInstanceIds: input.frameworkInstanceIds } : {}),
     ...(mode === "tushare" ? { modelProfile, depth } : {}),
   });
   return previous?.body === body ? previous : { body, key: crypto.randomUUID() };

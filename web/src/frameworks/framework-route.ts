@@ -25,4 +25,5 @@ export type FrameworkViewProps = {
   symbol: string;
   state: string;
   asOf: string;
+  onSelect?: (state: string, asOf: string) => void;
 };

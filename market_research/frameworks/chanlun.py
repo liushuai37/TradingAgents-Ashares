@@ -4,15 +4,19 @@ import hashlib
 import json
 import logging
 import sqlite3
+from collections import Counter
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlencode
 
 from ..experiment import LAYERS
+from ..geometry import RULE_VERSION as GEOMETRY_VERSION
+from ..morphology import RULE_VERSION as MORPHOLOGY_VERSION
 from ..morphology import STROKE_STRUCTURE_VERSION
 from ..viewer import observation
 from .archives import Archive, archived_runs, connect
+from .chanlun_audit import PRICE_BASIS, audit_snapshot
 from .contract import Capabilities, state_identity
 
 log = logging.getLogger(__name__)
@@ -55,6 +59,10 @@ class PublishedState:
 
     def descriptor(self):
         operations = ["getSnapshot"]
+        if (self.archive.entry["ruleVersion"] == GEOMETRY_VERSION
+                and self.archive.entry["morphologyVersion"] == MORPHOLOGY_VERSION
+                and self.parameters.get("adjustment") == PRICE_BASIS):
+            operations.append("audit")
         if self.first_observation:
             operations.extend(("getEvents", "replay"))
         return {**self.fields(), "operations": operations,
@@ -110,8 +118,8 @@ class FrozenChanlun:
     def get_capabilities(self):
         return Capabilities(
             "chanlun", "缠论", "按 T0 查看已发布的日线结构快照，A 组可逐日回放。",
-            "chanlun", ("1d",), ("getSnapshot", "getEvents", "replay"),
-            ("chan-theory",), ("query_framework_state", "query_framework_events"),
+            "chanlun", ("1d",), ("getSnapshot", "getEvents", "replay", "audit"),
+            ("chan-theory",), ("query_framework_state", "query_framework_events", "query_framework_audit"),
         )
 
     def _states(self, symbol=None):
@@ -146,9 +154,14 @@ class FrozenChanlun:
             snapshot = observation(db, state.variant, day)
         summary = {"counts": {"bars": len(snapshot["bars"]),
                               **{name: len(snapshot[name]) for name in LAYERS if name in snapshot}}}
+        def statuses(items):
+            return dict(Counter(row["status"] for row in items if row.get("status")))
+        summary["statuses"] = {k: statuses(snapshot[k]) for k in ("strokes", "segments", "centers", "moves")
+                               if k in snapshot}
         if "stroke_structure" in snapshot:
             structure = snapshot["stroke_structure"]
             summary["strokeStructureCounts"] = {name: len(structure[name]) for name in ("centers", "moves")}
+            summary["statuses"].update({f"stroke{k.title()}": statuses(structure[k]) for k in ("centers", "moves")})
         return {**state.fields(day), "summary": summary, "snapshot": snapshot}
 
     def get_snapshot(self, state_id, as_of=None):
@@ -163,12 +176,27 @@ class FrozenChanlun:
             raise KeyError("此观察日无已发布的快照")
         return self._snapshot(state, as_of)
 
+    def audit(self, state_id, as_of=None, *, sample_limit=3):
+        return audit_snapshot(self.get_snapshot(state_id, as_of), sample_limit=sample_limit)
+
     def replay(self, state_id, as_of):
         state = self._resolve(state_id)
         day = _date(as_of)
         if not state.first_observation or not state.first_observation <= day <= state.last_observation:
             raise KeyError("此实验组未记录该观察日的回放")
         return self._snapshot(state, day)
+
+    def observe_at_or_before(self, state_id, cutoff):
+        state = self._resolve(state_id)
+        cutoff = _date(cutoff)
+        if state.has_final and state.archive.entry["asOf"] <= cutoff:
+            return self._snapshot(state, None)
+        if state.first_observation:
+            with _open_state(state) as db:
+                day = db.execute("SELECT max(day) FROM replay WHERE day<=?", (cutoff,)).fetchone()[0]
+            if day:
+                return self._snapshot(state, day)
+        raise KeyError("此实例在研究截止日之前没有已发布观察")
 
     def get_events(self, state_id, as_of=None, *, after=None, limit=50):
         state = self._resolve(state_id)

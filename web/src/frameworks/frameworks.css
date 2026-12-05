@@ -44,3 +44,42 @@
 .framework-details code {
   overflow-wrap: anywhere;
 }
+.framework-details details,
+.framework-geometry details {
+  margin: 12px 0;
+}
+.framework-details summary,
+details.monitor-panel > summary {
+  cursor: pointer;
+}
+.framework-geometry svg {
+  width: 100%;
+  max-height: 300px;
+  display: block;
+  margin: 12px 0;
+  background: #f8faf8;
+  color: #42594c;
+  font:
+    11px system-ui,
+    sans-serif;
+}
+.framework-filter select,
+.framework-geometry select {
+  max-width: 100%;
+}
+.framework-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 8px 16px;
+}
+.framework-sample {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line);
+}
+.framework-details pre,
+.framework-geometry pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22rem;
+  overflow-y: auto;
+}

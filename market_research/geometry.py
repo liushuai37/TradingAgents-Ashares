@@ -2,8 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+
+from .price_intervals import fractal_kind, included_bounds, initial_direction, interval_direction
 
 RULE_VERSION = "chan-l0-strict/1"
 
@@ -16,11 +18,7 @@ class PriceBar:
 
 
 def _relation(a_high, a_low, b_high, b_low):
-    if b_high > a_high and b_low > a_low:
-        return "up"
-    if b_high < a_high and b_low < a_low:
-        return "down"
-    return None
+    return {1: "up", -1: "down", 0: None}[interval_direction(a_low, a_high, b_low, b_high)]
 
 
 def _record(kind, identity, direction, start, end, seen, confirmed, children):
@@ -43,27 +41,27 @@ def _record(kind, identity, direction, start, end, seen, confirmed, children):
 def _merged(bars, issues):
     # A leading nested chain has no previous direction. Use the first observable
     # strictly moving adjacent raw pair and release buffered data only then.
-    for left, right in zip(bars, bars[1:], strict=False):
-        direction = _relation(left.high, left.low, right.high, right.low)
-        if direction:
-            initialized = right.date
-            break
-    else:
+    initial = initial_direction(bars)
+    if initial is None:
         if bars:
             issues.append(
                 {"code": "awaiting_initial_direction", "start": bars[0].date, "end": bars[-1].date}
             )
         return []
 
-    groups = []
+    i, direction = initial
+    return _merge_tail([], bars, "up" if direction == 1 else "down", bars[i].date)
+
+
+def _merge_tail(groups, bars, direction, initialized):
     for bar in bars:
         if groups:
             prev = groups[-1]
             movement = _relation(prev["high"], prev["low"], bar.high, bar.low)
             if movement is None:
-                extreme = max if direction == "up" else min
-                for field in ("high", "low"):
-                    selected = extreme(prev[field], getattr(bar, field))
+                bounds = included_bounds(prev["low"], prev["high"], bar.low, bar.high,
+                                         1 if direction == "up" else -1)
+                for field, selected in zip(("low", "high"), bounds, strict=True):
                     if selected != prev[field]:
                         prev[field] = selected
                         prev[field + "_at"] = bar.date
@@ -92,17 +90,16 @@ def _fractals(groups):
     for index, (left, mid, right) in enumerate(
         zip(groups, groups[1:], groups[2:], strict=False), 1
     ):
-        incoming = _relation(left["high"], left["low"], mid["high"], mid["low"])
-        outgoing = _relation(mid["high"], mid["low"], right["high"], right["low"])
-        if incoming == outgoing:
+        kind = fractal_kind(left["low"], left["high"], mid["low"], mid["high"],
+                            right["low"], right["high"])
+        if kind is None:
             continue
-        top = incoming == "up"
-        side = "high" if top else "low"
+        side = "high" if kind == "top" else "low"
         pivot = mid[side + "_at"]
         f = _record(
             "fractal",
             mid["start"],
-            "top" if top else "bottom",
+            kind,
             pivot,
             pivot,
             right["first_seen_at"],
@@ -530,18 +527,54 @@ def _segments(strokes, issues):
 
 
 def analyze_geometry(bars: Sequence[PriceBar]) -> dict:
-    """Compute one immutable-input prefix; output is safe to serialize to JSON."""
+    """Compute one immutable daily input prefix."""
+    for bar in bars:
+        if date.fromisoformat(bar.date).isoformat() != bar.date:
+            raise ValueError("expected unique ascending ISO session dates")
+    return _geometry(bars)
+
+
+def analyze_minute_geometry(bars: Sequence[PriceBar], *, previous_bars=(), previous_groups=()) -> dict:
+    """Reuse settled inclusion groups before a changed suffix of one contiguous minute run."""
+    for bar in bars:
+        end = datetime.fromisoformat(bar.date)
+        if end.utcoffset() is None or end.utcoffset().total_seconds() != 0 or not bar.date.endswith("Z"):
+            raise ValueError("expected a UTC minute endpoint")
+        if end.second or end.microsecond:
+            raise ValueError("expected a closed minute endpoint")
+    common = 0
+    for old, new in zip(previous_bars, bars):
+        if old != new:
+            break
+        common += 1
+    groups = []
+    if common and previous_groups and previous_groups[0]["first_seen_at"] <= bars[common - 1].date:
+        # A historical correction can change the first observable direction inside the seed.
+        # Beyond it only fully unchanged groups and the direction they established can be reused.
+        end = bars[common - 1].date
+        for group in previous_groups:
+            if group["end"] > end:
+                break
+            groups.append({**group, "children": list(group["children"]),
+                           "high": Decimal(group["high"]), "low": Decimal(group["low"])})
+    return _geometry(bars, groups)
+
+
+def _geometry(bars, groups=None):
     dates = {}
     for i, bar in enumerate(bars):
-        if date.fromisoformat(bar.date).isoformat() != bar.date or (
-            i and bars[i - 1].date >= bar.date
-        ):
-            raise ValueError("expected unique ascending ISO session dates")
+        if i and bars[i - 1].date >= bar.date:
+            raise ValueError("expected unique ascending closed bars")
         if not (bar.high.is_finite() and bar.low.is_finite() and bar.high >= bar.low > 0):
             raise ValueError(f"invalid price range on {bar.date}")
         dates[bar.date] = i
     issues = []
-    groups = _merged(bars, issues)
+    if groups:
+        last = groups[-1]
+        last.update(status="forming", confirmed_at=None)
+        groups = _merge_tail(groups, bars[dates[last["end"]] + 1:], last["direction"], groups[0]["first_seen_at"])
+    else:
+        groups = _merged(bars, issues)
     fractals = _fractals(groups)
     chains, active_chain = _strokes(fractals, bars, dates, groups, issues)
     segments, features, strokes = [], [], []

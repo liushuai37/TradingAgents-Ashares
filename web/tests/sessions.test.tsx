@@ -26,6 +26,10 @@ test("a retry reuses an identical intent and cutoff, and passes only the permitt
   const intent = followupIntent("  复核成交情况  ", "2026-12-01", "2026-12-02");
   expect(JSON.parse(intent.body)).toEqual({ question: "复核成交情况", date: "2026-12-01" });
   expect(followupIntent("复核成交情况", "2026-12-01", "2026-12-02", intent)).toBe(intent);
+  const detached = followupIntent("复核成交情况", "2026-12-01", "2026-12-02", intent, false);
+  expect(JSON.parse(detached.body).frameworkInstanceIds).toEqual([]);
+  expect(detached.key).not.toBe(intent.key);
+  expect(followupIntent("复核成交情况", "2026-12-01", "2026-12-02", detached, false)).toBe(detached);
   expect(followupIntent("复核成交情况", "2026-12-02", "2026-12-02", intent).key).not.toBe(intent.key);
   for (const date of ["2026-02-31", "2026-12-03"]) {
     expect(() => followupIntent("复核", date, "2026-12-02")).toThrow();

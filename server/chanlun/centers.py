@@ -8,6 +8,8 @@ engineering decomposition; touching outer ranges additionally retain an
 expansion hypothesis. Neither the partition nor segment seeds are strict gold.
 """
 
+RULE = "A05-segment-seed-decomposition-v1"
+
 
 def known(row):
     """Earliest time all evidence for this revision is available."""
@@ -28,7 +30,7 @@ def _record(kind, level, rows, rules):
     available = max(known(row) for row in rows)
     return {
         "id": f"{kind}:{level}:{first['id']}", "kind": kind, "structural_level": level,
-        "quality": "experimental", "rule_version": "A05-segment-seed-decomposition-v1", "status": "confirmed",
+        "quality": "experimental", "rule_version": RULE, "status": "confirmed",
         "start_at": first["start_at"], "endpoint_at": last["endpoint_at"],
         "available_at": available, "confirmed_at": available, "revision_available_at": available,
         "evidence_ids": sources(rows), "parent_ids": [r["id"] for r in rows],

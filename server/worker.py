@@ -172,6 +172,9 @@ class Workers:
             if self.closing.is_set() or self.store.heartbeat(job["id"], job["lease"]) != "running":
                 raise RuntimeError("研究执行已停止。")
             payload = {**job["input"], "config": job["config"]}
+            if payload.get("frameworkInstanceIds"):
+                from .framework_instances import run_frameworks
+                payload["frameworkSnapshots"] = run_frameworks(self.store, job["sessionId"], job["id"])["frameworks"]
             if job.get("runNumber", 1) > 1:
                 payload["sessionContext"] = self.store.session_context(job["id"])
             if comparison_id := payload.get("comparisonId"):

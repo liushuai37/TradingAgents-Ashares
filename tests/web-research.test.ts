@@ -10,6 +10,21 @@ import { closeObservation, runResearch } from "../src/web/research.js";
 import { runtimeSettings } from "../src/web/runtime-settings.js";
 import { sessionHistory } from "../src/web/session-context.js";
 
+test("frozen stock observations supply actual evidence to offline research", async () => {
+  const id = "a".repeat(64);
+  const row = { instanceId: id, stateId: "b".repeat(64), observationId: "c".repeat(64), frameworkId: "chanlun",
+    symbol: "601398.SH", samplingPeriod: "1d", asOf: "2025-12-31", t0: "2006-10-27", dataVersion: "fixture",
+    ruleVersion: "test", summary: { counts: {bars: 4642, centers: 0}, strokeStructureCounts: {centers: 23, moves: 4} } };
+  const input = { symbol: row.symbol, date: "2026-01-01", question: "核对中枢层级", mode: "offline" as const,
+    frameworkInstanceIds: [id], frameworkSnapshots: [row] };
+  const report = await runResearch(input, () => {});
+  assert.match(JSON.stringify(report.parts), /4642/);
+  assert.match(JSON.stringify(report.parts), /按笔重叠另计中枢 23/);
+  assert.match(report.sources.join(" "), /2025-12-31/);
+  await assert.rejects(runResearch({...input, date: "2025-12-30"}, () => {}), /截止日/);
+  await assert.rejects(runResearch({...input, workflowId: "price-review"}, () => {}), /快照绑定/);
+});
+
 test("session history keeps the last three eligible turns and removes old citation numbers", () => {
   const runs = ["2020-10-01", "2020-10-03", "2020-10-04", "2020-10-05", "2020-10-07", "2020-02-31"].map(
     (date, i) => ({ runId: String(i), date, question: `Q${i}`, answer: "Result [e1-e3; e7] [1, 2]." }),

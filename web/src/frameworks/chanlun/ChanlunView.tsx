@@ -2,6 +2,10 @@ import { type FormEvent, useState } from "react";
 import { InstrumentPicker } from "../../InstrumentPicker";
 import { useMonitorSnapshot } from "../../useMonitorSnapshot";
 import { type FrameworkViewProps, frameworkHref } from "../framework-route";
+import { ChanlunAudit } from "./ChanlunAudit";
+import { type ChanlunSnapshot, ObservationDetail, SnapshotFacts } from "./Observation";
+
+export { type ChanlunSnapshot, SnapshotFacts } from "./Observation";
 
 export type ChanlunState = {
   stateId: string;
@@ -17,46 +21,16 @@ export type ChanlunState = {
   lastObservation: string | null;
 };
 
-export type ChanlunSnapshot = {
-  asOf: string;
-  viewerUrl: string;
-  summary: {
-    counts: Record<string, number>;
-    strokeStructureCounts?: Record<string, number>;
-  };
-};
-
 export function viewerLink(state: ChanlunState, snapshot: ChanlunSnapshot) {
   const expectedPath = `/api/market-monitor/stocks/${encodeURIComponent(state.symbol)}/experiments/${encodeURIComponent(state.runId)}/viewer/`;
-  return snapshot.viewerUrl.split("?")[0] === expectedPath ? snapshot.viewerUrl : null;
-}
-
-const layers: [string, string][] = [
-  ["bars", "日线"],
-  ["strokes", "笔"],
-  ["segments", "线段"],
-  ["centers", "线段级中枢"],
-];
-
-export function SnapshotFacts({ snapshot }: { snapshot: ChanlunSnapshot }) {
-  return (
-    <dl className="framework-facts">
-      {layers.map(([key, label]) => (
-        <div key={key}>
-          <dt>{label}</dt>
-          <dd>{snapshot.summary.counts[key] ?? "—"}</dd>
-        </div>
-      ))}
-      <div>
-        <dt>笔级中枢</dt>
-        <dd>{snapshot.summary.strokeStructureCounts?.centers ?? "—"}</dd>
-      </div>
-      <div>
-        <dt>笔级走势</dt>
-        <dd>{snapshot.summary.strokeStructureCounts?.moves ?? "—"}</dd>
-      </div>
-    </dl>
-  );
+  if (!snapshot.viewerUrl) return null;
+  const [path, search] = snapshot.viewerUrl.split("?");
+  const params = new URLSearchParams(search);
+  return path === expectedPath &&
+    params.get("variant") === state.variant &&
+    (params.get("day") === snapshot.asOf || (!params.has("day") && snapshot.asOf === state.asOf))
+    ? snapshot.viewerUrl
+    : null;
 }
 
 function Snapshot({ item, selection }: { item: ChanlunState; selection: FrameworkViewProps }) {
@@ -91,7 +65,8 @@ function Snapshot({ item, selection }: { item: ChanlunState; selection: Framewor
           className="framework-filter"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            window.location.hash = frameworkHref({ ...base, asOf: day });
+            if (selection.onSelect) selection.onSelect(item.stateId, day);
+            else window.location.hash = frameworkHref({ ...base, asOf: day });
           }}
         >
           <label>
@@ -108,7 +83,14 @@ function Snapshot({ item, selection }: { item: ChanlunState; selection: Framewor
           <button className="plain-button" type="submit">
             读取观察日
           </button>
-          {asOf && <a href={frameworkHref(base)}>返回期末快照</a>}
+          {asOf &&
+            (selection.onSelect ? (
+              <button type="button" onClick={() => selection.onSelect?.(item.stateId, "")}>
+                返回期末快照
+              </button>
+            ) : (
+              <a href={frameworkHref(base)}>返回期末快照</a>
+            ))}
         </form>
       )}
       {error && (
@@ -124,6 +106,23 @@ function Snapshot({ item, selection }: { item: ChanlunState; selection: Framewor
         <>
           <h4>截至 {data.asOf} 的结构数量</h4>
           <SnapshotFacts snapshot={data} />
+          <ObservationDetail
+            path={`${path}?${new URLSearchParams({ asOf: data.asOf, projection: "full" })}`}
+            identity={{
+              stateId: item.stateId,
+              symbol: item.symbol,
+              ruleVersion: item.ruleVersion,
+              dataVersion: item.dataVersion,
+              asOf: data.asOf,
+            }}
+          />
+          {item.operations.includes("audit") && (
+            <ChanlunAudit
+              path={`${path}/audit?${new URLSearchParams({ asOf: data.asOf, limit: "3" })}`}
+              stateId={item.stateId}
+              asOf={data.asOf}
+            />
+          )}
           {href && (
             <p>
               <a className="plain-button" href={href}>
@@ -147,25 +146,27 @@ export default function ChanlunView(props: FrameworkViewProps) {
   return (
     <section className="paper monitor-panel">
       <h2>已发布的缠论状态</h2>
-      <form
-        className="framework-filter"
-        onSubmit={(e) => {
-          e.preventDefault();
-          window.location.hash = frameworkHref({ framework: framework.id, symbol: draft });
-        }}
-      >
-        <InstrumentPicker
-          kind="stock"
-          id="framework-stock"
-          label="筛选股票"
-          value={draft}
-          onChange={setDraft}
-        />
-        <button className="plain-button" type="submit" disabled={!draft}>
-          查询
-        </button>
-        {symbol && <a href={frameworkHref({ framework: framework.id })}>全部股票</a>}
-      </form>
+      {!props.onSelect && (
+        <form
+          className="framework-filter"
+          onSubmit={(e) => {
+            e.preventDefault();
+            window.location.hash = frameworkHref({ framework: framework.id, symbol: draft });
+          }}
+        >
+          <InstrumentPicker
+            kind="stock"
+            id="framework-stock"
+            label="筛选股票"
+            value={draft}
+            onChange={setDraft}
+          />
+          <button className="plain-button" type="submit" disabled={!draft}>
+            查询
+          </button>
+          {symbol && <a href={frameworkHref({ framework: framework.id })}>全部股票</a>}
+        </form>
+      )}
       {error && (
         <p role="alert" className="error-note">
           {error}{" "}
@@ -197,13 +198,24 @@ export default function ChanlunView(props: FrameworkViewProps) {
                     <td>{item.asOf}</td>
                     <td>{item.ruleVersion}</td>
                     <td>
-                      <a
-                        aria-current={state === item.stateId ? "true" : undefined}
-                        aria-label={`查看 ${item.symbol} ${item.variant} 组 ${item.asOf} 的结构快照`}
-                        href={frameworkHref({ framework: framework.id, symbol, state: item.stateId })}
-                      >
-                        查看快照
-                      </a>
+                      {props.onSelect ? (
+                        <button
+                          className="plain-button"
+                          type="button"
+                          aria-current={state === item.stateId ? "true" : undefined}
+                          onClick={() => props.onSelect?.(item.stateId, "")}
+                        >
+                          查看快照
+                        </button>
+                      ) : (
+                        <a
+                          aria-current={state === item.stateId ? "true" : undefined}
+                          aria-label={`查看 ${item.symbol} ${item.variant} 组 ${item.asOf} 的结构快照`}
+                          href={frameworkHref({ framework: framework.id, symbol, state: item.stateId })}
+                        >
+                          查看快照
+                        </a>
+                      )}
                     </td>
                   </tr>
                 ))}

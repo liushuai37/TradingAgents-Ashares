@@ -61,7 +61,15 @@ def _dump(data):
 
 def _body(response):
     limit = 8 * 1024 * 1024
-    raw = response.read(limit + 1)
+    deadline = time.monotonic() + 10
+    raw = bytearray()
+    while len(raw) <= limit:
+        if time.monotonic() > deadline:
+            raise TimeoutError("minute feed page exceeded its read deadline")
+        block = response.read1(min(64 * 1024, limit + 1 - len(raw)))
+        if not block:
+            break
+        raw.extend(block)
     if len(raw) > limit:
         raise ValueError("minute feed page exceeded 8 MiB")
     result = json.loads(raw)
@@ -71,9 +79,10 @@ def _body(response):
 
 
 class FeedGap(Exception):
-    def __init__(self, details):
+    def __init__(self, details, *, had_cursor=False):
         super().__init__("minute feed has a recorded gap")
         self.details = details
+        self.had_cursor = had_cursor
 
 
 def _fetch(service, params):
@@ -82,7 +91,7 @@ def _fetch(service, params):
         headers["Authorization"] = "Bearer " + token
     request = Request(service + "/v1/market/intraday-minutes?" + urlencode(params), headers=headers)
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=45) as response:
+        with build_opener(_NoRedirect()).open(request, timeout=10) as response:
             return _body(response)
     except HTTPError as error:
         with error:
@@ -127,7 +136,7 @@ def _page(state, data, size):
         raise ValueError("invalid minute cursor")
     if next_cursor and (not rows or next_cursor == state["cursor"]):
         raise ValueError("minute page did not advance")
-    _instant(data["availableAt"])
+    visible = _instant(data["availableAt"])
     records = []
     previous = None
     for row in rows:
@@ -138,7 +147,8 @@ def _page(state, data, size):
         release = row["releaseId"]
         if type(release) is not int or not 0 < release <= water or not isinstance(row["source"], str) or not row["source"]:
             raise ValueError("invalid minute evidence version or source")
-        _instant(row["availableAt"])
+        if not end <= _instant(row["availableAt"]) <= visible:
+            raise ValueError("minute publication times outside closed-bar/watermark interval")
         item = None
         operation = "snapshot"
         order = end
@@ -158,7 +168,7 @@ def _page(state, data, size):
     return epoch, water, next_cursor, resume, records
 
 
-def consume(db_path, service, symbol, day, *, consumer="research", page_size=500, resnapshot=False):
+def consume(db_path, service, symbol, day, *, consumer="research", page_size=500, resnapshot=False, cancelled=None):
     """Commit one whole snapshot or changes round, resuming any partially consumed round."""
     address = urlsplit(service)
     if (address.scheme not in {"http", "https"} or not address.hostname or address.username is not None
@@ -169,7 +179,8 @@ def consume(db_path, service, symbol, day, *, consumer="research", page_size=500
     if date.fromisoformat(day).isoformat() != day or not consumer.strip() or not 1 <= page_size <= 1000:
         raise ValueError("invalid trade date, consumer or page size")
     service = service.rstrip("/")
-    with closing(sqlite3.connect(db_path, timeout=30)) as db:
+    deadline = time.monotonic() + 60
+    with closing(sqlite3.connect(db_path, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         db.executescript(_SCHEMA)
         with db:
@@ -181,9 +192,11 @@ def consume(db_path, service, symbol, day, *, consumer="research", page_size=500
                 db.execute("UPDATE minute_stream SET generation=generation+1,seq=0,mode='snapshot',cursor=NULL,"
                            "epoch=NULL,water=NULL,paging=0,gap=NULL WHERE id=? AND gap IS NOT NULL", (stream,))
         while True:
+            if (cancelled and cancelled()) or time.monotonic() > deadline:
+                raise TimeoutError("minute fetch round interrupted; resume from the last committed page")
             state = db.execute("SELECT * FROM minute_stream WHERE id=?", (stream,)).fetchone()
             if state["gap"] is not None:
-                raise FeedGap(json.loads(state["gap"]))
+                raise FeedGap(json.loads(state["gap"]), had_cursor=state["cursor"] is not None)
             params = {"symbols": symbol, "tradeDate": day, "mode": state["mode"], "pageSize": page_size}
             if state["cursor"]:
                 params["cursor"] = state["cursor"]
@@ -192,7 +205,9 @@ def consume(db_path, service, symbol, day, *, consumer="research", page_size=500
                 data = _fetch(service, params)
                 epoch, water, next_cursor, resume, records = _page(state, data, page_size)
             except FeedGap as error:
-                expired = error
+                expired = FeedGap(error.details, had_cursor=state["cursor"] is not None)
+            if cancelled and cancelled():
+                raise InterruptedError("minute fetch stopped")
             with db:
                 # Network I/O precedes the write lock. Competing readers can only advance the
                 # checkpoint they actually fetched, including an expiry response for an old cursor.
@@ -210,6 +225,16 @@ def consume(db_path, service, symbol, day, *, consumer="research", page_size=500
                 else:
                     outcome = {"consumer": consumer, "symbol": symbol, "tradeDate": day, "mode": state["mode"],
                                "dataVersion": data["dataVersion"], "coverage": data["coverage"], "status": "caught_up"}
+                    if state["paging"] and records:
+                        prior = db.execute("SELECT minute_end_at, release_id, item_no FROM minute_evidence "
+                                           "WHERE stream=? AND generation=? AND seq=? ORDER BY row_no DESC LIMIT 1",
+                                           (stream, state["generation"], state["seq"])).fetchone()
+                        if state["mode"] == "snapshot":
+                            increasing = _instant(prior[0]) < _instant(records[0][3])
+                        else:
+                            increasing = (prior[1], prior[2]) < (records[0][1], records[0][2])
+                        if not increasing:
+                            raise ValueError("minute pages are out of order")
                     if not records and resume == state["cursor"] and water == state["water"]:
                         return outcome
                     metadata = _dump({k: v for k, v in data.items() if k not in {"rows", "nextCursor", "resumeCursor"}})

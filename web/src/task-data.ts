@@ -11,6 +11,7 @@ export type ResearchInput = {
   comparisonId?: string;
   marketId?: string;
   workflowId?: string;
+  frameworkInstanceIds?: string[];
   depth?: Depth;
 };
 export const statusText = {

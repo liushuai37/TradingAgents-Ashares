@@ -89,7 +89,8 @@ export function checkWorkflow(input: ResearchInput, workflow: Workflow) {
     throw new Error("该工作流需要使用 A 股市场范围。");
   if (
     !workflow.supportsAttachments &&
-    (input.marketId || input.comparisonId || input.market || input.comparison)
+    (input.marketId || input.comparisonId || input.market || input.comparison ||
+      input.frameworkInstanceIds?.length || input.frameworkSnapshots?.length)
   )
     throw new Error("该工作流独立采集行情，请先解除已选快照绑定。");
   if (input.config && input.config.limits.question.steps < workflow.minSteps)

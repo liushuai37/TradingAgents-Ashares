@@ -1,6 +1,7 @@
 import { CommentOutlined, FolderOpenOutlined, RightOutlined } from "@ant-design/icons";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
+import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
 import { pageSize, symbolPattern } from "./history-query";
 import { SessionJournal } from "./SessionJournal";
 import { SessionProposals } from "./SessionProposals";
@@ -162,10 +163,12 @@ export function RunEntry({ task, journalHref }: { task: Task; journalHref: strin
 
 function Actions({
   session,
+  latest,
   onCreate,
   reload,
 }: {
   session: ResearchSession;
+  latest?: Task;
   onCreate: (task: Task) => void;
   reload: () => void;
 }) {
@@ -174,6 +177,13 @@ function Actions({
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [inheritFrameworks, setInheritFrameworks] = useState(true);
+  const latestQuery = useMonitorSnapshot<Task>(
+    session.lastRunId && !latest ? `/api/research/tasks/${encodeURIComponent(session.lastRunId)}` : null,
+    false,
+  );
+  const previous = latest ?? latestQuery.data;
+  const hasFrameworks = Boolean(previous?.input.frameworkInstanceIds?.length);
   const intent = useRef<ReturnType<typeof followupIntent>>(undefined);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
@@ -195,7 +205,13 @@ function Actions({
           reload();
         }
       } else {
-        const next = followupIntent(question, date, shanghaiToday(), intent.current);
+        const next = followupIntent(
+          question,
+          date,
+          shanghaiToday(),
+          intent.current,
+          !hasFrameworks || inheritFrameworks,
+        );
         intent.current = next;
         const run = await request<Task>(`${path}/runs`, {
           method: "POST",
@@ -262,6 +278,16 @@ function Actions({
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
+              {hasFrameworks && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={inheritFrameworks}
+                    onChange={(e) => setInheritFrameworks(e.target.checked)}
+                  />{" "}
+                  沿用上轮框架观察配置
+                </label>
+              )}
               <button className="primary" type="submit" disabled={busy || pending || !question.trim()}>
                 提交研究
               </button>
@@ -350,6 +376,8 @@ function Detail({
             </section>
             <Actions
               session={session}
+              key={session.lastRunId ?? session.id}
+              latest={items?.find((run) => run.id === session.lastRunId)}
               onCreate={onCreate}
               reload={() => {
                 info.refresh();
@@ -358,6 +386,15 @@ function Detail({
             />
           </div>
           <SessionProposals session={session} onDecision={() => setLedgerRevision((n) => n + 1)} />
+          {session.lastRunId && (
+            <RunFrameworkEvidence
+              key={session.lastRunId}
+              sessionId={session.id}
+              runId={session.lastRunId}
+              symbol={session.symbol}
+              title="最近一轮留存的研究框架观察"
+            />
+          )}
           {session.symbol && session.symbol !== "A股市场" && (
             <SessionTrades key={ledgerRevision} route={route} />
           )}

@@ -53,3 +53,8 @@ def state_events(framework_id: FrameworkId, state_id: StateId, asOf: date,
     framework = _read(registry.get, framework_id)
     return _read(framework.get_events, state_id, asOf.isoformat(),
                  after=after.isoformat() if after else None, limit=limit)
+
+
+@router.get("/chanlun/states/{state_id}/audit")
+def compare_rules(state_id: StateId, asOf: date, limit: int = Query(3, ge=1, le=10)):
+    return _read(registry.get("chanlun").audit, state_id, asOf.isoformat(), sample_limit=limit)

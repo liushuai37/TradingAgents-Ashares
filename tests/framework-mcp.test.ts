@@ -17,6 +17,10 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
         asOf, dataVersion: "frozen-data", ruleVersion: "test-rule" }] }));
     } else if (url.pathname.endsWith("/events")) {
       res.end(JSON.stringify({ stateId: id, asOf, events: [{ day: asOf }], nextAfter: null }));
+    } else if (url.pathname.endsWith("/audit")) {
+      res.end(JSON.stringify({ stateId: id, asOf, symbol: "601398.SH", t0: "2006-10-27",
+        dataVersion: "frozen-data", ruleVersion: "test-rule", auditVersion: "v1",
+        layers: [{layer:"strokes", comparison:"paired"}] }));
     } else {
       res.writeHead(404).end();
     }
@@ -33,7 +37,7 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
   try {
     await client.connect(transport);
     const catalog = await client.listTools();
-    assert.equal(catalog.tools.length, 4);
+    assert.ok(catalog.tools.some((tool) => tool.name === "query_framework_audit"));
     assert.ok(catalog.tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
     const list = await client.callTool({ name: "list_framework_states",
       arguments: { framework: "chanlun", symbol: "601398.SH" } });
@@ -41,9 +45,12 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
     const events = await client.callTool({ name: "query_framework_events",
       arguments: { framework: "chanlun", stateId: id, asOf, after: "2026-12-01", limit: 5 } });
     assert.deepEqual(events.structuredContent, { stateId: id, asOf, events: [{ day: asOf }], nextAfter: null });
+    const audit = await client.callTool({ name: "query_framework_audit", arguments: { stateId: id, asOf, limit: 1 } });
+    assert.equal(audit.structuredContent?.auditVersion, "v1");
     assert.deepEqual(requests, [
       "/api/research/frameworks/chanlun/states?symbol=601398.SH",
       `/api/research/frameworks/chanlun/states/${id}/events?asOf=2026-12-02&after=2026-12-01&limit=5`,
+      `/api/research/frameworks/chanlun/states/${id}/audit?asOf=2026-12-02&limit=1`,
     ]);
     const missing = await client.callTool({ name: "query_framework_state",
       arguments: { framework: "chanlun", stateId: id, asOf } });

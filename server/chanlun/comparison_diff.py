@@ -18,12 +18,12 @@ def _summary(layer):
             "revisionAvailableAt": layer["revisionAvailableAt"], "basis": basis}
 
 
-def _match_unique(left, right, key):
+def match_unique(left, right, key):
     """Take only one-to-one correspondences. Ambiguous structures stay unpaired."""
     def index(rows):
         keys = defaultdict(list)
         for i, layer in rows.items():
-            keys[(layer["group"], layer["level"], layer["label"], key(layer))].append(i)
+            keys[key(layer)].append(i)
         return keys
 
     a, b = index(left), index(right)
@@ -53,7 +53,7 @@ def structure_diff(baseline_layers, comparison_layers, overlap_start):
     # A common start or end still identifies a re-drawn stroke/segment when unique.
     for key in (lambda r: (r["points"][0]["date"], r["endpointAt"]), lambda r: r["id"],
                 lambda r: r["points"][0]["date"], lambda r: r["endpointAt"]):
-        for before, after in _match_unique(left, right, key):
+        for before, after in match_unique(left, right, lambda r, key=key: (r["group"], r["level"], r["label"], key(r))):
             old, new = _summary(before), _summary(after)
             fields = [field for field in _FIELDS if old[field] != new[field]]
             if fields:

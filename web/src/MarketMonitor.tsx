@@ -3,7 +3,9 @@ import { type FormEvent, useEffect, useState } from "react";
 import { addDays } from "../../src/contracts/dates";
 import { DailyCollectionMonitor } from "./DailyCollectionMonitor";
 import { shanghaiToday } from "./dataset-query";
-import { frameworkHref } from "./frameworks/framework-route";
+import { MinuteResearch } from "./frameworks/MinuteResearch";
+import { StockFrameworkInstances } from "./frameworks/StockFrameworkInstances";
+import { StockFrameworkPanel } from "./frameworks/StockFrameworkPanel";
 import { historyLocation } from "./history-query";
 import { IcbcExperiment } from "./IcbcExperiment";
 import { InstrumentPicker } from "./InstrumentPicker";
@@ -157,9 +159,11 @@ function StockWorkspace({ symbol }: { symbol: string }) {
           </a>
           <a href={historyLocation({ symbol, status: "", page: 1 })}>研究记录</a>
           <a href={sessionHref({ symbol })}>该股研究会话</a>
-          <a href={frameworkHref({ symbol })}>查看该股的研究框架快照</a>
         </nav>
       </section>
+      <StockFrameworkInstances symbol={symbol} />
+      <StockFrameworkPanel symbol={symbol} />
+      <MinuteResearch symbol={symbol} />
       <Experiments symbol={symbol} />
       {symbol === icbc && <IcbcExperiment />}
     </>
@@ -180,7 +184,7 @@ export default function MarketMonitor({ stock }: { stock: string | null }) {
         <StockChoice current={symbol} />
       </section>
       {symbol ? (
-        <StockWorkspace symbol={symbol} />
+        <StockWorkspace key={symbol} symbol={symbol} />
       ) : (
         <>
           {stock && (

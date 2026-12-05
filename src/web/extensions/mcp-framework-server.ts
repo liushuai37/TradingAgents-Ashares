@@ -64,4 +64,13 @@ server.registerTool("query_framework_events", {
   if (args.limit !== undefined) params.limit = String(args.limit);
   return read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
 });
+const audit = z.looseObject({ ...identity, auditVersion: z.string(), layers: z.array(z.looseObject({
+  layer: z.string(), comparison: z.string(),
+})) });
+server.registerTool("query_framework_audit", {
+  description: "在同一份冻结行情和观察日比较缠论严格规则与程序库规则，返回结构差异与确认时点样例。",
+  inputSchema: z.strictObject({ stateId, asOf: day, limit: z.int().min(1).max(10).optional() }),
+  outputSchema: audit, annotations,
+}, (args, {signal}) => read(audit, `/chanlun/states/${args.stateId}/audit`,
+  {asOf: args.asOf, limit: String(args.limit ?? 3)}, signal));
 await server.connect(new StdioServerTransport());

@@ -53,10 +53,15 @@ export function followupIntent(
   date: string,
   today: string,
   previous?: { key: string; body: string },
+  inheritFrameworks = true,
 ) {
   const trimmed = question.trim();
   if (!trimmed || trimmed.length > 2000) throw new Error("请输入 1 至 2,000 字的研究问题。");
   if (!isCalendarDate(date) || date > today) throw new Error("请选择有效的研究日期，最晚可选上海当地今天。");
-  const body = JSON.stringify({ question: trimmed, date });
+  const body = JSON.stringify({
+    question: trimmed,
+    date,
+    ...(inheritFrameworks ? {} : { frameworkInstanceIds: [] }),
+  });
   return previous?.body === body ? previous : { key: crypto.randomUUID(), body };
 }

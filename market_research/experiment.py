@@ -275,7 +275,7 @@ def run(snapshot_path, output, replay_from=None):
                     filename: hashlib.sha256(
                         Path(__file__).with_name(filename).read_bytes()
                     ).hexdigest()
-                    for filename in ("data.py", "geometry.py", "morphology.py", "experiment.py")
+                    for filename in ("data.py", "price_intervals.py", "geometry.py", "morphology.py", "experiment.py")
                 },
                 "data": snapshot.metadata,
                 "geometry_version": geometry.RULE_VERSION,

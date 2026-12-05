@@ -7,6 +7,7 @@ import {
 } from "@ant-design/icons";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { InstrumentPicker } from "./InstrumentPicker";
+import { FrameworkSelection } from "./frameworks/StockFrameworkInstances";
 import { lastSymbol, rememberSymbol } from "./instrument-selection";
 import { ResearchParameters, useConsoleSettings } from "./ResearchSettings";
 import { depthSteps, submissionIntent } from "./research-config";
@@ -31,6 +32,9 @@ export function ResearchForm({
   const { settings, error: settingsError, retry } = useConsoleSettings();
   const { data: catalog, error: catalogError, retry: loadCatalog } = useWorkflows();
   const selectedId = input.workflowId ?? "general";
+  const [selection, setSelection] = useState({symbol: input.symbol, ids: input.frameworkInstanceIds ?? []});
+  const selectedFrameworks = selectedId === "general" && !marketScope && selection.symbol === input.symbol
+    ? selection.ids : [];
   const workflow = catalog?.workflows.find((flow) => flow.id === selectedId);
   const steps =
     input.mode === "tushare" && settings
@@ -78,7 +82,7 @@ export function ResearchForm({
     setPending(true);
     setError("");
     try {
-      const intent = submissionIntent(input, lastIntent.current);
+      const intent = submissionIntent({...input, frameworkInstanceIds: selectedFrameworks}, lastIntent.current);
       lastIntent.current = intent;
       const task = await request<Task>(api, {
         method: "POST",
@@ -212,6 +216,9 @@ export function ResearchForm({
               />
             </label>
           </div>
+          {selectedId === "general" && !marketScope &&
+            <FrameworkSelection symbol={input.symbol} ids={selectedFrameworks}
+              onChange={(ids) => setSelection({symbol: input.symbol, ids})}/>}
           <fieldset disabled={pinned}>
             <legend>行情来源</legend>
             <div className="source-options">

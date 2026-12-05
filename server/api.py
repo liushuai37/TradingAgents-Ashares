@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 from threading import BoundedSemaphore
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -22,6 +22,8 @@ from .comparisons import save_comparison, validate_research_comparison
 from .chart_layers import router as chart_router
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
+from .framework_instances import router as framework_instance_router
+from .minute_frameworks import monitor_minutes, router as minute_framework_router
 from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
 from .market_experiments import router as market_experiment_router
@@ -55,6 +57,7 @@ class RunQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     date: Date
     question: str = Field(min_length=1, max_length=2000)
+    frameworkInstanceIds: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] | None = Field(None, max_length=8)
 
     @field_validator("date")
     @classmethod
@@ -120,6 +123,7 @@ async def lifespan(app):
         stop = asyncio.Event()
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
         position_watch = asyncio.create_task(run_monitor(store, stop))
+        minute_watch = asyncio.create_task(monitor_minutes(store, stop))
         watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
         app.state.rotation_watch = watch
         watch_task = asyncio.create_task(watch.run())
@@ -129,7 +133,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch)
+            await asyncio.gather(reaper, watch_task, position_watch, minute_watch)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -146,6 +150,8 @@ app.include_router(chanlun_router)
 app.include_router(market_collection_router)
 app.include_router(market_experiment_router)
 app.include_router(research_frameworks_router)
+app.include_router(framework_instance_router)
+app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)
 app.include_router(session_proposals_router)
@@ -306,13 +312,14 @@ def continue_session(session_id: str, data: RunQuestion, request: Request,
     history = store.session_history(session_id, limit=1)
     previous = history[0] if history else {"input": get_session(session_id), "config": None}
     # An attachment is pinned to its original observation date. A follow-up starts with fresh evidence.
-    fields = ("symbol", "mode", "workflowId", "modelProfile", "depth")
+    fields = ("symbol", "mode", "workflowId", "modelProfile", "depth", "frameworkInstanceIds")
     inherited = {k: previous["input"][k] for k in fields if k in previous["input"]}
     if not inherited.get("symbol") or not inherited.get("mode"):
         raise HTTPException(409, "原任务缺少研究对象或数据来源，请发起新的研究。")
-    payload = {**inherited, **data.model_dump(mode="json")}
+    payload = {**inherited, **data.model_dump(mode="json", exclude_none=True)}
     job = store.existing_request(payload, idempotency_key, session_id=session_id)
     if job is None:
+        resolve_workflow(payload)
         validate_retry(payload, previous["config"])
         config = previous["config"] or resolve_task_config(store, payload, resolve_workflow(payload))
         job = store.enqueue(payload, config, idempotency_key, session_id=session_id)

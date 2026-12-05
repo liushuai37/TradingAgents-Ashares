@@ -108,6 +108,51 @@ class FrameworkTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.adapter.get_events(a["stateId"], "2026-12-03")
 
+    def test_selected_observations_survive_source_removal_and_retry(self):
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from server.framework_instances import (
+            configure, set_enabled, stored_frameworks, stored_observation, InstanceInput, EnabledInput,
+        )
+        from server.store import Store
+
+        path = self.archive()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store("sqlite:///" + (Path(tmp) / "runs.db").as_posix())
+            request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=store)))
+            try:
+                a, e = self.adapter.states(self.symbol)["states"]
+
+                def enable(state):
+                    body = InstanceInput(samplingPeriod="1d", stateId=state["stateId"])
+                    return configure(self.symbol, body, request)["instanceId"]
+
+                first, last = enable(a), enable(e)
+                self.assertEqual(enable(a), first)
+                data = {"symbol": self.symbol, "mode": "offline", "date": "2026-12-01", "question": "回看",
+                        "frameworkInstanceIds": [first]}
+                with self.assertRaises(HTTPException):
+                    store.enqueue({**data, "frameworkInstanceIds": [first, last]}, {})
+                self.assertEqual(store.sessions(), [])
+                job = store.enqueue(data, {}, key="once")
+                sid = job["sessionId"]
+                before = stored_frameworks(sid, job["id"], request)
+                self.assertEqual(before["frameworks"][0]["asOf"], self.first)
+                full = stored_observation(sid, job["id"], first, request)
+                self.assertEqual(full["snapshot"]["bars"], [{"date": self.first}])
+                set_enabled(self.symbol, first, EnabledInput(enabled=False), request)
+                path.unlink()
+                self.assertEqual(store.enqueue(data, {}, key="once")["id"], job["id"])
+                store.cancel(job["id"])
+                retry = store.enqueue(data, {}, retry_of=job["id"])
+                self.assertEqual(stored_frameworks(sid, retry["id"], request), before)
+                self.assertEqual(stored_observation(sid, retry["id"], first, request), full)
+                with self.assertRaises(HTTPException) as raised:
+                    stored_frameworks("other-session", job["id"], request)
+                self.assertEqual(raised.exception.status_code, 404)
+            finally:
+                store.db.dispose()
+
     def test_duplicate_publications_share_state_and_expose_longest_replay(self):
         self.archive()
         first_state = self.adapter.states()["states"][0]

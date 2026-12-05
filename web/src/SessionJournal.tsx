@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { EventEnvelope } from "../../src/contracts/events";
+import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
 import { progressRow } from "./progress";
 import { sessionHref, type sessionRoute, sessionsApi } from "./session-data";
 import { statusText, type TaskStatus } from "./task-data";
@@ -108,6 +109,7 @@ export function SessionJournal({ route }: { route: ReturnType<typeof sessionRout
           </>
         )}
       </section>
+      <RunFrameworkEvidence key={route.session + route.run} sessionId={route.session} runId={route.run} />
       {saved.error && (
         <p role="alert" className="error-note">
           恢复检查点读取失败 · {saved.error}{" "}

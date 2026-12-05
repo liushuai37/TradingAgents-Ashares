@@ -23,6 +23,7 @@ import type {
   MarketSnapshot,
 } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
+import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
 import { methodForSeries } from "./method-overlays";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -569,6 +570,15 @@ export function TaskWorkspace({
             )}
           </div>
         ))}
+      {view === "report" && report && (
+        <RunFrameworkEvidence
+          key={id}
+          sessionId={task.sessionId}
+          runId={id}
+          symbol={info.symbol}
+          cutoff={info.date}
+        />
+      )}
       {detail && (
         <EvidenceDetail
           id={detail}

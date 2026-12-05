@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
+from market_research.price_intervals import fractal_kind, included_bounds, initial_direction, interval_direction
+
 from .domain import Bar
 
 
@@ -28,15 +30,12 @@ class PriceInterval:
         return not self.intersects(other)
 
     def direction_to(self, other: "PriceInterval") -> int:
-        if self.contains(other) or other.contains(self):
-            return 0
-        return 1 if other.high > self.high else -1
+        return interval_direction(self.low, self.high, other.low, other.high)
 
     def merge_contained(self, other: "PriceInterval", direction: int) -> "PriceInterval":
         if self.direction_to(other) or direction not in (1, -1):
             raise ValueError("包含合并需要相互包含的区间和已知方向。")
-        extreme = max if direction > 0 else min
-        return PriceInterval(extreme(self.low, other.low), extreme(self.high, other.high))
+        return PriceInterval(*included_bounds(self.low, self.high, other.low, other.high, direction))
 
 
 @dataclass
@@ -95,6 +94,7 @@ class _Merged:
             "evidence_ids": list(dict.fromkeys(evidence)),
             "rule_ids": rules,
             "revision": len(self.raw_ids) + int(self.seal is not None),
+            "first_seen_at": self.first_visible,
             "available_at": self.updated_at,
             "confirmed_at": self.confirmed_at,
             "revision_available_at": self.confirmed_at or self.updated_at,
@@ -107,12 +107,12 @@ def _fractals(merged: list[_Merged], initialization_ids: list[str]) -> list[dict
     for i in range(1, len(merged) - 1):
         left, mid, right = merged[i - 1], merged[i], merged[i + 1]
         high, low = mid.high_source.high, mid.low_source.low
-        highs = (left.high_source.high, right.high_source.high)
-        lows = (left.low_source.low, right.low_source.low)
-        if high > max(highs) and low > max(lows):
-            kind, price, origin, rule = "top", high, mid.high_source, "F07"
-        elif high < min(highs) and low < min(lows):
-            kind, price, origin, rule = "bottom", low, mid.low_source, "F08"
+        kind = fractal_kind(left.low_source.low, left.high_source.high, low, high,
+                            right.low_source.low, right.high_source.high)
+        if kind == "top":
+            price, origin, rule = high, mid.high_source, "F07"
+        elif kind == "bottom":
+            price, origin, rule = low, mid.low_source, "F08"
         else:
             continue
         evidence = [*initialization_ids, *left.raw_ids, *mid.raw_ids, *right.raw_ids]
@@ -142,14 +142,11 @@ def _fractals(merged: list[_Merged], initialization_ids: list[str]) -> list[dict
 
 def geometry(bars: list[Bar]) -> dict:
     """Replay the initial buffer in the first adjacent, non-contained direction."""
-    for i in range(1, len(bars)):
-        previous = PriceInterval(bars[i - 1].low, bars[i - 1].high)
-        direction = previous.direction_to(PriceInterval(bars[i].low, bars[i].high))
-        if direction:
-            break
-    else:
+    initial = initial_direction(bars)
+    if initial is None:
         return {"merged_bars": [], "pending_ids": [bar.id for bar in bars], "fractals": []}
 
+    i, direction = initial
     initialization_ids = [bars[i - 1].id, bars[i].id]
     # Replaying the prefix cannot make its geometry visible before the
     # direction-setting pair or an earlier, late-arriving input was observed.

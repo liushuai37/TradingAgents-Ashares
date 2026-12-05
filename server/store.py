@@ -123,6 +123,7 @@ def request_hash(data, retry_of, session_id=None):
 
 class Store:
     def __init__(self, url):
+        from . import framework_instances  # Register run evidence tables in standalone workers too.
         from .portfolio import allow_unlinked_fills
         from .portfolio_sessions import backfill_trade_sessions
 
@@ -219,9 +220,17 @@ class Store:
             return self._duplicate(conn, key, request_hash(data, retry_of, session_id))
 
     def enqueue(self, data, config, key=None, retry_of=None, *, session_id=None):
+        from .framework_instances import attach, prepare
+
         if session_id and retry_of:
             raise HTTPException(422, "重试任务的会话由原任务确定。")
         fingerprint = request_hash(data, retry_of, session_id)
+        if data.get("frameworkInstanceIds") and not retry_of:
+            if existing := self.existing_request(data, key, session_id=session_id):
+                return existing
+            captures = prepare(self, data)
+        else:
+            captures = []
         with self._write() as conn:
             existing = self._duplicate(conn, key, fingerprint)
             if existing:
@@ -265,6 +274,8 @@ class Store:
                          created_at=created, root_id=root_id, retry_of=retry_of, request_key=key,
                          request_hash=fingerprint))
             self._link_run(conn, session_id, job_id)
+            if captures or retry_of:
+                attach(conn, job_id, captures, retry_of)
             return self._task(conn, job_id)
 
     def claim(self):
