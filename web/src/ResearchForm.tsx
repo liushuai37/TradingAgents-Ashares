@@ -28,7 +28,7 @@ export function ResearchForm({
     initialWorkflowId ? { ...sample, workflowId: initialWorkflowId } : (initial ?? sample),
   );
   const marketScope = input.symbol === "A股市场";
-  const pinned = Boolean(input.comparisonId || input.marketId);
+  const pinned = Boolean(input.comparisonId || input.marketId || input.cockpitSnapshotId);
   const { settings, error: settingsError, retry } = useConsoleSettings();
   const { data: catalog, error: catalogError, retry: loadCatalog } = useWorkflows();
   const selectedId = input.workflowId ?? "general";
@@ -254,12 +254,12 @@ export function ResearchForm({
           </fieldset>
           {pinned && (
             <p className="muted">
-              此任务引用已保存的{input.marketId ? "市场研究" : "相对表现"}快照，截止日和来源已固定。{" "}
+                此任务引用已保存的{input.cockpitSnapshotId ? "驾驶舱" : input.marketId ? "市场研究" : "相对表现"}快照，截止日和来源已固定。{" "}
               <button
                 type="button"
                 className="plain-button"
                 onClick={() => {
-                  const { comparisonId: _id, marketId: _marketId, ...remaining } = input;
+                    const { comparisonId: _id, marketId: _marketId, cockpitSnapshotId: _cockpitId, ...remaining } = input;
                   setInput(remaining);
                 }}
               >

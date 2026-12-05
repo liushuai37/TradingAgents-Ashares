@@ -13,7 +13,11 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
     static final String INDEX_BAR="ts_code,trade_date,open,high,low,close,vol,amount";
     static final Map<String,String> FIELDS = Map.ofEntries(
             Map.entry("stock_basic","ts_code,name,exchange,list_status,list_date,delist_date"),
-            Map.entry("daily","ts_code,trade_date,open,high,low,close,vol,amount,ah_vol,ah_amount"),
+            Map.entry("daily","ts_code,trade_date,open,high,low,close,pre_close,vol,amount,ah_vol,ah_amount"),
+            Map.entry("stk_limit","ts_code,trade_date,pre_close,up_limit,down_limit"),
+            Map.entry("idx_mins","ts_code,trade_time,open,high,low,close,vol,amount"),
+            Map.entry("rt_idx_min","ts_code,time,open,high,low,close,vol,amount"),
+            Map.entry("rt_idx_min_daily","ts_code,time,open,high,low,close,vol,amount"),
             Map.entry("trade_cal","exchange,cal_date,is_open,pretrade_date"),
             Map.entry("adj_factor","ts_code,trade_date,adj_factor"),
             Map.entry("suspend_d","ts_code,trade_date,suspend_type,suspend_timing"),
@@ -28,12 +32,13 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         return String.join("|",source,api,scope,from.toString(),to.toString(),slot,round);
     }
     boolean minutes(){return api.startsWith("rt_min") || api.equals("stk_mins");}
+    boolean indexMinutes(){return api.equals("idx_mins") || api.startsWith("rt_idx_min");}
     Map<String,String> params(String label) {
         var p=new LinkedHashMap<String,String>();
         if (api.equals("index_classify"))return Map.of("level","L1","src",scope);
         if (api.equals("index_member_all"))return Map.of("ts_code",scope,"is_new",slot);
         if (api.equals("index_basic")) {
-            String market=scope.endsWith(".SZ")?"SZSE":scope.endsWith(".CSI")?"CSI":"SSE";
+            String market=scope.endsWith(".SZ")?"SZSE":scope.endsWith(".BJ")?"BSE":scope.endsWith(".CSI")?"CSI":"SSE";
             return Map.of("ts_code",scope,"market",market);
         }
         if (api.equals("stock_basic")) {
@@ -41,9 +46,10 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         }
         if (api.equals("trade_cal")) p.put("exchange",scope);
         else p.put("ts_code",scope);
-        if (minutes()) {
-            p.put("freq",api.equals("stk_mins")?"1min":"1MIN");
-            if (api.equals("stk_mins")) {
+        if (minutes() || indexMinutes()) {
+            boolean historical=api.equals("stk_mins") || api.equals("idx_mins");
+            p.put("freq",historical?"1min":"1MIN");
+            if (historical) {
                 int shift=label.equals("start") ? -1 : 0;
                 // Request both interval edges; normalized minute ends are filtered below.
                 p.put("start_date",TIME.format(from.atTime(9,0).plusMinutes(shift)));
@@ -53,7 +59,7 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         return p;
     }
     int rowCap() {
-        return switch(api){case "rt_min" -> 1000; case "stk_mins","index_basic" -> 8000;
+        return switch(api){case "rt_min","rt_idx_min","rt_idx_min_daily" -> 1000; case "stk_mins","idx_mins","index_basic" -> 8000;
             case "index_member_all" -> 2000; case "sw_daily" -> 4000; case "suspend_d" -> 5000; default -> 6000;};
     }
     List<FeedTask> split() {
@@ -104,9 +110,9 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
                 day=requireDate(row.get("cal_date")).toString();
             } else {
                 if(!permitted.contains(symbol)) throw new IllegalArgumentException("unexpected stock in response");
-                if(minutes()){
+                if(minutes() || indexMinutes()){
                     if (label.equals("unverified")) throw new IllegalArgumentException("minute label not verified");
-                    String value=row.get(api.equals("stk_mins")?"trade_time":"time");
+                    String value=row.get(api.equals("stk_mins")||api.equals("idx_mins")?"trade_time":"time");
                     LocalDateTime end=LocalDateTime.parse(value.replace(' ','T')).plusMinutes(label.equals("start")?1:0);
                     if(end.getSecond()!=0 || end.getNano()!=0)throw new IllegalArgumentException("unaligned minute");
                     if (end.toLocalDate().isBefore(from) || end.toLocalDate().isAfter(to) || end.isAfter(observed))continue;

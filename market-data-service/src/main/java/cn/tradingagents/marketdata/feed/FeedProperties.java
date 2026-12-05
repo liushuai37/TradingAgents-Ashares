@@ -22,7 +22,7 @@ public record FeedProperties(
         @DefaultValue("601398.SH") List<String> symbols,
         @DefaultValue("unverified") String minuteLabel,
         Map<String, Account> accounts,
-        @DefaultValue({"000001.SH","000300.SH","000905.SH","399006.SZ"}) List<String> benchmarkSymbols,
+        @DefaultValue({"000001.SH","399001.SZ","399006.SZ","000300.SH","000688.SH","899050.BJ","000905.SH"}) List<String> benchmarkSymbols,
         Map<String,String> minuteLabels) {
 
     String labelFor(String api){return minuteLabels.getOrDefault(api,minuteLabel);}
@@ -55,12 +55,12 @@ public record FeedProperties(
             throw new IllegalArgumentException("invalid market.feed configuration");
         accounts = accounts == null ? Map.of() : Map.copyOf(accounts);
         minuteLabels = minuteLabels==null ? Map.of() : Map.copyOf(minuteLabels);
-        if(!Set.of("rt_min","rt_min_daily","stk_mins").containsAll(minuteLabels.keySet())
+        if(!Set.of("rt_min","rt_min_daily","stk_mins","idx_mins","rt_idx_min","rt_idx_min_daily").containsAll(minuteLabels.keySet())
                 ||minuteLabels.values().stream().anyMatch(v->!Set.of("start","end","unverified").contains(v)))
             throw new IllegalArgumentException("invalid minute label override");
         symbols = List.copyOf(symbols);
         benchmarkSymbols = List.copyOf(benchmarkSymbols);
-        if (benchmarkSymbols.stream().anyMatch(s -> !s.matches("[0-9]{6}\\.(SH|SZ|CSI)")))
+        if (benchmarkSymbols.stream().anyMatch(s -> !s.matches("[0-9]{6}\\.(SH|SZ|BJ|CSI)")))
             throw new IllegalArgumentException("invalid benchmark symbol");
         if (symbols.stream().anyMatch(s -> !s.equals("*")&&!FeedTask.STOCK.matcher(s).matches()) ||
                 symbols.contains("*") && symbols.size()!=1)

@@ -10,6 +10,19 @@ import { closeObservation, runResearch } from "../src/web/research.js";
 import { runtimeSettings } from "../src/web/runtime-settings.js";
 import { sessionHistory } from "../src/web/session-context.js";
 
+test("a cockpit run cites its frozen coverage and account even when daily research data has changed", async () => {
+  const id="1".repeat(64);
+  const snapshot={id, asOf:"2026-12-02", mode:"offline" as const, knownAt:"2026-12-02T07:00:00Z",
+    capturedAt:"2026-12-05T08:59:00Z", market:{indices:[],venues:[{venue:"ALL",quoted:1,up:0,down:1,amountYuan:850}]},
+    account:{cash:9300.5,totalAssets:null}};
+  const task={symbol:"A股市场", mode:"offline" as const, date:snapshot.asOf,question:"核对成交额和资产",cockpitSnapshotId:id,cockpitSnapshot:snapshot};
+  const report=await runResearch(task,()=>{});
+  assert.match(JSON.stringify(report.parts),/850 元/);
+  assert.match(JSON.stringify(report.parts),/总资产 未取得/);
+  assert.match(report.sources.join(" "),/read_cockpit_snapshot/);
+  await assert.rejects(runResearch({...task,mode:"tushare"},()=>{}),/账户不符/);
+});
+
 test("frozen stock observations supply actual evidence to offline research", async () => {
   const id = "a".repeat(64);
   const row = { instanceId: id, stateId: "b".repeat(64), observationId: "c".repeat(64), frameworkId: "chanlun",

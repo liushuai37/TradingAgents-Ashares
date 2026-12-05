@@ -2,8 +2,10 @@ import { ArrowRightOutlined, MonitorOutlined } from "@ant-design/icons";
 import { type FormEvent, useEffect, useState } from "react";
 import { addDays } from "../../src/contracts/dates";
 import { DailyCollectionMonitor } from "./DailyCollectionMonitor";
+import { Cockpit } from "./cockpit/Cockpit";
 import { shanghaiToday } from "./dataset-query";
 import { MinuteResearch } from "./frameworks/MinuteResearch";
+import { parseRecovery } from "./frameworks/minute-route";
 import { StockFrameworkInstances } from "./frameworks/StockFrameworkInstances";
 import { StockFrameworkPanel } from "./frameworks/StockFrameworkPanel";
 import { historyLocation } from "./history-query";
@@ -29,6 +31,16 @@ type Experiment = {
 
 function stockHref(symbol: string) {
   return `#${new URLSearchParams({ view: "monitor", symbol })}`;
+}
+
+function CollectionDetails() {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="paper monitor-panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>日终采集监控</summary>
+      {open && <DailyCollectionMonitor />}
+    </details>
+  );
 }
 
 function StockChoice({ current }: { current: string }) {
@@ -163,7 +175,10 @@ function StockWorkspace({ symbol }: { symbol: string }) {
       </section>
       <StockFrameworkInstances symbol={symbol} />
       <StockFrameworkPanel symbol={symbol} />
-      <MinuteResearch symbol={symbol} />
+      <MinuteResearch
+        symbol={symbol}
+        initial={parseRecovery(typeof window === "undefined" ? "" : window.location.hash, symbol)}
+      />
       <Experiments symbol={symbol} />
       {symbol === icbc && <IcbcExperiment />}
     </>
@@ -192,9 +207,10 @@ export default function MarketMonitor({ stock }: { stock: string | null }) {
               股票代码无效，请从证券目录选择股票。
             </p>
           )}
+          <Cockpit hash={typeof window === "undefined" ? "" : window.location.hash} />
           <section className="paper monitor-panel">
-            <h2>市场概览</h2>
-            <nav className="monitor-links" aria-label="市场概览">
+            <h2>市场研究</h2>
+            <nav className="monitor-links" aria-label="市场研究">
               <a href="#view=breadth&mode=tushare">
                 市场广度 <ArrowRightOutlined />
               </a>
@@ -203,7 +219,7 @@ export default function MarketMonitor({ stock }: { stock: string | null }) {
               </a>
             </nav>
           </section>
-          <DailyCollectionMonitor />
+          <CollectionDetails />
           <Experiments />
         </>
       )}

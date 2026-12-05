@@ -43,6 +43,35 @@ class MarketQueriesPostgresTest {
     }
 
     @Test
+    void cockpitJoinsOnlyVisibleScopedObservationsAtBothClocks() {
+        String day="20241112", prior="20241111", index="000001.SH";
+        for(String symbol:List.of(STOCK,"900001.SH"))
+            publisher.publish("cockpit","stock_basic",List.of(Map.of("ts_code",symbol,"name","X","list_date","20061027","exchange","SSE","list_status","L")));
+        publisher.publish("cockpit","trade_cal",List.of(Map.of("exchange","SSE","cal_date",day,"pretrade_date",prior,"is_open","1")));
+        publisher.publish("cockpit","daily",List.of(Map.of("ts_code",STOCK,"trade_date",day,"open","6","high","8","low","6","close","8","pre_close","7","vol","11","amount","0.3")));
+        publisher.publish("cockpit","stk_limit",List.of(Map.of("ts_code",STOCK,"trade_date",day,"pre_close","7","up_limit","8","down_limit","6")));
+        publisher.publish("cockpit","idx_mins",List.of(Map.of("ts_code",index,"minute_end_at","2024-11-12T10:08:00+08:00","open","9","high","9","low","9","close","9")));
+        publisher.publish("cockpit","rt_min",List.of(Map.of("ts_code",STOCK,"minute_end_at","2024-11-12T10:08:00+08:00","open","8","high","8","low","8","close","8","vol","200","amount","1600")));
+        var market=new CockpitMarketQueries(new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db));
+        var observation=new cn.tradingagents.marketdata.query.bo.CockpitQuery(LocalDate.parse("2024-11-12"),java.time.OffsetDateTime.now());
+        JsonNode result=json.valueToTree(market.snapshot(observation));
+        var row=result.get("daily").findValues("today");
+        assertFalse(row.isEmpty());
+        var current=java.util.stream.StreamSupport.stream(result.get("daily").spliterator(),false)
+                .filter(r->r.get("today").asBoolean()).findFirst().orElseThrow();
+        assertEquals(1,current.get("listed").asInt()); assertEquals(1,current.get("up").asInt());
+        assertEquals(1,current.get("uplim").asInt()); assertEquals(300,current.get("amount").intValue());
+        assertEquals(2,result.at("/minutes/0/volume").intValue());
+        assertEquals("10:08",result.at("/indexMinutes/0/hm").asText());
+        publisher.publish("cockpit","idx_mins",List.of(Map.of("ts_code",index,"minute_end_at","2024-11-12T10:08:00+08:00","is_retracted","true")));
+        assertEquals(result.get("indexMinutes"), json.valueToTree(market.snapshot(observation)).get("indexMinutes"));
+        assertTrue(json.valueToTree(market.snapshot(new cn.tradingagents.marketdata.query.bo.CockpitQuery(
+                observation.tradeDate(), java.time.OffsetDateTime.now()))).get("indexMinutes").isEmpty());
+        assertTrue(json.valueToTree(market.snapshot(new cn.tradingagents.marketdata.query.bo.CockpitQuery(
+                observation.tradeDate(), java.time.OffsetDateTime.parse("2024-11-12T09:31:00+08:00")))).get("daily").isEmpty());
+    }
+
+    @Test
     void dailyProjectionAndArchivedBarsShareAPinnedVersion() {
         var days = List.of("20250106", "20250107", "20250108");
         publisher.publish("calendar-feed", "trade_cal", days.stream().map(day ->

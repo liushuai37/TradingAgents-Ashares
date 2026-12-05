@@ -9,7 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import (
     JSON, BigInteger, Column, ForeignKey, Integer, MetaData, String, Table, Text,
-    UniqueConstraint, create_engine, func, inspect, insert, select, update,
+    UniqueConstraint, create_engine, func, inspect, insert, literal, select, update,
 )
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -38,6 +38,11 @@ events = Table(
     Column("seq", Integer, primary_key=True),
     Column("envelope", JSON, nullable=False),
 )
+task_states = Table("research_task_state_observations", schema,
+    Column("seq", Integer, primary_key=True),
+    Column("task", String(36), ForeignKey("research_tasks.id"), nullable=False, index=True),
+    Column("status", String(12), nullable=False), Column("recorded_at", String(32), nullable=False, index=True),
+    Column("origin", String(12), nullable=False))
 research_sessions = Table(
     "research_sessions", schema,
     Column("id", String(36), primary_key=True),
@@ -123,6 +128,7 @@ def request_hash(data, retry_of, session_id=None):
 
 class Store:
     def __init__(self, url):
+        from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.
         from .portfolio import allow_unlinked_fills
         from .portfolio_sessions import backfill_trade_sessions
@@ -130,6 +136,7 @@ class Store:
         self.db = create_engine(url)
         with self._write() as conn:
             schema.create_all(conn)
+            framework_instances.backfill_instance_changes(conn)
             allow_unlinked_fills(conn)
             existing = {c["name"] for c in inspect(conn).get_columns(tasks.name)}
             for column in tasks.columns:
@@ -140,6 +147,10 @@ class Store:
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_queue ON research_tasks(status,created_at,id)")
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_retries ON research_tasks(retry_of)")
             self._backfill_sessions(conn)
+            first_seen = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            missing_states = ~select(task_states.c.seq).where(task_states.c.task == tasks.c.id).exists()
+            conn.execute(insert(task_states).from_select(["task", "status", "recorded_at", "origin"],
+                         select(tasks.c.id, tasks.c.status, literal(first_seen), literal("baseline")).where(missing_states)))
             backfill_trade_sessions(conn, self)
             self._expire(conn, self._now(conn))
 
@@ -196,10 +207,17 @@ class Store:
         return conn.exec_driver_sql(sql).scalar_one()
 
     @staticmethod
+    def _record_state(conn, task_id, status, stamp=None):
+        at = stamp or datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        conn.execute(insert(task_states).values(task=task_id, status=status, recorded_at=at, origin="transition"))
+
+    @staticmethod
     def _expire(conn, now):
-        conn.execute(update(tasks).where(tasks.c.status.in_(ACTIVE),
+        expired = conn.scalars(update(tasks).where(tasks.c.status.in_(ACTIVE),
                      (tasks.c.expires.is_(None) | (tasks.c.expires <= now))).values(
-            status="failed", error="执行进程中断或租约已过期，请按需重试。", lease=None, expires=None))
+            status="failed", error="执行进程中断或租约已过期，请按需重试。", lease=None, expires=None).returning(tasks.c.id)).all()
+        for job_id in expired:
+            Store._record_state(conn, job_id, "failed")
 
     def reap_expired(self):
         with self._write() as conn:
@@ -274,6 +292,10 @@ class Store:
                          created_at=created, root_id=root_id, retry_of=retry_of, request_key=key,
                          request_hash=fingerprint))
             self._link_run(conn, session_id, job_id)
+            self._record_state(conn, job_id, "queued", created)
+            if data.get("cockpitSnapshotId"):
+                from .cockpit_archive import bind_snapshot
+                bind_snapshot(conn, job_id, data)
             if captures or retry_of:
                 attach(conn, job_id, captures, retry_of)
             return self._task(conn, job_id)
@@ -292,6 +314,7 @@ class Store:
             lease = str(uuid4())
             conn.execute(update(tasks).where(tasks.c.id == job_id).values(
                 status="running", lease=lease, expires=now + LEASE_SECONDS))
+            self._record_state(conn, job_id, "running")
             return {**self._task(conn, job_id), "lease": lease}
 
     @staticmethod
@@ -342,6 +365,7 @@ class Store:
                 self._append(conn, task_id, final_event)
             conn.execute(update(tasks).where(tasks.c.id == task_id).values(
                 status=status, report=report, error=error, lease=None, expires=None))
+            self._record_state(conn, task_id, status)
             if status == "succeeded":
                 self._save_checkpoint(conn, task_id, report)
             return status
@@ -402,8 +426,9 @@ class Store:
             if status in ("succeeded", "failed"):
                 raise HTTPException(409, "已结束的任务无法取消。")
             if status in ("queued", "running"):
-                conn.execute(update(tasks).where(tasks.c.id == task_id).values(
-                    status="cancelled" if status == "queued" else "cancelling"))
+                status = "cancelled" if status == "queued" else "cancelling"
+                conn.execute(update(tasks).where(tasks.c.id == task_id).values(status=status))
+                self._record_state(conn, task_id, status)
             return self._task(conn, task_id)
 
     def task(self, task_id):

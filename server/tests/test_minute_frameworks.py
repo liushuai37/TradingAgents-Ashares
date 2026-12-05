@@ -3,7 +3,8 @@ import json
 import tempfile
 import threading
 import unittest
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException
 
-from market_research import minute_feed
+from market_research import minute_feed, minute_recovery
 from server import minute_frameworks as minutes
 from server.market_collection import SHANGHAI
 
@@ -53,6 +54,54 @@ class MinuteHttpTests(unittest.IsolatedAsyncioTestCase):
                         "http_version": "1.1", "scheme": "http", "path": path,
                         "query_string": urlencode(params).encode()}, receive, send)
         return messages[0]["status"], json.loads(messages[1]["body"])
+
+    async def test_historical_packet_verified_retained_and_isolated_from_live(self):
+        acquired = datetime.now(UTC) - timedelta(days=2)
+        packet = {"state":"partial", "symbol":SYMBOL, "tradeDate":DAY, "source":"fixture", "api":"stk_mins",
+                  "minuteLabel":"start", "version":11, "acquiredAt":acquired.isoformat(),
+                  "expiresAt":(acquired+timedelta(days=4)).isoformat(), "count":3, "rows":[]}
+        for i in (0, 1, 3):
+            packet["rows"].append({"ts_code":SYMBOL, "trade_time":DAY+f" 09:{30+i:02}:00",
+                "minute_end_at":DAY+f"T09:{31+i:02}+08:00", "open":"5","high":"6","low":"4",
+                "close":"5.1","vol":"120","amount":"61200"})
+        digest = sha256(json.dumps(packet["rows"],separators=(",",":")).encode()).hexdigest()
+        packet["sha256"] = digest
+        path = PATH + "/recovery"
+        with patch.object(minute_recovery, "_fetch", return_value=packet) as upstream:
+            missing, _ = await self.http(path)
+            self.assertEqual(missing,404)
+            self.assertFalse(upstream.called)
+            status, saved = await self.http(path+"/sync", "POST")
+            self.assertEqual(status,200,saved)
+            self.assertEqual((saved["evidenceKind"],saved["packetDigest"],saved["barCount"],saved["continuityCount"]),
+                             ("historical-recovery",digest,3,2))
+            self.assertFalse("generation" in saved or "releaseId" in saved["sourceMinutes"][0])
+            self.assertEqual(saved["hasInternalGaps"],True)
+            self.assertEqual((await self.http(path+"/sync","POST"))[1],saved)
+            self.assertEqual((await self.http(path,knownAt=acquired.isoformat()))[0],404)
+            self.assertEqual((await self.http(PATH))[0],404)
+            self.assertEqual((await self.http(PATH+"/events"))[0],404)
+            prefix = (await self.http(path,dataVersion=saved["dataVersion"],through=DAY+"T09:32:00+08:00"))[1]
+            self.assertEqual(prefix["dataVersion"],saved["dataVersion"])
+            self.assertNotEqual(prefix["stateId"],saved["stateId"])
+            self.assertEqual((prefix["barCount"],prefix["internalMissingSlotCount"]), (2,0))
+            self.assertEqual(upstream.call_count,2)
+            self.assertEqual(len((await self.http(path+"/versions"))[1]["versions"]),1)
+            packet["sha256"] = "f"*64
+            self.assertEqual((await self.http(path+"/sync","POST"))[0],502)
+            packet["state"] = "expired"
+            packet["sha256"] = digest
+            self.assertEqual((await self.http(path+"/sync","POST"))[0],410)
+            self.assertTrue((await self.http(path))[1]["packetExpired"])
+            class Later(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return datetime.now(tz) + timedelta(days=5)
+            with patch.object(minute_recovery, "datetime", Later):
+                later = (await self.http(path,dataVersion=saved["dataVersion"],knownAt=saved["consumedAt"]))[1]
+                self.assertTrue(later["packetExpired"])
+                self.assertFalse(later["packetExpiredAtKnowledge"])
+                self.assertEqual(later["sourceAvailability"], "archived_only")
 
     async def test_local_only_reads_single_stock_sync_pinned_events_and_gap_recovery(self):
         with patch.object(minute_feed, "_fetch", side_effect=AssertionError("GET contacted upstream")):

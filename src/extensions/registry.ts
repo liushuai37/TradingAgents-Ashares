@@ -90,7 +90,7 @@ export function checkWorkflow(input: ResearchInput, workflow: Workflow) {
   if (
     !workflow.supportsAttachments &&
     (input.marketId || input.comparisonId || input.market || input.comparison ||
-      input.frameworkInstanceIds?.length || input.frameworkSnapshots?.length)
+      input.frameworkInstanceIds?.length || input.frameworkSnapshots?.length || input.cockpitSnapshotId || input.cockpitSnapshot)
   )
     throw new Error("该工作流独立采集行情，请先解除已选快照绑定。");
   if (input.config && input.config.limits.question.steps < workflow.minSteps)

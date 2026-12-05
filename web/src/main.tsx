@@ -118,6 +118,11 @@ function App() {
     return () => ctrl.abort();
   }, [refresh]);
   const params = new URLSearchParams(hash.slice(1));
+  const cockpitId=params.get("cockpit"), cockpitDate=params.get("asOf"), cockpitMode=params.get("mode");
+  const cockpitSeed:ResearchInput|undefined=cockpitId && /^[0-9a-f]{64}$/.test(cockpitId) && cockpitDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(cockpitDate) && (cockpitMode==="offline"||cockpitMode==="tushare") ?
+    {cockpitSnapshotId:cockpitId, mode:cockpitMode, date:cockpitDate, symbol:"A股市场",
+     question:"根据本轮驾驶舱快照分析市场广度、量能和账户风险，说明行情覆盖情况并引用证据。"} : undefined;
   const view = params.get("view");
   const id = params.get("task") || items[0]?.id || "";
   const page = workspacePage(view, !id && loaded && !listError);
@@ -361,8 +366,8 @@ function App() {
                 <h1>发起研究</h1>
               </header>
               <ResearchForm
-                key={JSON.stringify([seed, params.get("workflow")])}
-                initial={seed}
+                key={JSON.stringify([cockpitSeed ?? seed, params.get("workflow")])}
+                initial={cockpitSeed ?? seed}
                 initialWorkflowId={params.get("workflow") ?? undefined}
                 onCreate={created}
               />

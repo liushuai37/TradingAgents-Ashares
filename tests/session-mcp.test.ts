@@ -19,6 +19,7 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     const url = new URL(req.url ?? "/", "http://localhost");
     requests.push(url.pathname + url.search);
     if (url.pathname === prefix) res.end(JSON.stringify({ ...scope, symbol: "601398.SH", runCount: 2 }));
+    else if (url.pathname === `${prefix}/cockpit`) res.end(JSON.stringify({...scope,coverage:"unrecorded",observation:null}));
     else if (url.pathname === `${prefix}/history`) {
       res.end(
         JSON.stringify({
@@ -78,6 +79,7 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       "query_account_assets",
+      "query_cockpit_snapshot",
       "query_evidence",
       "query_monitor_status",
       "query_positions",
@@ -88,6 +90,7 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
     ]);
     assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
     assert.equal((await call("query_session", {})).structuredContent?.runCount, 2);
+    assert.equal((await call("query_cockpit_snapshot", {})).structuredContent?.coverage, "unrecorded");
     assert.equal(
       (await call("query_session_history", { offset: 0, limit: 1 })).structuredContent?.nextOffset,
       1,

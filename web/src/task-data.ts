@@ -10,6 +10,7 @@ export type ResearchInput = {
   modelProfile?: string;
   comparisonId?: string;
   marketId?: string;
+  cockpitSnapshotId?: string;
   workflowId?: string;
   frameworkInstanceIds?: string[];
   depth?: Depth;

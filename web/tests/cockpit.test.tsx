@@ -1,0 +1,171 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MarketPanels, seriesPath } from "../src/cockpit/MarketPanels";
+import { PortfolioPanels } from "../src/cockpit/PortfolioPanels";
+import {
+  type CockpitPortfolio,
+  type CockpitStock,
+  type Venue,
+  initialScope,
+  livePaths,
+} from "../src/cockpit/cockpit-data";
+
+test("market and account share an explicit Shanghai historical visibility cutoff", () => {
+  const date = "2026-12-02";
+  const urls = livePaths("offline", date, "2026-12-05");
+  for (const path of [urls.market, urls.portfolio]) {
+    const url = new URL(path, "http://localhost");
+    expect(url.searchParams.get("knownAt")).toBe(date + "T23:59:59.999999+08:00");
+  }
+  expect(urls.market).not.toContain("mode=");
+  expect(urls.portfolio).toContain("mode=offline");
+  expect(livePaths("tushare", date, date).knownAt).toBeUndefined();
+  expect(initialScope("#view=monitor&mode=offline&asOf=2027-02-31&snapshot=s", date)).toEqual({
+    mode: "offline",
+    asOf: date,
+    snapshot: "s",
+  });
+});
+
+test("a missing minute breaks a chart line and lunch joins the scheduled trading slots", () => {
+  const points = ["09:31", "09:32", "09:34", "11:30", "13:01", "13:02"].map((time, i) => ({
+    time,
+    value: i,
+  }));
+  expect(seriesPath(points, "value", 0, 5).match(/M/g)).toHaveLength(3);
+  expect(seriesPath(points, "previous", 0, 5).trim()).toBe("");
+});
+
+test("market panels distinguish unpublished, zero, and incomplete breadth, with explicit turnover units", () => {
+  const venue: Venue = {
+    venue: "ALL",
+    listed: 10,
+    quoted: 8,
+    up: 3,
+    down: 3,
+    flat: 1,
+    unknownDirection: 1,
+    suspended: 1,
+    missing: 1,
+    upLimit: null,
+    downLimit: 0,
+    coveragePct: 90,
+    amountYuan: 123456789,
+    volumeHands: 14200,
+    previousDate: null,
+    previousAmountYuan: null,
+    previousVolumeHands: null,
+    points: [],
+  };
+  const m = renderToStaticMarkup(
+    <MarketPanels
+      data={{
+        tradeDate: "2026-12-02",
+        knownAt: "2026-12-02",
+        availableAt: null,
+        dataVersion: "frozen",
+        source: "共享行情",
+        indices: [
+          {
+            symbol: "000001.SH",
+            name: "上证指数",
+            asOf: null,
+            close: null,
+            changePct: null,
+            status: "unpublished",
+            minuteStatus: "unpublished",
+            points: [],
+          },
+        ],
+        venues: [venue],
+        basis: "daily",
+        notes: [],
+      }}
+    />,
+  );
+  for (const value of [
+    "上证指数",
+    "暂无点位记录",
+    "42.86%",
+    "90%",
+    "缺行情 / 方向未知",
+    "— / 0",
+    "样本成交量（万手）",
+    "样本成交额（亿元）",
+    "已报价 / 范围（只）",
+    "1.23",
+    "1.42",
+    "此市场和交易日暂无分钟量能记录。",
+  ])
+    expect(m).toContain(value);
+});
+
+const stock: CockpitStock = {
+  symbol: "601398.SH",
+  quantity: 60,
+  cost: 301.2,
+  averageCost: 5.02,
+  value: null,
+  unrealized: null,
+  realized: 78.2,
+  changePct: null,
+  quote: null,
+  weightPct: null,
+  strategies: [{ strategy: "缠论", quantity: 60, cost: 301.2, sellableQuantity: 60 }],
+  frameworks: [],
+  monitorStatus: "overdue",
+  required: true,
+  sessionIds: [],
+  signal: { kind: "S1", status: "candidate", at: "2026-12-02T15:00:00+08:00" },
+  watchlisted: false,
+};
+const portfolio: CockpitPortfolio = {
+  mode: "offline",
+  asOf: "2026-12-02",
+  knownAt: "2026-12-02T15:00:00+08:00",
+  source: "本地账本",
+  account: {
+    cash: null,
+    totalAssets: null,
+    marketValue: null,
+    positionPct: null,
+    unrealized: null,
+    realized: 78.2,
+    pnl: null,
+    currency: "CNY",
+    openingKnown: false,
+  },
+  holdings: [stock, { ...stock, symbol: "600000.SH" }],
+  watchlist: [],
+  alerts: [{ symbol: "600000.SH", kind: "overdue", message: "行情监控逾期", at: null }],
+  events: [
+    {
+      kind: "report",
+      title: "历史报告",
+      runId: "r",
+      sessionId: "s",
+      at: "2026-12-02T15:00:00+08:00",
+      symbol: "601398.SH",
+      status: "succeeded",
+    },
+  ],
+};
+test("frozen portfolio discloses missing cash and sees other holdings' risks before rotating", () => {
+  const html = renderToStaticMarkup(
+    <PortfolioPanels data={portfolio} editable={false} onChange={() => {}} />,
+  );
+  for (const value of [
+    "行情监控逾期",
+    "#view=monitor&amp;symbol=601398.SH",
+    "暂停轮播",
+    "筛选持仓股票",
+    "S1 · 候选",
+    "缠论",
+    "301.2",
+    "现金与总资产待核实",
+    "task=r&amp;view=report",
+  ])
+    expect(html).toContain(value);
+  expect(html).not.toContain("加入关注");
+  expect(html).not.toContain("取消关注");
+});

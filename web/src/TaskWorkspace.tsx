@@ -328,6 +328,10 @@ export function TaskWorkspace({
               所属研究会话{task.runNumber ? ` · 第 ${task.runNumber} 轮` : ""}
             </a>
           )}
+          {view === "report" && info.cockpitSnapshotId && info.mode && info.date && (
+            <a className="repeat-button" href={"#"+new URLSearchParams({view:"monitor",
+              snapshot:info.cockpitSnapshotId, mode:info.mode, asOf:info.date})}>查看本轮驾驶舱快照</a>
+          )}
           {view === "report" && task.sessionId && completedAt && info.date && info.symbol !== "A股市场" && (
             <a
               className="repeat-button"

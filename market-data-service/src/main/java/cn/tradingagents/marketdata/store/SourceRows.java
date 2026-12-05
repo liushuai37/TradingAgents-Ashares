@@ -11,7 +11,9 @@ final class SourceRows {
     static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final Pattern STOCK_CODE=Pattern.compile("(?:[0-9]{6}\\.(?:SH|SZ|BJ)|T[0-9]{6}\\.SH)",Pattern.CASE_INSENSITIVE);
     private static final Map<String, String> FIELDS = Map.of(
-        "daily", "ts_code trade_date open high low close vol amount ah_vol ah_amount",
+        "daily", "ts_code trade_date open high low close pre_close vol amount ah_vol ah_amount",
+        "stk_limit", "ts_code trade_date pre_close up_limit down_limit",
+        "idx_mins", "ts_code trade_date trade_time minute_end_at open high low close vol amount",
         "adj_factor", "ts_code trade_date adj_factor",
         "trade_cal", "exchange cal_date is_open pretrade_date",
         "suspend_d", "ts_code trade_date suspend_type suspend_timing event_id",
@@ -26,7 +28,8 @@ final class SourceRows {
     static String dataset(String endpoint) {
         return switch (endpoint) {
             case "rt_min", "rt_min_daily", "stk_mins" -> "minute";
-            case "daily", "adj_factor", "suspend_d", "trade_cal", "stock_basic" -> endpoint;
+            case "rt_idx_min","rt_idx_min_daily" -> "idx_mins";
+            case "daily", "adj_factor", "suspend_d", "trade_cal", "stock_basic","stk_limit","idx_mins" -> endpoint;
             default -> {
                 if (!IndexFacts.FIELDS.containsKey(endpoint)) throw new IllegalArgumentException("Unsupported market endpoint: " + endpoint);
                 yield endpoint;
@@ -62,13 +65,13 @@ final class SourceRows {
         if (IndexFacts.FIELDS.containsKey(dataset)) return IndexFacts.parse(dataset,input,removed);
         Map<String,String> raw = projection(input,FIELDS.get(dataset));
         String code = dataset.equals("trade_cal") ? require(raw,"exchange") :
-            symbol(raw.getOrDefault("ts_code",raw.get("symbol")));
+            dataset.equals("idx_mins") ? IndexFacts.code(raw.get("ts_code")) : symbol(raw.getOrDefault("ts_code",raw.get("symbol")));
         if (dataset.equals("trade_cal") && !Set.of("SSE","SZSE","BSE").contains(code))
             throw new IllegalArgumentException("Invalid calendar exchange");
         String key = "";
         LocalDate day;
         Map<String,String> value = new TreeMap<>();
-        if (dataset.equals("minute")) {
+        if (dataset.equals("minute") || dataset.equals("idx_mins")) {
             String timestamp = first(raw,"minute_end_at","trade_time","time").replace(' ','T');
             Instant close;
             try { close = OffsetDateTime.parse(timestamp).toInstant(); }
@@ -99,7 +102,8 @@ final class SourceRows {
         }
         if (!removed) {
             switch (dataset) {
-                case "daily", "minute" -> {
+                case "daily", "minute", "idx_mins" -> {
+                    if(raw.get("pre_close")!=null) value.put("pre_close",decimal(raw.get("pre_close"),true));
                     for (String column : List.of("open","high","low","close"))
                         value.put(column, decimal(require(raw,column),true));
                     BigDecimal lo=new BigDecimal(value.get("low")), hi=new BigDecimal(value.get("high"));
@@ -113,6 +117,10 @@ final class SourceRows {
                         if (text!=null && !text.isBlank()) value.put(column,decimal(text,false));
                     }
                     if (raw.get("session_code")!=null) value.put("session_code",raw.get("session_code"));
+                }
+                case "stk_limit" -> {
+                    for(String name:List.of("pre_close","up_limit","down_limit"))
+                        if(raw.get(name)!=null && !raw.get(name).isBlank()) value.put(name,decimal(raw.get(name),true));
                 }
                 case "adj_factor" -> value.put("adj_factor",decimal(require(raw,"adj_factor"),true));
                 case "trade_cal" -> {

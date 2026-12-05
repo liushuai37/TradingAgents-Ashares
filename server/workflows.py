@@ -23,7 +23,7 @@ def resolve_workflow(task_input):
     if descriptor["scope"] == "market" and task_input.get("symbol") != "A股市场":
         raise HTTPException(422, "所选工作流需要使用 A 股市场范围。")
     if not descriptor["supportsAttachments"] and any(task_input.get(key) for key in (
-            "comparisonId", "marketId", "frameworkInstanceIds")):
+            "comparisonId", "marketId", "frameworkInstanceIds", "cockpitSnapshotId")):
         raise HTTPException(422, "所选工作流不能使用此起始快照，请选择通用研究。")
     return descriptor
 

@@ -13,7 +13,7 @@ from sqlalchemy import JSON, Column, ForeignKey, Integer, MetaData, String, Tabl
 from .snapshots import retain_snapshot
 from .portfolio_cash import account_cash, flows, known_by
 from .portfolio_sessions import link_fill, read_monitors, session_trades, set_monitor, trade_links, visible_trade_rows
-from .store import events, price_series, schema, tasks
+from .store import events, price_series, run_checkpoints, schema, task_states, tasks
 
 router = APIRouter(prefix="/api/research/portfolio")
 Mode = Literal["offline", "tushare"]
@@ -233,12 +233,20 @@ def mark_candidates(conn, mode, as_of, symbols, known_at=None):
                     price_series.c.snapshot["symbol"].as_string().in_(symbols))
              .order_by(tasks.c.input["date"].as_string(), tasks.c.created_at, tasks.c.id, price_series.c.seq))
     if known_at is not None:
+        boundary = known_at.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        success_seen = select(task_states.c.seq).where(task_states.c.task == tasks.c.id,
+                       task_states.c.status == "succeeded", task_states.c.recorded_at <= boundary).exists()
+        # Checkpoints from older releases were persisted in the report completion transaction.
+        checkpoint_seen = select(run_checkpoints.c.task).where(run_checkpoints.c.task == tasks.c.id,
+                          run_checkpoints.c.created_at <= boundary).exists()
+        query = query.where(tasks.c.created_at.is_(None) | (tasks.c.created_at <= boundary),
+                            success_seen | checkpoint_seen)
         completed = (select(events.c.envelope["ts"].as_string())
                      .where(events.c.task == tasks.c.id, events.c.envelope["event"]["type"].as_string() == "turn.completed")
                      .order_by(events.c.seq.desc()).limit(1).correlate(tasks).scalar_subquery())
         query = query.add_columns(completed)
     for task, series, task_input, *stamp in conn.execute(query):
-        if ((known_at is None or known_by(stamp[0], known_at))
+        if ((known_at is None or stamp[0] is None or known_by(stamp[0], known_at))
                 and series.get("currency") == "CNY" and series.get("priceBasis") == "unadjusted"):
             yield task, series, task_input["date"]
 
@@ -250,6 +258,8 @@ def marks(conn, mode, as_of, symbols, known_at=None):
         for bar in series["bars"]:
             price, day = bar.get("close"), bar["date"]
             if price is None or price <= 0 or day > cutoff:
+                continue
+            if known_at is not None and datetime.fromisoformat(day + "T15:00:00+08:00") > known_at:
                 continue
             # A tie uses the earliest qualifying saved study to describe that date.
             if symbol in selected and selected[symbol]["date"] >= day:
@@ -291,16 +301,23 @@ def report_positions(book, quotes):
     return result, {key: rounded(n) for key, n in totals.items()}, market_value
 
 
-def portfolio(store, mode, day, *, known_at=None):
+def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quotes=None):
     check_day(day)
     as_of = day.isoformat()
-    with (store._write() if known_at is None else store.db.connect()) as conn:
+    transaction = (nullcontext(connection) if connection is not None else
+                   store._write() if known_at is None else store.db.connect())
+    with transaction as conn:
         rows = conn.execute(ledger_query(mode).where(fills.c.date <= as_of)).mappings().all()
         rows, unknown = visible_trade_rows(rows, known_at)
         uncertain_strategies = {strategy_key(r) for r in unknown}
         strategies = strategy_holdings(r for r in rows if strategy_key(r) not in uncertain_strategies)
         book = account_holdings(strategies)
         quotes = marks(conn, mode, as_of, [symbol for symbol, h in book.items() if h.quantity], known_at)
+        for symbol, quote in (monitor_quotes or {}).items():
+            saved = quotes.get(symbol)
+            if (not saved or quote["date"] > saved["date"]
+                    or (quote["date"] == saved["date"] and quote.get("kind") != "minute")):
+                quotes[symbol] = quote
         positions, totals, gross_value = report_positions(book, quotes)
         strategy_positions = []
         for (symbol, strategy), holding in sorted(strategies.items()):

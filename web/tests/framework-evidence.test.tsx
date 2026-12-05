@@ -1,4 +1,18 @@
 import { expect, test } from "bun:test";
+import { RecoveryFacts, type RecoveryState } from "../src/frameworks/MinuteRecovery";
+import { minuteHref, parseRecovery } from "../src/frameworks/minute-route";
+
+test("minute sharing validates stock, date, frozen rule state and replay cutoff", () => {
+  const symbol = "601398.SH",
+    day = "2026-12-02",
+    state = "a".repeat(64);
+  const link = minuteHref(symbol, { day, state, through: "11:30" });
+  expect(parseRecovery(link, symbol, day)).toEqual({ day, state, through: "11:30" });
+  expect(parseRecovery(link, "600519.SH", day)).toBeUndefined();
+  expect(parseRecovery(link, symbol, "2026-11-30")).toBeUndefined();
+  expect(parseRecovery(minuteHref(symbol, { day, state: "bad" }), symbol, day)).toBeUndefined();
+  expect(parseRecovery(minuteHref(symbol, { day, through: "12:30" }), symbol, day)).toBeUndefined();
+});
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { AuditResults, type RuleAudit } from "../src/frameworks/chanlun/ChanlunAudit";
 import { type ObservationBody, ObservationGeometry } from "../src/frameworks/chanlun/Observation";
@@ -122,6 +136,56 @@ test("audit exposes real difference onset, full-set confirmation range and stric
   expect(html).toContain("2007-02-01 至 2026-12-02");
   expect(html).toContain("无对应层");
   expect(html).toContain("形成中 1");
+});
+test("historical recovery discloses acquisition, timeline and packet identity independently of live coverage", () => {
+  const at = "2026-12-05T18:00:00+08:00";
+  const state: RecoveryState = {
+    symbol: "601398.SH",
+    tradeDate: day,
+    frameworkId: "chanlun",
+    samplingPeriod: "1m",
+    ruleVersion: "rule",
+    evidenceKind: "historical-recovery",
+    packetState: "partial",
+    packetExpired: true,
+    packetVersion: 3,
+    dataVersion: "v3",
+    packetDigest: "raw-digest",
+    stateId: "state-digest",
+    source: "历史供应源",
+    availableAt: at,
+    acquiredAt: at,
+    expiresAt: at,
+    consumedAt: at,
+    coverage: { status: "partial" },
+    barCount: 2,
+    minuteLabel: "start",
+    lastMinuteEndAt: day + "T09:33:00+08:00",
+    internalMissingSlotCount: 1,
+    through: null,
+    sourceMinutes: [],
+    continuity: [
+      { from: day + "T09:31:00+08:00", to: day + "T09:31:00+08:00", bars: 1 },
+      { from: day + "T09:33:00+08:00", to: day + "T09:33:00+08:00", bars: 1 },
+    ],
+    layers: { merged: [] },
+    counts: { merged: 2, centers: 0 },
+  };
+  const html = render(<RecoveryFacts state={state} />);
+  for (const expected of [
+    "历史补数",
+    "部分覆盖",
+    "本次观察 2 根",
+    "区间起点",
+    "研究侧实际留存",
+    "首末观测间缺 1",
+    "历史供应源",
+    "raw-digest",
+    "state-digest",
+    "线段级中枢",
+  ])
+    expect(html).toContain(expected);
+  expect(html).not.toContain("第 3 代");
 });
 test("minute coverage distinguishes a revision gap from zero published data", () => {
   const state: MinuteState = {

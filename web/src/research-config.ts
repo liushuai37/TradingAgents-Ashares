@@ -33,6 +33,7 @@ export function submissionIntent(input: ResearchInput, previous?: { body: string
     mode,
     comparisonId,
     marketId,
+    cockpitSnapshotId:input.cockpitSnapshotId,
     workflowId,
     ...(input.frameworkInstanceIds?.length ? { frameworkInstanceIds: input.frameworkInstanceIds } : {}),
     ...(mode === "tushare" ? { modelProfile, depth } : {}),

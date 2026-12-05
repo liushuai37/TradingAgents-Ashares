@@ -133,6 +133,7 @@ for (const [name, resource] of [
   );
 }
 for (const [name, resource] of [
+  ["query_cockpit_snapshot", "cockpit"],
   ["query_positions", "positions"],
   ["query_account_assets", "account-assets"],
   ["query_trades", "trades"],

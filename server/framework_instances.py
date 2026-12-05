@@ -2,7 +2,7 @@
 import hashlib
 import json
 import zlib
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Request
@@ -17,6 +17,10 @@ Symbol = Annotated[str, Path(pattern=r"^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$")]
 instances = Table("stock_framework_instances", schema,
     Column("id", String(64), primary_key=True), Column("symbol", String(16), nullable=False, index=True),
     Column("definition", JSON, nullable=False), Column("enabled", Boolean, nullable=False))
+instance_changes = Table("stock_framework_instance_changes", schema,
+    Column("seq", Integer, primary_key=True),
+    Column("instance", String(64), ForeignKey("stock_framework_instances.id"), nullable=False, index=True),
+    Column("enabled", Boolean, nullable=False), Column("recorded_at", String(32), nullable=False))
 observations = Table("research_framework_observations", schema,
     Column("id", String(64), primary_key=True), Column("payload", LargeBinary, nullable=False))
 bindings = Table("research_run_frameworks", schema,
@@ -43,6 +47,18 @@ class EnabledInput(BaseModel):
 
 def record(row):
     return {**row.definition, "instanceId": row.id, "enabled": row.enabled}
+
+
+def _record_enabled(conn, instance_id, enabled):
+    stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    conn.execute(insert(instance_changes).values(instance=instance_id, enabled=enabled, recorded_at=stamp))
+
+
+def backfill_instance_changes(conn):
+    old = select(instances.c.id, instances.c.enabled).where(
+        ~select(instance_changes.c.seq).where(instance_changes.c.instance == instances.c.id).exists())
+    for item in conn.execute(old).all():
+        _record_enabled(conn, item.id, item.enabled)
 
 
 @router.get("/framework-instances/{symbol}")
@@ -72,6 +88,7 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
         if prior:
             return record(prior)
         conn.execute(insert(instances).values(id=instance_id, symbol=symbol, definition=definition, enabled=True))
+        _record_enabled(conn, instance_id, True)
     return {**definition, "instanceId": instance_id, "enabled": True}
 
 
@@ -79,8 +96,13 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
 def set_enabled(symbol: Symbol, instance_id: str, body: EnabledInput, request: Request):
     with request.app.state.store._write() as conn:
         condition = (instances.c.id == instance_id) & (instances.c.symbol == symbol)
-        if not conn.execute(update(instances).where(condition).values(enabled=body.enabled)).rowcount:
+        old = conn.execute(select(instances).where(condition)).first()
+        if old is None:
             raise HTTPException(404, "此股票没有该框架实例。")
+        if old.enabled == body.enabled:
+            return record(old)
+        conn.execute(update(instances).where(condition).values(enabled=body.enabled))
+        _record_enabled(conn, instance_id, body.enabled)
         return record(conn.execute(select(instances).where(condition)).one())
 
 

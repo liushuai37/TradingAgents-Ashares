@@ -26,6 +26,7 @@ import { providerOf } from "../models/providers.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
+import { COCKPIT, cockpitObservation, cockpitTool, type CockpitRecord } from "../tools/cockpit-snapshot.js";
 import { describeFrameworks, FRAMEWORK_SNAPSHOTS, frameworkSnapshotsTool, type FrameworkSnapshot } from "../tools/framework-snapshots.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
@@ -59,6 +60,8 @@ export type ResearchInput = {
   workflowId?: string;
   comparison?: ComparisonResult;
   marketId?: string;
+  cockpitSnapshotId?: string;
+  cockpitSnapshot?: CockpitRecord;
   market?: MarketStudy;
   frameworkInstanceIds?: string[];
   frameworkSnapshots?: FrameworkSnapshot[];
@@ -71,6 +74,8 @@ function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowC
   const performance = comparisonTool(input);
   const market = marketTool(input);
   const frameworks = input.frameworkSnapshots?.length ? frameworkSnapshotsTool(input.frameworkSnapshots, symbol) : null;
+  const cockpit = input.cockpitSnapshot ? cockpitTool(input.cockpitSnapshot) : null;
+  const attachments = [...(frameworks ? [frameworks] : []), ...(cockpit ? [cockpit] : [])];
   const requestedKind =
     input.market?.kind ??
     requestedMarketKind(input.question) ??
@@ -92,22 +97,28 @@ function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowC
       const last = request.messages.at(-1);
       const usage = { inputTokens: 0, outputTokens: 0 };
       if (last?.role !== "tool") {
-        if (frameworks) yield { type: "tool-call", name: frameworks.name, callId: "frameworks", args: {} };
-        if (!frameworks || input.comparison || input.market) yield { type: "tool-call", ...toolCall };
+        for (const tool of attachments) yield { type: "tool-call", name: tool.name, callId: tool.name, args: {} };
+        if (!attachments.length || input.comparison || input.market) yield { type: "tool-call", ...toolCall };
         yield { type: "finish", reason: "tool-calls", usage };
         return;
       }
-      const frameworkResult = last.results.map((r) => r.evidence ? evidence.get(r.evidence) : undefined)
-        .find((r) => r && r.tool === frameworks?.name);
+      const records = last.results.map((r) => r.evidence ? evidence.get(r.evidence) : undefined);
+      const cockpitResult = records.find((r) => r && r.tool === cockpit?.name);
+      if (cockpitResult) {
+        const observation=COCKPIT.parse(cockpitResult.payload);
+        yield {type:"text",text:`# 驾驶舱观察\n\n${cockpitObservation(observation)} [${cockpitResult.id}]\n\n`};
+      }
+      const frameworkResult = records.find((r) => r && r.tool === frameworks?.name);
       if (frameworkResult) {
         const rows = FRAMEWORK_SNAPSHOTS.parse(frameworkResult.payload).frameworks;
         yield { type: "text", text: `# ${symbol} 框架观察\n\n${describeFrameworks(rows)} [${frameworkResult.id}]\n\n` };
-        if (!input.comparison && !input.market) {
-          yield { type: "finish", reason: "stop", usage };
-          return;
-        }
       }
-      const result = last.results.find((r) => !frameworks || r.evidence !== frameworkResult?.id);
+      if ((frameworkResult || cockpitResult) && !input.comparison && !input.market) {
+        yield { type:"finish",reason:"stop",usage };
+        return;
+      }
+      const result = last.results.find((r) => r.evidence !== frameworkResult?.id && r.evidence !== cockpitResult?.id)
+        ?? last.results[0];
       const record = result?.evidence ? evidence.get(result.evidence) : undefined;
       if (record?.tool === market.name) {
         const saved = MARKET.parse(record.payload);
@@ -156,11 +167,11 @@ function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowC
     ...(initialHistory ? { initialHistory } : {}),
     version: VERSION,
     signUpNudge: false,
-    registry: new ToolRegistry([history, performance, market, ...(frameworks ? [frameworks] : [])]),
+    registry: new ToolRegistry([history, performance, market, ...attachments]),
     main: {
       name: "main",
       system: "离线投研样本摘要",
-      tools: [history.name, performance.name, market.name, ...(frameworks ? [frameworks.name] : [])],
+      tools: [history.name, performance.name, market.name, ...attachments.map(t=>t.name)],
       caps: { steps: 2 },
     },
   });
@@ -223,7 +234,7 @@ async function liveEngine(
     evidence,
     ...(initialHistory ? { initialHistory } : {}),
     providers,
-    sourceTools: [dataset, performance, market, ...archiveTools, ...(input.frameworkSnapshots?.length
+    sourceTools: [dataset, performance, market, ...archiveTools, ...(input.cockpitSnapshot ? [cockpitTool(input.cockpitSnapshot)] : []), ...(input.frameworkSnapshots?.length
       ? [frameworkSnapshotsTool(input.frameworkSnapshots, symbol)] : [])],
     catalog,
     dataAsOf: new Date(`${date}T12:00:00Z`),
@@ -292,6 +303,11 @@ async function remoteReview(input: ResearchInput): Promise<RemoteReview> {
 function generalHook(input: ResearchInput): WorkflowHook {
   return {
     before() {
+      if (input.cockpitSnapshotId || input.cockpitSnapshot) {
+        const snapshot=COCKPIT.parse(input.cockpitSnapshot);
+        if(snapshot.id!==input.cockpitSnapshotId || snapshot.mode!==input.mode || snapshot.asOf!==input.date)
+          throw new Error("驾驶舱观察与本轮绑定的版本、日期或账户不符。");
+      }
       if (input.frameworkInstanceIds?.length || input.frameworkSnapshots?.length) {
         const rows = FRAMEWORK_SNAPSHOTS.parse({ frameworks: input.frameworkSnapshots }).frameworks;
         if (rows.length !== input.frameworkInstanceIds?.length || rows.some((r, i) =>
@@ -318,6 +334,8 @@ function generalHook(input: ResearchInput): WorkflowHook {
       }
     },
     accept(sources) {
+      if (input.cockpitSnapshotId && !sources.some(s=>s.tool==="read_cockpit_snapshot" || s.tool==="query_cockpit_snapshot"))
+        throw new Error("报告缺少本轮选定的驾驶舱快照引用。");
       if (input.frameworkInstanceIds?.length && !sources.some((s) => s.tool === "read_framework_snapshots"))
         throw new Error("报告缺少本轮选定的框架观察引用。");
       const tool = input.marketId ? "ashare_market" : input.comparisonId ? "ashare_comparison" : undefined;
@@ -340,6 +358,7 @@ export function researchExtensions() {
         hooks: (input) => [generalHook(input)],
         prepare: async (ctx) => {
           const retainedTools = ctx.input.frameworkSnapshots?.length ? ["read_framework_snapshots"] : [];
+          if (ctx.input.cockpitSnapshotId) retainedTools.push("read_cockpit_snapshot");
           if (ctx.input.mode === "offline") return { engine: offlineEngine(ctx), retainedTools };
           const archive = await openSessionMcp(ctx.input.date, ctx.signal);
           try {
@@ -399,6 +418,7 @@ async function collectReport(
 ) {
   const question = [
     input.question,
+    ...(input.cockpitSnapshotId ? ["调用 read_cockpit_snapshot 并引用本轮被冻结的市场、覆盖及账户观察。"] : []),
     ...(input.frameworkSnapshots?.length ? ["调用 read_framework_snapshots，按各观察日、采样周期和规则版本分析用户选定的全部框架，引用其证据编号。"] : []),
     input.symbol === "A股市场"
       ? `研究范围为 A 股市场，数据截止日 ${input.date}。用 ashare_market 查证市场广度或行业轮动，请引用证据并标明覆盖范围。`

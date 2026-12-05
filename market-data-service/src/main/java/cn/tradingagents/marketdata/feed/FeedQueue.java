@@ -60,6 +60,10 @@ final class FeedQueue {
                     update md.feed_attempt set finished_at=clock_timestamp(),outcome='lease_expired'
                     where job_key=? and generation=? and finished_at is null
                     """,t.key(),j.generation());
+                if(t.indexMinutes()&&!t.api().equals("idx_mins")&&t.from().isBefore(today)){
+                    defer(t.key(),"done","historical_index_window",0);
+                    continue;
+                }
                 if(t.minutes()&&!t.api().equals("stk_mins")&&t.from().isBefore(today)){
                     for(String symbol:t.scope().split(","))
                         add(new FeedTask(t.source(),"stk_mins",symbol,t.from(),t.to(),"09:31/15:00","rollover",24));
@@ -87,11 +91,12 @@ final class FeedQueue {
                 if(Boolean.TRUE.equals(db.queryForObject("""
                         select exists(select 1 from md.feed_job where source=? and job_key<>?
                         and state='running' and lease_until>clock_timestamp() and from_day<=? and to_day>=?
-                        and (api=? or (? and api in ('rt_min','rt_min_daily','stk_mins')))
+                        and (api=? or (? and api in ('rt_min','rt_min_daily','stk_mins'))
+                             or (? and api in ('rt_idx_min','rt_idx_min_daily','idx_mins')))
                         and string_to_array(scope,',') && string_to_array(?,',')
                         and (slot='' or split_part(slot,'/',1)<=? and
                           coalesce(nullif(split_part(slot,'/',2),''),split_part(slot,'/',1))>=?))
-                        """,Boolean.class,t.source(),t.key(),t.to(),t.from(),t.api(),t.minutes(),t.scope(),
+                        """,Boolean.class,t.source(),t.key(),t.to(),t.from(),t.api(),t.minutes(),t.indexMinutes(),t.scope(),
                         t.slot().substring(t.slot().lastIndexOf('/')+1),t.slot().split("/",-1)[0])))continue;
                 String alias=null;double best=-1;boolean capable=false;
                 for(String name:enabled){

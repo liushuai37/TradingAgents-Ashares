@@ -50,6 +50,12 @@
 | 交易与已安装冻结行情 | `.\.venv\Scripts\python.exe -m unittest -v server.tests.test_portfolio.PortfolioTest.test_manual_fill_without_study_can_be_replayed_and_mixed_with_linked_fills server.tests.test_icbc_market_monitor.IcbcMarketMonitorTest.test_published_baseline_and_point_in_time_observations` | 2 项通过。证实旧成交可无研究关联，并核对工行截至 2026-12-02 的五个 T0；该次验收实际找到了冻结数据。 |
 | Python LangGraph 的检查点与运行隔离 | `python -m pytest -q tests/test_graph_end_to_end.py::test_an_interrupted_run_resumes_from_its_checkpoint tests/test_graph_end_to_end.py::test_a_graph_reused_across_runs_keeps_no_run_state` | 已核查代码与现有测试。控制台使用的虚拟环境未安装 pytest、langgraph 与 langchain_core，本轮未执行这两项。 |
 
+## 2026-12-05 驾驶舱与分钟回放
+
+驾驶舱、账户和研究报告现可使用同一份带时间戳的归档。沪深北分市场显示统计范围、证券覆盖和样本成交额，持仓支持按策略查看成本。选择已保存的快照后可以发起研究，报告、重试和会话只读工具均能定位到该次观察。
+
+工行 2026-12-02 的真实历史包于 12 月 5 日取得，含 240 根一分钟行情，上午 120 根。逐分钟前缀和日末结构均可重放。该日期尚无系统在盘中实时采得的发布序列；日后补采的记录只进入历史补数视图。当前样本可核验单股及五项指数日线，全市场盘中覆盖、峰值负载和恢复时间仍需扩大采集后测量。[行情架构及验收数据](market-data-service-architecture.html#cockpit-replay)
+
 ## 需要先明确的业务口径
 
 2026-12-05 确认首版使用单账户，同股按策略独立维护仓位和成本。实际成交在对应策略内计算移动平均成本、费用和 T+1 可卖数量，账户层以各策略剩余股数和成本汇总。旧记录未标明策略时保留「未分配」。现金流水属于账户，支持期初、转入和转出。分红送配等资产事件的入账规则仍待确定。[操作与核算口径](ashares-console.md#单账户与分策略持仓)

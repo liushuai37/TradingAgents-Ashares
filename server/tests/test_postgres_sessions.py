@@ -6,10 +6,12 @@ import socket
 import subprocess
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import URL, create_engine
 
+from server.cockpit_portfolio import portfolio_section
+from server.market_collection import SHANGHAI
 from server.portfolio import Fill, portfolio, record_fill
 from server.portfolio_cash import CashMovement, record_movement
 from server.store import Store
@@ -76,6 +78,10 @@ class PostgresSessions(unittest.TestCase):
                     result = portfolio(reopened, "offline", date(2026, 12, 2))
                     self.assertEqual(result["account"]["cash"], 880)
                     self.assertEqual([p["cost"] for p in result["strategyPositions"]], [50, 70])
+                    desk = portfolio_section(reopened, "offline", datetime.now(SHANGHAI).date())
+                    self.assertEqual(desk["account"]["cash"], 880)
+                    self.assertEqual(desk["holdings"][0]["quantity"], 20)
+                    self.assertIn(second["id"], [e["runId"] for e in desk["events"] if e["kind"] == "report"])
                 finally:
                     reopened.db.dispose()
             finally:

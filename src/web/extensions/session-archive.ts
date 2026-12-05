@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COCKPIT } from "../../tools/cockpit-snapshot.js";
 
 // Earlier task databases contain short IDs as well as UUIDs. Both forms occupy one URL segment.
 export const archiveId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,35}$/);
@@ -82,6 +83,10 @@ const monitor = z.object({
 });
 
 export const archiveTools = {
+  query_cockpit_snapshot: {
+    description: "查询本轮选定并保存的驾驶舱市场与账户摘要，缺少留存时返回 unrecorded。",
+    output:z.object({...fields, coverage:z.enum(["captured","unrecorded"]), observation:COCKPIT.nullable()}),
+  },
   query_session: { description: "读取当前研究会话及截至观察日可查的历史运行数。", output: archiveSummary },
   query_session_history: {
     description: "分页查看本会话的历史问题、研究日和运行编号，供后续查阅证据。",

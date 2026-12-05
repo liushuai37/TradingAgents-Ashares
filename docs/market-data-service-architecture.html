@@ -51,6 +51,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#http">6. HTTP 读取契约</a></li>
 <li><a href="#operations">7. 容量、性能和运维</a></li>
 <li><a href="#acceptance">8. 工商银行验收和实施顺序</a></li>
+<li><a href="#cockpit-replay">9. 驾驶舱与工行分钟回放实测</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -640,6 +641,11 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p><strong>分表验收。</strong> 导入工行冻结行情，验证 4,863 根日线、4,885 条因子、29 条停复牌分别落在各自的 069 表，交易日历从共享表读取。同一 W 导出后核对旧摘要。用 <code>EXPLAIN (ANALYZE, BUFFERS)</code> 检查单股读只触及 069 子表。再选异桶证券交错发布分钟、更正和撤回，跨页对比完整结果，确认无漏项、无重复。轮换一天后验证旧游标过期，另一交易日仍可续读，四类事实的各 128 张子表继续存在。</p>
 <p><strong>2026-12-05 隔离验证结果。</strong> 在 PGlite 的 PostgreSQL 17.4 内存实例中执行随文建表脚本，四个父表各建成 128 张子表。导入工行冻结样本后，4,863 根日线、4,885 条因子、29 条停复牌均落在 069，期末收盘 9.10 元，固定后复权收盘 23.66 元。单股查询的执行计划只访问 <code>daily_bar_rev_069</code>。用三个不同桶的模拟分钟数据验证了固定水位跨页读取、更正和撤回，同时验证了错桶写入、重复发布位置与悬空发布指针均被数据库拒绝。原生 PostgreSQL 的生产负载和清理耗时留待联调测量。</p>
 <p><strong>评审先定三项。</strong> 第一，是否采用“现有 PostgreSQL 实例＋独立行情库”及数据库内压缩原文作为起点。第二，分钟交接保留几个交易日、归档积压最多预留多大空间，以及研究端须冻结哪些证据。第三，用哪些账号和接口授权、哪些交易所样本及哪台主机测并发配额与发布延迟。其他策略开发可以继续使用既有实验，行情服务按上述验收逐步替换输入。<a href="market-research-data.md">工行实测数据</a> · <a href="icbc-experiment.md">工行实验报告</a> · <a href="../src/data/ashares/tushare.ts">Web 端单位转换</a></p>
+</section>
+<section aria-labelledby="cockpit-replay"><h2 id="cockpit-replay">9. 驾驶舱与工行分钟回放实测</h2>
+<p>驾驶舱按交易日和知识截止时间查询行情，列出沪、深、北各市场的证券总数、已报价数、成交额和缺失数。冻结时将市场、账户、分策略仓位和风险一并存档。研究报告可引用同一份快照。2026-12-05 回看 12 月 2 日的补采结果时，目录有 5,582 只股票，已核验的个股报价只有工行，六项基准指数中五项有日收盘价。页面将该次成交额标为样本成交额。</p>
+<p>12 月 5 日采集并冻结的工行 12 月 2 日历史包共有 240 根一分钟行情。将供应商的分钟开始标签换算为结束时刻后，截至 10:00 有 30 根，截至 11:30 有 120 根，15:00 收盘为 9.10 元。在历史补数视图里可以选择截止分钟并查看当时的结构。实时发布日志独立记录盘中实际到达的行情；12 月 2 日收盘时系统尚未取得这份历史包。</p>
+<p><a href="http://127.0.0.1:8000/#view=monitor">打开本机驾驶舱</a> · <a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=601398.SH&amp;minuteDate=2026-12-02&amp;minuteView=recovery">打开工行 12 月 2 日历史分钟回放</a></p>
 </section>
 <a class="back" href="#top">返回顶部</a>
 </main></div>

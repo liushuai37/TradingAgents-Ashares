@@ -1,0 +1,140 @@
+"""Freeze the investment desk at genuine knowledge boundaries, independent of licensed data."""
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from sqlalchemy import func, insert, select
+
+from server.cockpit_portfolio import portfolio_section, unwatch, watch
+from server.framework_instances import configure, set_enabled, EnabledInput, InstanceInput
+from server.market_collection import SHANGHAI
+from server.portfolio import Fill, record_fill, snapshots
+from server.portfolio_cash import CashMovement, record_movement
+from server.portfolio_sessions import monitor_samples
+from server.position_monitor import shared_quote
+from server.store import Store
+
+
+class CockpitPortfolio(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store("sqlite:///" + (Path(tmp.name) / "cockpit.sqlite").as_posix())
+        self.addCleanup(self.store.db.dispose)
+        self.request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(store=self.store)))
+        self.day = datetime.now(SHANGHAI).date()
+        self.trade_day = self.day - timedelta(days=1)
+        while self.trade_day.weekday() >= 5:
+            self.trade_day -= timedelta(days=1)
+        self.stock = "601398.SH"
+
+    def view(self, mode="offline", at=None):
+        return portfolio_section(self.store, mode, self.day, at)
+
+    def test_one_account_real_prices_obligations_and_knowledge(self):
+        start = datetime.now(timezone.utc)
+        record_movement(self.store, "opening", CashMovement(mode="offline", date=self.trade_day,
+                        kind="opening", amount=10000, note="测试"))
+        for strategy, quantity, price in (("A", 10, 5), ("B", 20, 7)):
+            record_fill(self.store, strategy, Fill(mode="offline", symbol=self.stock, date=self.trade_day,
+                        side="buy", time="10:00", strategy=strategy, quantity=quantity, price=price, fees=0))
+        self.assertEqual(self.view(at=start)["holdings"], [])
+        before = self.view()
+        self.assertIsNone(before["account"]["marketValue"])
+        self.assertIsNone(before["holdings"][0]["changePct"])
+        stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00","Z")
+        sample = {"result":"observed", "checkedAt":stamp, "quote":{
+            "price":8, "date":self.trade_day.isoformat(), "kind":"daily", "source":"验证数据",
+            "previousClose":6.4, "previousCloseDate":(self.trade_day-timedelta(days=1)).isoformat()}}
+        with self.store._write() as conn:
+            conn.execute(insert(monitor_samples).values(mode="offline", symbol=self.stock, minute=stamp[:16],
+                         day=self.trade_day.isoformat(), recorded_at=stamp, sample=sample))
+        view = self.view()
+        self.assertEqual(view["account"]["totalAssets"], 10050)
+        self.assertEqual((view["account"]["marketValue"], view["account"]["unrealized"]), (240, 50))
+        stock, = view["holdings"]
+        self.assertEqual((stock["changePct"], stock["value"], stock["required"]), (25, 240, True))
+        self.assertEqual(stock["weightPct"], round(240 / 10050 * 100, 4))
+        self.assertEqual([(s["strategy"], s["cost"], s["unrealized"]) for s in stock["strategies"]],
+                         [("A",50,30),("B",140,20)])
+        with self.assertRaises(HTTPException) as err:
+            unwatch(self.stock, self.request, "offline")
+        self.assertEqual(err.exception.status_code, 409)
+        self.assertEqual(self.view("tushare")["holdings"], [])
+        opt = "000001.SZ"
+        watch(opt,self.request,"offline")
+        enabled = datetime.now(timezone.utc)
+        unwatch(opt,self.request,"offline")
+        self.assertEqual([s["symbol"] for s in self.view(at=enabled)["watchlist"]], [opt])
+        self.assertEqual(self.view()["watchlist"], [])
+        with self.store.db.connect() as conn:
+            self.assertEqual(conn.scalar(select(func.count()).select_from(snapshots)), 0)
+
+    def test_frameworks_reports_and_task_state_cannot_appear_before_observation(self):
+        watch(self.stock,self.request,"offline")
+        before = datetime.now(timezone.utc)
+        instance = configure(self.stock, InstanceInput(samplingPeriod="1m"), self.request)
+        when_enabled = datetime.now(timezone.utc)
+        set_enabled(self.stock, instance["instanceId"], EnabledInput(enabled=False), self.request)
+        self.assertEqual(self.view(at=before)["watchlist"][0]["frameworks"], [])
+        self.assertEqual(self.view(at=when_enabled)["watchlist"][0]["frameworks"][0]["instanceId"],instance["instanceId"])
+        self.assertEqual(self.view()["watchlist"][0]["frameworks"], [])
+        data = {"mode":"offline","symbol":self.stock,"date":self.trade_day.isoformat(),"question":"测试"}
+        job = self.store.enqueue(data,{})
+        queued = datetime.now(timezone.utc)
+        claimed = self.store.claim()
+        running = datetime.now(timezone.utc)
+        self.store.cancel(job["id"])
+        cancelling = datetime.now(timezone.utc)
+        self.store.finish(job["id"], claimed["lease"], final_event={"seq":0,"event":{"type":"turn.cancelled"}})
+        for at, expected in ((before,None),(queued,"queued"),(running,"running"),(cancelling,"cancelling"),(None,"cancelled")):
+            state = next((e["status"] for e in self.view(at=at)["events"] if e["runId"]==job["id"]),None)
+            self.assertEqual(state,expected)
+        job2 = self.store.enqueue(dict(data, question="新报告"),{})
+        owner = self.store.claim()
+        self.store.finish(job2["id"], owner["lease"], report={"title":"校勘结果","text":"样例"})
+        self.assertEqual([e["title"] for e in self.view()["events"] if e["kind"]=="report"], ["校勘结果"])
+        self.assertEqual(self.view("tushare")["events"], [])
+        self.assertFalse(any(e["kind"]=="report" for e in self.view(at=queued)["events"]))
+
+    def test_signals_are_bound_to_observed_study_and_replaced_by_empty_revision(self):
+        watch(self.stock, self.request, "offline")
+        job = self.store.enqueue({"mode":"offline","symbol":self.stock,"date":self.trade_day.isoformat(),
+                                  "question":"结构阶段"}, {})
+        owner = self.store.claim()
+        before = datetime.now(timezone.utc)
+        stamp = self.trade_day.isoformat() + "T07:00:00Z"
+        method = {"symbol":self.stock,"as_of":stamp,"signals":[{
+            "kind":"S3","id":"sample-1","status":"candidate","available_at":stamp,
+            "rule_version":"A06-test","quality":"experimental"}]}
+        def observe(seq):
+            at = max(datetime.now(timezone.utc), before + timedelta(microseconds=seq+1)).isoformat().replace("+00:00","Z")
+            self.store.event(job["id"], owner["lease"], {"seq":seq,"ts":at,"event":{"type":"tool.completed"}},
+                extension={"evidence":"e1","tool":"analyze_chan","payload":{"details":{"snapshot":method}}})
+        observe(0)
+        recorded = datetime.now(timezone.utc)
+        self.assertIsNone(self.view(at=before)["watchlist"][0]["signal"])
+        view = self.view(at=recorded)
+        self.assertEqual(view["watchlist"][0]["signal"]["status"],"candidate")
+        self.assertEqual([(r["kind"],r["runId"]) for r in view["alerts"]], [("signal",job["id"])])
+        method["signals"] = []
+        observe(1)
+        self.assertIsNone(self.view()["watchlist"][0]["signal"])
+        self.assertEqual(self.view(at=recorded)["watchlist"][0]["signal"]["kind"], "S3")
+
+    def test_verified_prior_close_for_intraday_percentage(self):
+        cal = {"rows":[{"exchange":"SSE","cal_date":"20261202","is_open":"1","pretrade_date":"20261201"}]}
+        minutes = {"dataVersion":"m2","rows":[{"symbol":self.stock,"tradeDate":"2026-12-02",
+            "bar":{"close":"7.00"},"source":"行情","releaseId":12,"minuteEndAt":"2026-12-02T02:01:00Z"}]}
+        now = datetime.fromisoformat("2026-12-02T10:01:45+08:00")
+        for actual, expected in (("20261201","6.50"),("20261130",None)):
+            daily = {"dataVersion":"d1","source":"行情","rows":[
+                {"ts_code":self.stock,"trade_date":actual,"close":"6.50"}]}
+            with patch("server.position_monitor._read_monitor",side_effect=[cal, minutes, daily]):
+                quote = shared_quote(self.stock,now)
+            self.assertEqual(quote["kind"],"minute")
+            self.assertEqual(quote.get("previousClose"),expected)

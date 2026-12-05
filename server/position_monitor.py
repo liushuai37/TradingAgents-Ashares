@@ -15,23 +15,52 @@ from .portfolio_sessions import monitor_samples, monitors
 logger = logging.getLogger(__name__)
 
 
-def _market_phase(symbol, local):
+def _market_session(symbol, local, lookback_days=21):
     day = local.date().isoformat()
-    page = _read_monitor("daily-bars", Response(), {"symbols": symbol, "from": day, "to": day,
-                         "part": "trade_cal", "projection": "source-tables-v1", "pageSize": "10"})
+    start = local.date() - timedelta(days=lookback_days)
+    page = _read_monitor("daily-bars", Response(), {"symbols": symbol, "from": start.isoformat(), "to": day,
+                         "part": "trade_cal", "projection": "source-tables-v1", "pageSize": "200"})
     exchange = {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}[symbol[-2:]]
-    flags = {str(row["is_open"]) for row in page["rows"]
-             if row.get("exchange") == exchange and row.get("cal_date") == local.strftime("%Y%m%d")}
+    rows = [row for row in page["rows"]
+            if row.get("exchange") == exchange and row.get("cal_date") == local.strftime("%Y%m%d")]
+    flags = {str(row["is_open"]) for row in rows}
+    prior = {row.get("pretrade_date") for row in rows}
+    previous = None
+    if len(prior) == 1 and (value := prior.pop()):
+        try:
+            parsed = datetime.strptime(value.replace("-", ""), "%Y%m%d").date()
+            if parsed < local.date():
+                previous = parsed
+        except (AttributeError, TypeError, ValueError):
+            pass
+    if previous is None and lookback_days:
+        flags_by_day = {}
+        for row in page["rows"]:
+            if row.get("exchange") == exchange:
+                flags_by_day.setdefault(row.get("cal_date"), set()).add(str(row["is_open"]))
+        candidate = local.date() - timedelta(days=1)
+        while candidate >= start:
+            earlier = flags_by_day.get(candidate.strftime("%Y%m%d"))
+            if earlier == {"1"}:
+                previous = candidate
+                break
+            if earlier != {"0"}:
+                break  # Missing calendar rows cannot prove consecutive exchange sessions.
+            candidate -= timedelta(days=1)
     if flags == {"0"}:
-        return "closed"
+        return "closed", previous
     if flags != {"1"}:
-        return "calendar_unknown"
+        return "calendar_unknown", None
     clock = local.time()
     if clock < time(9, 31):
-        return "pre_open"
+        return "pre_open", previous
     if time(11, 30) < clock < time(13, 1):
-        return "lunch"
-    return "post_close" if clock >= time(15, 0) else "trading"
+        return "lunch", previous
+    return ("post_close" if clock >= time(15, 0) else "trading"), previous
+
+
+def _market_phase(symbol, local):
+    return _market_session(symbol, local, lookback_days=0)[0]
 
 
 def _minute_quote(symbol, local):
@@ -64,7 +93,7 @@ def _minute_quote(symbol, local):
             "source": row["source"], "releaseId": row["releaseId"]}
 
 
-def _daily_quote(symbol, end):
+def _daily_quote(symbol, end, previous=None):
     day = end.isoformat()
     page = _read_monitor("daily-bars", Response(), {
         "symbols": symbol, "from": (end - timedelta(days=45)).isoformat(), "to": day,
@@ -79,13 +108,31 @@ def _daily_quote(symbol, end):
     quote_day, row = max(quotes, key=lambda p: p[0])
     if quote_day > end:
         raise ValueError("future quote")
-    return {"price": row["close"], "date": quote_day.isoformat(), "kind": "daily",
-            "dataVersion": page["dataVersion"], "source": page["source"]}
+    quote = {"price": row["close"], "date": quote_day.isoformat(), "kind": "daily",
+             "dataVersion": page["dataVersion"], "source": page["source"]}
+    if quote_day == end and previous is not None:
+        previous_price = next((r["close"] for d, r in quotes if d == previous), None)
+        if previous_price is not None:
+            quote.update(previousClose=previous_price, previousCloseDate=previous.isoformat(),
+                         previousCloseVersion=page["dataVersion"])
+    return quote
+
+
+def _minute_with_previous(symbol, quote, previous):
+    if quote and previous is not None:
+        try:
+            close = _daily_quote(symbol, previous)
+        except (ValueError, HTTPException):
+            close = None
+        if close and close["date"] == previous.isoformat():
+            quote.update(previousClose=close["price"], previousCloseDate=close["date"],
+                         previousCloseVersion=close["dataVersion"])
+    return quote
 
 
 def shared_quote(symbol, now):
     local = now.astimezone(SHANGHAI)
-    phase = _market_phase(symbol, local)
+    phase, previous = _market_session(symbol, local)
     minute_missing = False
     if phase in ("trading", "lunch"):
         try:
@@ -93,17 +140,20 @@ def shared_quote(symbol, now):
         except HTTPException:
             quote = None
         if quote:
-            return {**quote, "marketPhase": phase}
+            return {**_minute_with_previous(symbol, quote, previous), "marketPhase": phase}
         minute_missing = True
     # Historical replays before the close must never use the current day's end-of-day quote.
     end = local.date() if local.time() >= time(15) else local.date() - timedelta(days=1)
-    quote = _daily_quote(symbol, end)
+    quote = _daily_quote(symbol, end, previous if end == local.date() else None)
     if phase == "post_close" and (not quote or quote["date"] != local.date().isoformat()):
         try:
             minute = _minute_quote(symbol, local)
         except HTTPException:
             minute = None
         if minute:
+            if previous and quote and quote["date"] == previous.isoformat():
+                minute.update(previousClose=quote["price"], previousCloseDate=quote["date"],
+                              previousCloseVersion=quote["dataVersion"])
             return {**minute, "marketPhase": "awaiting_daily_close"}
         minute_missing = True
     return {**quote, "marketPhase": phase, "minuteMissing": minute_missing} if quote else None

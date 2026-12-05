@@ -65,6 +65,8 @@ class MarketHttpServerTest {
             context.registerBean(io.opentelemetry.api.OpenTelemetry.class, io.opentelemetry.api.OpenTelemetry::noop);
             context.registerBean(cn.tradingagents.marketdata.telemetry.LocalMetricReader.class);
             context.registerBean(MarketQueries.class, () -> queries);
+            context.registerBean(cn.tradingagents.marketdata.query.CockpitMarketQueries.class,
+                    () -> mock(cn.tradingagents.marketdata.query.CockpitMarketQueries.class));
             context.registerBean(FeedScheduler.class, () -> feed);
             context.registerBean(DailyCollectionMonitor.class, () -> monitor);
             context.registerBean(MinuteCollectionMonitor.class, () -> minutes);
@@ -93,6 +95,7 @@ class MarketHttpServerTest {
             assertEquals(400, get(progress + "&dataset=daily&symbol=abc", true).statusCode());
             assertEquals(400, get(market + "/daily-collection?tradeDate=2026-02-30", true).statusCode());
             String daily = market + "/daily-bars?symbols=601398.SH&from=2026-12-01&to=2026-12-02";
+            assertEquals(400, get(market + "/cockpit-market?tradeDate=2026-12-01", true).statusCode());
             assertEquals("{\"value\":\"9.10\"}", get(daily, true).body());
             assertTrue(worker.get().startsWith("market-jdbc-read-"));
             assertEquals(400, get(daily + "&symbols=601398.SH", true).statusCode());

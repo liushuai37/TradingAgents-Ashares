@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 from urllib.error import HTTPError
+import zlib
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import select
@@ -77,6 +78,56 @@ def events(symbol: Symbol, day: date, request: Request, dataVersion: str | None 
            limit: int = Query(50, ge=1, le=100), knownAt: datetime | None = None):
     return access(request.app.state.store, symbol, day, "read_events", data_version=dataVersion,
                   generation=generation, after=after, limit=limit, known_at=knownAt.isoformat() if knownAt else None)
+
+
+def _historical_packet(store, symbol, day, operation, **kwargs):
+    from market_research import minute_recovery
+    if day > datetime.now(SHANGHAI).date():
+        raise HTTPException(422, "交易日不能晚于上海当地日期。")
+    journal, service = location(store)
+    path = journal.with_name(journal.stem + "-recovery.sqlite")
+    try:
+        if operation == "sync":
+            path.parent.mkdir(parents=True, exist_ok=True)
+        return getattr(minute_recovery, operation)(path, service, symbol, day.isoformat(), **kwargs)
+    except minute_recovery.Unavailable as exc:
+        reason = f"（{exc.reason}）" if exc.reason else ""
+        raise HTTPException(410 if exc.state == "expired" else 409,
+                            f"共享服务历史分钟包当前状态为 {exc.state}{reason}。") from exc
+    except HTTPError as exc:
+        exc.close()
+        if exc.code in (401,403):
+            raise HTTPException(403, "共享服务拒绝读取历史分钟包。") from exc
+        raise HTTPException(503, f"共享服务的历史分钟包读取失败（HTTP {exc.code}）。") from exc
+    except KeyError as exc:
+        if operation == "sync":
+            raise HTTPException(502, "共享服务的历史分钟包缺少必要字段。") from exc
+        raise HTTPException(404, "尚无此股票、交易日和已知时点的归档分钟包。") from exc
+    except (ValueError, TypeError, zlib.error) as exc:
+        raise HTTPException(502 if operation=="sync" else 422, str(exc)) from exc
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "同一历史包版本与已留存证据内容不一致。") from exc
+    except (HTTPTransportError, OSError, sqlite3.Error) as exc:
+        raise HTTPException(503, "历史分钟包来源或本地归档暂不可用。") from exc
+
+
+@router.post("/{symbol}/{day}/recovery/sync")
+def sync_recovery(symbol: Symbol, day: date, request: Request):
+    return _historical_packet(request.app.state.store, symbol, day, "sync")
+
+
+@router.get("/{symbol}/{day}/recovery/versions")
+def recovery_versions(symbol: Symbol, day: date, request: Request, knownAt: datetime | None = None):
+    return _historical_packet(request.app.state.store, symbol, day, "list_versions",
+                              known_at=knownAt.isoformat() if knownAt else None)
+
+
+@router.get("/{symbol}/{day}/recovery")
+def read_recovery(symbol: Symbol, day: date, request: Request, dataVersion: str | None = None,
+                  ruleVersion: str | None = None, knownAt: datetime | None = None, through: datetime | None = None):
+    return _historical_packet(request.app.state.store, symbol, day, "read", data_version=dataVersion,
+                              rule_version=ruleVersion, known_at=knownAt.isoformat() if knownAt else None,
+                              through=through.isoformat() if through else None)
 
 
 def retained_minute(store, symbol, day):

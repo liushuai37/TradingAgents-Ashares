@@ -119,6 +119,7 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318'
 | GET `/v1/market/intraday-minutes` | `tradeDate,symbols,mode=snapshot`。读取全部快照页后，用末页 `resumeCursor` 作 `mode=changes` 的 `cursor`，按发布顺序读取新增、更正和撤回 |
 | POST / GET `/v1/market/intraday-minutes/recovery` | POST 传查询参数 `symbol,from,to`，请求最多 31 个已收盘的自然日。GET 传 `symbol,tradeDate`，读取补数状态、来源、摘要及可用记录 |
 | GET `/v1/market/indices` | 指数目录。可按 `symbols` 或 `kind=broad`、`kind=sw_l1` 筛选 |
+| GET `/v1/market/cockpit-market` | 传入 `tradeDate` 和带时区的 `knownAt`。同一只读事务内返回当时可见的个股广度、沪深北量额分时和六个固定指数。发布水位、交易日和知识时点随响应返回。 |
 | GET `/v1/market/index-daily-bars` | `from,to`，可选 `symbols,kind`。返回指数行情和供应商量额单位 |
 | GET `/v1/market/industry-memberships` | `asOf`，可选 `symbols,indexCode`。按证券所属行业的历史生效区间查询 |
 
@@ -129,6 +130,10 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318'
 使用 PostgreSQL 备份恢复到目标库，核对发布水位及行情行数后，在恢复库开放访问前执行一次 `java -jar market-data-service/target/market-data-service-0.1.0.jar rotate-epoch`。该命令连接当前环境指定的行情库，生成新的 epoch，保留恢复点的发布号。随后按常规方式启动服务。恢复前签发的版本和游标将返回 HTTP 410，消费者可按响应指引重新同步。
 
 ## 自动化验证
+
+驾驶舱使用上证指数、深证成指、创业板指、沪深300、科创50、北证50。保留已有中证500采集配置。账户按授权添加 `index_daily`、`stk_limit`、`rt_idx_min`、`rt_idx_min_daily` 或 `idx_mins`。两个指数实时接口分别读取最近闭合分钟和当日累计分钟。指数分钟使用独立序列，涨跌停按对应股票当日已发布的限制价判断。启用指数分钟前需在 `market.feed.minute-labels` 中设置已核实的接口时间标签。[实时指数分钟](https://tushare.pro/document/2?doc_id=420) [历史指数分钟](https://tushare.pro/document/2?doc_id=419) [每日涨跌停价格](https://tushare.pro/document/2?doc_id=183)
+
+盘中分市场曲线累计已发布个股分钟成交，量以手、额以人民币元计。同比较取前一交易日相同交易分钟。缺少配对分钟或量额字段时对应值为空。每个市场使用各自日历，休市、日历未知和行情未发布可分别辨认。日线以交易所收盘为最早可见界限，同时受实际发布水位约束。没有完整证券目录时，仅展示有行情的股票和已知目录，不推算市场总量。
 
 `mvn.cmd -f market-data-service/pom.xml test` 默认执行不依赖数据库的用例。执行完整集成测试时，分别准备三个独立 PostgreSQL 17 临时库，按下表设置环境后执行同一命令。数据库用户应有迁移权限，密码通过本机测试环境注入。采集测试使用回环 HTTP 模拟 TuShare。
 

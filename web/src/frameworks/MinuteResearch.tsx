@@ -2,6 +2,8 @@ import { useState } from "react";
 import { shanghaiToday } from "../dataset-query";
 import { request } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
+import { MinuteRecovery } from "./MinuteRecovery";
+import type { RecoveryLink } from "./minute-route";
 
 const layerNames: Record<string, string> = {
   sourceMinutes: "原始分钟",
@@ -287,11 +289,12 @@ function MinuteDay({ symbol, day }: { symbol: string; day: string }) {
     </>
   );
 }
-export function MinuteResearch({ symbol }: { symbol: string }) {
-  const [draft, setDraft] = useState(shanghaiToday);
+export function MinuteResearch({ symbol, initial }: { symbol: string; initial?: RecoveryLink }) {
+  const [draft, setDraft] = useState(() => initial?.day ?? shanghaiToday());
+  const [open, setOpen] = useState(Boolean(initial));
   const [day, setDay] = useState("");
   return (
-    <details className="paper monitor-panel">
+    <details className="paper monitor-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>盘中 1 分钟研究</summary>
       <form
         className="framework-filter"
@@ -315,6 +318,14 @@ export function MinuteResearch({ symbol }: { symbol: string }) {
         </button>
       </form>
       {day && <MinuteDay key={symbol + day} symbol={symbol} day={day} />}
+      {draft && (
+        <MinuteRecovery
+          key={symbol + draft}
+          symbol={symbol}
+          day={draft}
+          initial={draft === initial?.day ? initial : undefined}
+        />
+      )}
     </details>
   );
 }

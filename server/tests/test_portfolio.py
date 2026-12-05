@@ -4,15 +4,15 @@ import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import insert
+from sqlalchemy import delete, insert, update
 
-from server.store import Store, tasks, events, price_series
-from server.portfolio import Fill, record_fill, portfolio, stored_snapshot
+from server.store import Store, tasks, events, price_series, run_checkpoints, task_states
+from server.portfolio import Fill, marks, record_fill, portfolio, stored_snapshot
 
 
 class PortfolioTest(unittest.TestCase):
@@ -32,6 +32,29 @@ class PortfolioTest(unittest.TestCase):
             if close:
                 conn.execute(insert(price_series).values(task=task,seq=1,snapshot={"symbol":stock,"evidence":"e1","currency":"CNY",
                     "priceBasis":"unadjusted","source":"fixture","bars":[{"date":day,"close":close}]}))
+
+    def test_historical_mark_waits_for_recorded_success_even_if_worker_timestamp_is_early(self):
+        cutoff = datetime(2026, 11, 16, 8, 0, tzinfo=timezone.utc)
+        earlier = "2026-11-16T07:59:59.000000Z"
+        later = "2026-11-16T08:00:01.000000Z"
+        def price(conn, known_at=cutoff):
+            return marks(conn, "offline", "2026-11-16", [self.stock], known_at).get(self.stock)
+        with self.store._write() as conn:
+            sid = self.store._create_session(conn, {"symbol": self.stock, "mode": "offline"}, earlier)
+            self.store._link_run(conn, sid, "a")
+            conn.execute(update(tasks).where(tasks.c.id=="a").values(created_at=earlier))
+            conn.execute(insert(events).values(task="a", seq=2, envelope={"ts":earlier, "event":{"type":"turn.completed"}}))
+            conn.execute(insert(task_states).values(task="a",status="succeeded",recorded_at=later,origin="transition"))
+            self.assertIsNone(price(conn))
+            self.assertEqual(price(conn,datetime.fromisoformat(later))["price"],100)
+            # An old worker's event, on its own, cannot date the service's receipt of the report.
+            conn.execute(delete(task_states).where(task_states.c.task=="a"))
+            self.assertIsNone(price(conn))
+            self.assertEqual(price(conn,None)["price"],100)
+            conn.execute(insert(run_checkpoints).values(task="a",created_at=earlier,format_version=1,status="ready"))
+            self.assertEqual(price(conn)["price"],100)
+            conn.execute(update(tasks).where(tasks.c.id=="a").values(created_at=later))
+            self.assertIsNone(price(conn))
 
     def fill(self, key, **updates):
         data=dict(taskId="a",evidence="e1",mode="offline",symbol=self.stock,date="2026-11-16",time="10:00",

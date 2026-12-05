@@ -158,8 +158,9 @@ final class TuShareFeed implements AutoCloseable {
             case "index_member_all"->Set.of("ts_code","l1_code","in_date","out_date","is_new");
             case "suspend_d"->Set.of("ts_code","trade_date","suspend_type","suspend_timing");
             case "adj_factor"->Set.of("ts_code","trade_date","adj_factor");
-            case "rt_min","rt_min_daily"->Set.of("ts_code","time","open","high","low","close");
-            case "stk_mins"->Set.of("ts_code","trade_time","open","high","low","close","vol","amount");
+            case "rt_min","rt_min_daily","rt_idx_min","rt_idx_min_daily"->Set.of("ts_code","time","open","high","low","close");
+            case "stk_mins","idx_mins"->Set.of("ts_code","trade_time","open","high","low","close","vol","amount");
+            case "stk_limit"->Set.of("ts_code","trade_date","pre_close","up_limit","down_limit");
             default->Set.of("ts_code","trade_date","open","high","low","close");
         };
         if(!fields.containsAll(keys))throw new Fault(Failure.INVALID);

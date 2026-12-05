@@ -59,7 +59,7 @@ final class FactWriter {
         } else if (IndexFacts.FIELDS.containsKey(dataset)) {
             if(dataset.equals("index_member_all")) register("SELECT DISTINCT symbol FROM pg_temp.md_incoming");
             IndexFacts.write(db,dataset,release,batch);
-        } else {
+        } else if(!dataset.equals("stk_limit") && !dataset.equals("idx_mins")) {
             register("SELECT DISTINCT symbol FROM pg_temp.md_incoming");
             String join = " FROM pg_temp.md_incoming i JOIN md.instrument ins USING(symbol) JOIN md.instrument_route r USING(instrument_id)";
             if (dataset.equals("stock_basic")) {
@@ -108,7 +108,7 @@ final class FactWriter {
                 }
             }
         }
-        if (java.util.Set.of("daily","adj_factor","suspend_d","trade_cal").contains(dataset)) {
+        if (java.util.Set.of("daily","adj_factor","suspend_d","trade_cal","idx_mins","stk_limit").contains(dataset)) {
             db.update("""
                 INSERT INTO md.source_projection(endpoint,symbol,trade_date,row_key,release_id,source,batch_id,payload,is_retracted)
                 SELECT dataset,symbol,trade_date,row_key,?,?,?,payload,is_retracted FROM pg_temp.md_incoming

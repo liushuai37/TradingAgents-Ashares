@@ -20,6 +20,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import save_comparison, validate_research_comparison
 from .chart_layers import router as chart_router
+from .cockpit_archive import router as cockpit_archive_router
+from .cockpit_market import router as cockpit_market_router
+from .cockpit_portfolio import router as cockpit_portfolio_router
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
@@ -74,6 +77,7 @@ class ResearchInput(RunQuestion):
     depth: Literal["quick", "standard", "deep"] | None = None
     comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     marketId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    cockpitSnapshotId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     workflowId: str | None = Field(None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
 
 
@@ -146,6 +150,9 @@ app.add_middleware(ServiceRequestLog)
 app.include_router(service_log_router)
 app.include_router(settings_router)
 app.include_router(chart_router)
+app.include_router(cockpit_archive_router)
+app.include_router(cockpit_market_router)
+app.include_router(cockpit_portfolio_router)
 app.include_router(chanlun_router)
 app.include_router(market_collection_router)
 app.include_router(market_experiment_router)

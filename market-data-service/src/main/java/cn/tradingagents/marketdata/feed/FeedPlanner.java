@@ -14,7 +14,11 @@ final class FeedPlanner {
     private Set<String> exchanges(){
         if(c.symbols().contains("*"))return Set.of("SSE","SZSE","BSE");
         var exchanges=c.symbols().stream().map(FeedTask::exchange).collect(Collectors.toSet());
-        if (authorized("index_daily")||authorized("sw_daily"))exchanges.add("SSE");
+        if (authorized("index_daily")||authorized("sw_daily")||authorized("idx_mins")||
+                authorized("rt_idx_min")||authorized("rt_idx_min_daily")) {
+            exchanges.add("SSE");
+            for(String symbol:c.benchmarkSymbols()) if(!symbol.endsWith(".CSI")) exchanges.add(FeedTask.exchange(symbol));
+        }
         return exchanges;
     }
     private boolean authorized(String api){
@@ -46,11 +50,20 @@ final class FeedPlanner {
         }
         LocalDate end=now.toLocalTime().isBefore(DAILY_CUTOFF)?day.minusDays(1):day;
         planHistory(first,end);
-        planIndexes(day,first,end);
+        planIndexes(now,first,end);
+        planIndexMinutes(now);
+        if(authorized("stk_limit") && !now.toLocalTime().isBefore(LocalTime.of(9,15))){
+            for(String ex:exchanges) if(q.open(ex,day))
+                q.once("limit-prices:"+ex+":"+day,()->{
+                    for(var target:q.targets(day,day)) if(FeedTask.exchange(target.symbol()).equals(ex))
+                        q.add(task("stk_limit",target.symbol(),day,day,"","opening",15));
+                });
+        }
         archive();
         rollMinutes(day);
     }
-    private void planIndexes(LocalDate day,LocalDate first,LocalDate end){
+    private void planIndexes(LocalDateTime now,LocalDate first,LocalDate end){
+        LocalDate day=now.toLocalDate();
         if(authorized("index_basic")||authorized("index_classify"))q.once("index-directory:"+day,()->{
             if(authorized("index_basic"))for(String symbol:c.benchmarkSymbols())
                 q.add(task("index_basic",symbol,day,day,"","reference",10));
@@ -65,6 +78,9 @@ final class FeedPlanner {
             });
         }
         if(authorized("index_daily"))for(String symbol:c.benchmarkSymbols()) indexHistory("index_daily",symbol,first,end);
+        if(authorized("idx_mins") && !c.labelFor("idx_mins").equals("unverified"))
+            for(String symbol:c.benchmarkSymbols()) indexHistory("idx_mins",symbol,first,
+                    now.toLocalTime().isBefore(LocalTime.of(21,30)) ? day.minusDays(1) : day);
         if(authorized("sw_daily")){
             var industries=q.db.queryForList("""
                 select distinct symbol from md.fact_head where dataset='index_classify' and not is_retracted
@@ -73,17 +89,39 @@ final class FeedPlanner {
             for(String symbol:industries)indexHistory("sw_daily",symbol,first,end);
         }
     }
+    private void planIndexMinutes(LocalDateTime now) {
+        boolean cumulative=authorized("rt_idx_min_daily") && !c.labelFor("rt_idx_min_daily").equals("unverified");
+        if(!cumulative && (!authorized("rt_idx_min") || c.labelFor("rt_idx_min").equals("unverified")))return;
+        LocalDate day=now.toLocalDate();
+        LocalTime end=now.minusSeconds(2).toLocalTime().withNano(0).withSecond(0);
+        if(end.isAfter(LocalTime.of(15,0)))end=LocalTime.of(15,0);
+        if(!FeedTask.isTradingMinute(end))return;
+        String slot=cumulative?"09:31/"+end:end.toString();
+        for(String exchange:List.of("SSE","SZSE","BSE")) {
+            var symbols=c.benchmarkSymbols().stream()
+                    .filter(s->(s.endsWith(".CSI")?"SSE":FeedTask.exchange(s)).equals(exchange)).toList();
+            if(symbols.isEmpty()||!q.open(exchange,day))continue;
+            q.once("index-minute:"+exchange+":"+day+":"+slot,()->{
+                if(cumulative)for(String symbol:symbols)q.add(task("rt_idx_min_daily",symbol,day,day,slot,"intraday",9));
+                else q.add(task("rt_idx_min",String.join(",",symbols),day,day,slot,"intraday",9));
+            });
+        }
+    }
+
     private void indexHistory(String api,String symbol,LocalDate first,LocalDate end){
         String policy=api+":"+(c.historyStart()==null?"years:"+c.historyYears():first);
         var through=q.db.queryForList("select scheduled_through from md.feed_history where source=? and symbol=? and start_policy=?",
                 LocalDate.class,c.source(),symbol,policy);
         LocalDate start=through.isEmpty()?first:through.get(0).plusDays(1);
         if(start.isAfter(end))return;
-        var dates=calendar("SSE",start,end);
+        String exchange=symbol.endsWith(".BJ")?"BSE":symbol.endsWith(".SZ")?"SZSE":"SSE";
+        var dates=calendar(exchange,start,end);
         if(dates==null)return;
         q.tx.executeWithoutResult(s->{
-            for(int n=0;n<dates.size();n+=120)
-                q.add(task(api,symbol,dates.get(n),dates.get(Math.min(n+119,dates.size()-1)),"","history",65));
+            int chunk=api.equals("idx_mins")?10:120;
+            for(int n=0;n<dates.size();n+=chunk)
+                q.add(task(api,symbol,dates.get(n),dates.get(Math.min(n+chunk-1,dates.size()-1)),
+                           api.equals("idx_mins")?"09:31/15:00":"","history",65));
             q.db.update("""
                 insert into md.feed_history values(?,?,?,?) on conflict(source,symbol,start_policy) do update
                 set scheduled_through=greatest(md.feed_history.scheduled_through,excluded.scheduled_through)
@@ -186,6 +224,7 @@ final class FeedPlanner {
     private void addDailyJobs(String symbol,LocalDate from,LocalDate to,String round,int priority){
         for(String api:List.of("daily","adj_factor","suspend_d"))
             q.add(task(api,symbol,from,to,"",round,priority));
+        if(authorized("stk_limit")) q.add(task("stk_limit",symbol,from,to,"",round,priority));
     }
     private List<LocalDate> calendar(String ex,LocalDate from,LocalDate to){
         var days=new ArrayList<LocalDate>();int[] count={0};
