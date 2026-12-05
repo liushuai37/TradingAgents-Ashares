@@ -1,0 +1,28 @@
+export type FrameworkSelection = { framework?: string; symbol?: string; state?: string; asOf?: string };
+
+export function frameworkHref(selection: FrameworkSelection = {}) {
+  const params = new URLSearchParams({ view: "frameworks" });
+  for (const key of ["framework", "symbol", "state", "asOf"] as const) {
+    const value = selection[key];
+    if (value) params.set(key, value);
+  }
+  return `#${params}`;
+}
+
+export type Framework = {
+  id: string;
+  name: string;
+  viewId: string;
+  description: string;
+  samplingPeriods: string[];
+  operations: string[];
+  skills: string[];
+  tools: string[];
+};
+
+export type FrameworkViewProps = {
+  framework: Framework;
+  symbol: string;
+  state: string;
+  asOf: string;
+};

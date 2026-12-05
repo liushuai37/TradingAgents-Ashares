@@ -1,0 +1,199 @@
+"""Chanlun adapter for immutable published daily experiments and their recorded prefixes."""
+
+import hashlib
+import json
+import logging
+import sqlite3
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from datetime import date
+from urllib.parse import urlencode
+
+from ..experiment import LAYERS
+from ..morphology import STROKE_STRUCTURE_VERSION
+from ..viewer import observation
+from .archives import Archive, archived_runs, connect
+from .contract import Capabilities, state_identity
+
+log = logging.getLogger(__name__)
+
+
+def _date(value):
+    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+        raise ValueError("日期需使用 YYYY-MM-DD")
+    return value
+
+
+@dataclass(frozen=True)
+class PublishedState:
+    state_id: str
+    archive: Archive
+    variant: str
+    t0: str
+    start: str
+    sampling: str
+    parameters: dict
+    first_observation: str | None
+    last_observation: str | None
+    observation_count: int
+    has_final: bool
+
+    def fields(self, day=None):
+        entry = self.archive.entry
+        params = {"variant": self.variant}
+        if day is not None:
+            params["day"] = day
+        return {
+            "stateId": self.state_id, "frameworkId": "chanlun", "runId": entry["runId"],
+            "symbol": entry["symbol"], "variant": self.variant, "t0": self.t0,
+            "actualStart": self.start, "asOf": day or entry["asOf"],
+            "samplingPeriod": self.sampling, "parameters": self.parameters,
+            "dataVersion": entry["snapshotId"], "ruleVersion": entry["ruleVersion"],
+            "morphologyVersion": entry["morphologyVersion"],
+            "viewerUrl": entry["viewerUrl"] + "?" + urlencode(params),
+        }
+
+    def descriptor(self):
+        operations = ["getSnapshot"]
+        if self.first_observation:
+            operations.extend(("getEvents", "replay"))
+        return {**self.fields(), "operations": operations,
+                "firstObservation": self.first_observation, "lastObservation": self.last_observation}
+
+
+def _state_series(archive):
+    entry, report = archive.entry, archive.manifest
+    sampling = report.get("sampling", report["data"].get("sampling_period", "1d"))
+    if sampling != "1d":  # The format-1 observer and its price basis are defined for daily bars.
+        return
+    with closing(connect(archive.path)) as db:
+        variants = {row[0] for row in db.execute("SELECT name FROM variants")}
+        first, last, count = db.execute("SELECT min(day),max(day),count(*) FROM replay").fetchone()
+    for variant, facts in report["experiments"].items():
+        if variant not in ("A", "B", "C", "D", "E") or not facts.get("actual_start"):
+            continue
+        has_replay = variant == "A" and count > 0
+        if variant not in variants and not (has_replay and last == entry["lastBar"]):
+            continue
+        start = _date(facts["actual_start"])
+        t0 = _date(facts.get("requested_start", start))
+        parameters = {
+            "adjustment": report["data"].get("adjustment"),
+            "morphologyVersion": entry["morphologyVersion"],
+            "implementationHashes": report.get("source_sha256", {}),
+        }
+        if entry["ruleVersion"].startswith("chan-l0-strict/"):
+            parameters["strokeStructureVersion"] = STROKE_STRUCTURE_VERSION
+        key = state_identity(framework="chanlun", symbol=entry["symbol"], sampling=sampling, t0=t0,
+                             parameters=parameters, rule_version=entry["ruleVersion"],
+                             data_version=entry["snapshotId"])
+        yield PublishedState(key, archive, variant, t0, start, sampling, parameters,
+                             first if has_replay else None, last if has_replay else None,
+                             count if has_replay else 0, variant in variants)
+
+
+@contextmanager
+def _open_state(state):
+    # Discovery and reading are separate. A republished file must never answer for the old run.
+    with closing(connect(state.archive.path)) as db:
+        db.execute("BEGIN")
+        row = db.execute("SELECT json FROM manifest LIMIT 1").fetchone()
+        if row is None or hashlib.sha256(row[0].encode()).hexdigest() != state.archive.entry["runId"]:
+            raise KeyError("实验版本已变更，请重新选择研究状态")
+        yield db
+
+
+class FrozenChanlun:
+    def __init__(self, source=archived_runs):
+        self._source = source
+
+    def get_capabilities(self):
+        return Capabilities(
+            "chanlun", "缠论", "按 T0 查看已发布的日线结构快照，A 组可逐日回放。",
+            "chanlun", ("1d",), ("getSnapshot", "getEvents", "replay"),
+            ("chan-theory",), ("query_framework_state", "query_framework_events"),
+        )
+
+    def _states(self, symbol=None):
+        states = {}
+        for archive in self._source(symbol):
+            try:
+                for state in _state_series(archive):
+                    previous = states.get(state.state_id)
+                    # Reprofiling the same inputs can produce another runId. Prefer the archive
+                    # with the longest persisted replay, and break ties independently of directory order.
+                    if previous is None or (state.observation_count, state.archive.entry["runId"]) > (
+                            previous.observation_count, previous.archive.entry["runId"]):
+                        states[state.state_id] = state
+            except (sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                log.warning("无法读取框架状态 %s (%s)", archive.path.name, type(exc).__name__)
+        return states
+
+    def states(self, symbol=None):
+        states = self._states(symbol)
+        return {"states": [item.descriptor() for item in sorted(states.values(), key=lambda s: (
+            s.archive.entry["symbol"], s.t0, s.state_id))]}
+
+    def _resolve(self, state_id):
+        state = self._states().get(state_id)
+        if state is None:
+            raise KeyError("未找到该版本的研究状态")
+        return state
+
+    @staticmethod
+    def _snapshot(state, day):
+        with _open_state(state) as db:
+            snapshot = observation(db, state.variant, day)
+        summary = {"counts": {"bars": len(snapshot["bars"]),
+                              **{name: len(snapshot[name]) for name in LAYERS if name in snapshot}}}
+        if "stroke_structure" in snapshot:
+            structure = snapshot["stroke_structure"]
+            summary["strokeStructureCounts"] = {name: len(structure[name]) for name in ("centers", "moves")}
+        return {**state.fields(day), "summary": summary, "snapshot": snapshot}
+
+    def get_snapshot(self, state_id, as_of=None):
+        state = self._resolve(state_id)
+        if as_of is not None:
+            _date(as_of)
+        if as_of is None or as_of == state.archive.entry["asOf"]:
+            if state.has_final:
+                return self._snapshot(state, None)
+            as_of = state.last_observation
+        if not state.first_observation or not state.first_observation <= as_of <= state.last_observation:
+            raise KeyError("此观察日无已发布的快照")
+        return self._snapshot(state, as_of)
+
+    def replay(self, state_id, as_of):
+        state = self._resolve(state_id)
+        day = _date(as_of)
+        if not state.first_observation or not state.first_observation <= day <= state.last_observation:
+            raise KeyError("此实验组未记录该观察日的回放")
+        return self._snapshot(state, day)
+
+    def get_events(self, state_id, as_of=None, *, after=None, limit=50):
+        state = self._resolve(state_id)
+        if not state.first_observation:
+            raise KeyError("此实验组未发布逐日事件")
+        until = state.archive.entry["asOf"] if as_of is None else _date(as_of)
+        if not state.first_observation <= until <= state.archive.entry["asOf"]:
+            raise KeyError("此日期超出已记录的事件范围")
+        if after is not None and _date(after) > until:
+            raise ValueError("分页起点不得晚于观察日")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("每页可读取 1 至 100 个观察日")
+        events = []
+        with _open_state(state) as db:
+            rows = db.execute("SELECT day,delta FROM replay WHERE day>? AND day<=? ORDER BY day LIMIT ?",
+                              (after or "", until, limit + 1))
+            for day, raw in rows:
+                if len(events) == limit:
+                    return {"stateId": state_id, "asOf": until, "events": events, "nextAfter": events[-1]["day"]}
+                layers = {
+                    name: {"put": len(change["put"]), "remove": len(change["remove"]),
+                           "changedConfirmed": len(change["changed_confirmed"]),
+                           "stableConfirmed": change["stable_confirmed"]}
+                    for name, change in json.loads(raw).items()
+                }
+                events.append({"day": day, "type": "baseline" if day == state.first_observation else "changes",
+                               "layers": layers, "viewerUrl": state.fields(day)["viewerUrl"]})
+        return {"stateId": state_id, "asOf": until, "events": events, "nextAfter": None}

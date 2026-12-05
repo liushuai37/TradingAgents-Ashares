@@ -1,0 +1,67 @@
+/** Local stdio entry point for research-framework queries. The console owns all computation. */
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+const server = new McpServer({ name: "ashares-research-frameworks", version: "1.0.0" });
+const origin = new URL(process.env.RESEARCH_CONSOLE_URL ?? "http://127.0.0.1:8000");
+if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.password || origin.search || origin.hash) {
+  throw new Error("RESEARCH_CONSOLE_URL must be an HTTP console address without credentials or query parameters.");
+}
+const base = new URL("/api/research/frameworks", origin);
+const framework = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+const symbol = z.string().regex(/^(?:[0-9]{6}\.(?:SH|SZ|BJ)|T[0-9]{6}\.SH)$/);
+const stateId = z.string().regex(/^[0-9a-f]{64}$/);
+const day = z.iso.date();
+const observation = { framework, stateId, asOf: day };
+const annotations = { readOnlyHint: true, openWorldHint: false };
+const descriptor = z.looseObject({ id: framework, name: z.string(), operations: z.array(z.string()) });
+const identity = { stateId, symbol, asOf: day, t0: day, dataVersion: z.string(), ruleVersion: z.string() };
+const stateList = z.object({ states: z.array(z.looseObject(identity)) });
+const stateSummary = z.looseObject({ ...identity, summary: z.record(z.string(), z.json()) });
+const eventPage = z.looseObject({
+  stateId, asOf: day, events: z.array(z.looseObject({ day })), nextAfter: day.nullable(),
+});
+
+async function read<S extends z.ZodObject>(
+  schema: S, path: string, params: Record<string, string>, signal: AbortSignal,
+) {
+  const url = new URL(base);
+  url.pathname += path;
+  url.search = new URLSearchParams(params).toString();
+  const response = await fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    headers: { Accept: "application/json" }, redirect: "error",
+  });
+  if (!response.ok) throw new Error(`研究框架查询失败（HTTP ${response.status}）。`);
+  const value = schema.parse(await response.json());
+  return { structuredContent: value, content: [{ type: "text" as const, text: JSON.stringify(value) }] };
+}
+
+const catalog = z.object({ frameworks: z.array(descriptor) });
+server.registerTool("list_research_frameworks", {
+  description: "列出本服务已注册的研究框架和实际支持的操作。",
+  inputSchema: z.strictObject({}), outputSchema: catalog, annotations,
+}, (_, { signal }) => read(catalog, "", {}, signal));
+
+server.registerTool("list_framework_states", {
+  description: "按股票列出已发布的研究状态、T0、版本与观察范围，取得后续查询所需的 stateId。",
+  inputSchema: z.strictObject({ framework, symbol }), outputSchema: stateList, annotations,
+}, (args, { signal }) => read(stateList, `/${args.framework}/states`, { symbol: args.symbol }, signal));
+
+server.registerTool("query_framework_state", {
+  description: "使用已发布状态编号读取指定观察日的研究摘要、版本与原始证据入口。",
+  inputSchema: z.strictObject(observation), outputSchema: stateSummary, annotations,
+}, (args, { signal }) => read(stateSummary, `/${args.framework}/states/${args.stateId}`, { asOf: args.asOf }, signal));
+
+server.registerTool("query_framework_events", {
+  description: "查询截至观察日可见的结构变化。after 是上一页末日；只在框架声明了历史事件能力时调用。",
+  inputSchema: z.strictObject({ ...observation, after: day.optional(), limit: z.int().min(1).max(100).optional() }),
+  outputSchema: eventPage, annotations,
+}, (args, { signal }) => {
+  const params: Record<string, string> = { asOf: args.asOf };
+  if (args.after) params.after = args.after;
+  if (args.limit !== undefined) params.limit = String(args.limit);
+  return read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
+});
+await server.connect(new StdioServerTransport());

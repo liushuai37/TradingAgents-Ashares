@@ -17,6 +17,8 @@
 !server/requirements.txt
 !market_research/
 !market_research/*.py
+!market_research/frameworks/
+!market_research/frameworks/*.py
 !market_research/viewer.html
 !web/
 !web/index.html

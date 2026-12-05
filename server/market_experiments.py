@@ -1,10 +1,5 @@
 """Read published format-1 market research experiments independently of Agent tasks."""
-import hashlib
 import json
-import logging
-import os
-import re
-import sqlite3
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -13,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path as PathParam, Query
 from fastapi.responses import FileResponse
 
+from market_research.frameworks.archives import SHA256, SYMBOL, connect, published
 from market_research.viewer import observation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,63 +16,9 @@ PREFIX = "/api/market-monitor"
 STOCK = "/stocks/{symbol}/experiments"
 VIEW = STOCK + "/{run_id}/viewer/"
 router = APIRouter(prefix=PREFIX)
-SYMBOL = r"^(?:[0-9]{6}\.(?:SH|SZ|BJ)|T[0-9]{6}\.SH)$"
-SHA256 = r"^[0-9a-f]{64}$"
 Symbol = Annotated[str, PathParam(pattern=SYMBOL)]
 RunId = Annotated[str, PathParam(pattern=SHA256)]
 SnapshotFilter = Annotated[str | None, Query(pattern=SHA256)]
-logger = logging.getLogger(__name__)
-
-
-def database_files():
-    configured = os.getenv("RESEARCH_MARKET_EXPERIMENT_DIR")
-    roots = [Path(configured)] if configured else [
-        ROOT / ".research" / "market-research", ROOT / "reports" / "icbc-20261202"
-    ]
-    for root in roots:
-        root = root.resolve()
-        for pattern in ("*.sqlite", "*/*.sqlite"):
-            for path in sorted(root.glob(pattern)):
-                resolved = path.resolve()
-                if resolved.is_relative_to(root) and resolved.is_file():
-                    yield resolved
-
-
-def connect(path):
-    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
-    db.execute("PRAGMA trusted_schema=OFF")
-    return db
-
-
-def describe(raw_manifest):
-    report = json.loads(raw_manifest)
-    data = report["data"]
-    symbol = report["symbol"]
-    snapshot = data["data_version"]
-    if (report["format"] != 1 or not re.fullmatch(SYMBOL, symbol)
-            or data["symbol"] != symbol or not re.fullmatch(SHA256, snapshot)):
-        raise ValueError("invalid market experiment manifest")
-    run_id = hashlib.sha256(raw_manifest.encode()).hexdigest()
-    url = PREFIX + VIEW.format(symbol=symbol, run_id=run_id)
-    return {
-        "runId": run_id, "symbol": symbol, "snapshotId": snapshot, "model": "chanlun",
-        "ruleVersion": report["geometry_version"], "morphologyVersion": report["morphology_version"],
-        "asOf": data["t1"], "lastBar": report["t1_bar"], "from": data["actual_start"],
-        "viewerUrl": url,
-    }
-
-
-def published(symbol=None):
-    for path in database_files():
-        try:
-            with closing(connect(path)) as db:
-                row = db.execute("SELECT json FROM manifest LIMIT 1").fetchone()
-            if row:
-                entry = describe(row[0])
-                if symbol is None or symbol == entry["symbol"]:
-                    yield path, entry
-        except (sqlite3.Error, ValueError, KeyError, TypeError, OSError) as exc:
-            logger.warning("无法读取实验清单 %s (%s)", path.name, type(exc).__name__)
 
 
 def listing(symbol, snapshot_id, rule_version, as_of):

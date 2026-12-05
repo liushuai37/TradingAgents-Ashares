@@ -1,0 +1,46 @@
+.framework-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px 20px;
+  margin: 14px 0 0;
+}
+.framework-facts dt,
+.framework-state-list dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.framework-facts dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.framework-state-list {
+  min-width: 560px;
+}
+.framework-state-list th,
+.framework-state-list td {
+  text-align: left;
+}
+.framework-state-list [aria-current] {
+  background: #edf4ee;
+}
+.framework-state-list a {
+  white-space: nowrap;
+}
+.framework-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 12px 0;
+}
+.framework-filter .instrument-picker {
+  width: min(100%, 360px);
+}
+.framework-details {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.framework-details code {
+  overflow-wrap: anywhere;
+}

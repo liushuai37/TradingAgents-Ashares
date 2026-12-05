@@ -27,6 +27,7 @@ from .market_collection import router as market_collection_router
 from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
 from .process_logs import process_stderr
+from .research_frameworks import router as research_frameworks_router
 from .reviews import router as review_router
 from .rotation_watch_service import RotationWatchService
 from .runtime_logs import RuntimeLogs, resolve_log_path
@@ -134,6 +135,7 @@ app.include_router(chart_router)
 app.include_router(chanlun_router)
 app.include_router(market_collection_router)
 app.include_router(market_experiment_router)
+app.include_router(research_frameworks_router)
 app.include_router(workflows_router)
 app.include_router(review_router)
 app.include_router(portfolio_router)

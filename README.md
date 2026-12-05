@@ -43,6 +43,8 @@ Windows 本机双击仓库根目录的 [start-all.cmd](start-all.cmd)，即可�
 
 此仓库在 `develop` 上同时维护 v1 Web 控制台、Python LangGraph 引擎和独立行情研究引擎。Python CLI、API 与 Docker 用法见 [Python 版说明](README.python.md)。行情快照、缠论计算与逐日回放见[工商银行实验](docs/icbc-experiment.md)。
 
+V2 从研究框架公共契约和运行时选型开始实施。模块边界及阶段目标见[整体架构设计 V2.0](docs/TradingAgents-Ashares-Architecture-V2.0.md)，当前工程差距和验证入口见[实施基线](docs/v2-implementation-baseline.md)。
+
 独立的 Java 行情服务位于 `market-data-service/`。Spring Boot 管理应用和 JDBC 事务，Reactor Netty 提供 HTTP 接口，PostgreSQL 按证券分表保存行情。Windows 本机可导入工商银行冻结数据，研究端通过 `MARKET_DATA_URL` 读取同一发布版本。[启动、查询与多账号配置](market-data-service/README.md) · [HTML 架构设计](docs/market-data-service-architecture.html) · [开发主规划](docs/market-research-engine.md)
 
 本 Fork 的 A 股 Web 控制台可用离线样本发起研究、查看事件和阅读报告。正式行情通过 Tushare Pro 提供。[控制台启动与验证](docs/ashares-console.md)

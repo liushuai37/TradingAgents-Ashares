@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+test("framework MCP calls preserve the selected stock, state, and as-of day", async () => {
+  const requests: string[] = [];
+  const id = "a".repeat(64);
+  const asOf = "2026-12-02";
+  const http = createServer((req, res) => {
+    const url = new URL(req.url!, "http://localhost");
+    requests.push(url.pathname + url.search);
+    if (url.pathname.endsWith("/states")) {
+      res.end(JSON.stringify({ states: [{ stateId: id, symbol: "601398.SH", t0: "2006-10-27",
+        asOf, dataVersion: "frozen-data", ruleVersion: "test-rule" }] }));
+    } else if (url.pathname.endsWith("/events")) {
+      res.end(JSON.stringify({ stateId: id, asOf, events: [{ day: asOf }], nextAfter: null }));
+    } else {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const address = http.address();
+  assert.ok(address && typeof address !== "string");
+  const client = new Client({ name: "framework-test", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--no-env-file", fileURLToPath(new URL("../src/web/extensions/mcp-framework-server.ts", import.meta.url))],
+    env: { RESEARCH_CONSOLE_URL: `http://127.0.0.1:${address.port}` },
+  });
+  try {
+    await client.connect(transport);
+    const catalog = await client.listTools();
+    assert.equal(catalog.tools.length, 4);
+    assert.ok(catalog.tools.every((tool) => tool.annotations?.readOnlyHint && tool.outputSchema));
+    const list = await client.callTool({ name: "list_framework_states",
+      arguments: { framework: "chanlun", symbol: "601398.SH" } });
+    assert.equal(list.isError, undefined);
+    const events = await client.callTool({ name: "query_framework_events",
+      arguments: { framework: "chanlun", stateId: id, asOf, after: "2026-12-01", limit: 5 } });
+    assert.deepEqual(events.structuredContent, { stateId: id, asOf, events: [{ day: asOf }], nextAfter: null });
+    assert.deepEqual(requests, [
+      "/api/research/frameworks/chanlun/states?symbol=601398.SH",
+      `/api/research/frameworks/chanlun/states/${id}/events?asOf=2026-12-02&after=2026-12-01&limit=5`,
+    ]);
+    const missing = await client.callTool({ name: "query_framework_state",
+      arguments: { framework: "chanlun", stateId: id, asOf } });
+    assert.equal(missing.isError, true);
+  } finally {
+    await client.close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});

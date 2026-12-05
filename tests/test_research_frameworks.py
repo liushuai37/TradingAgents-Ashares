@@ -1,0 +1,133 @@
+"""Contracts for pinned framework reads, independent of installed licensed data."""
+
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from market_research.frameworks import build_registry
+from market_research.frameworks.archives import published
+from market_research.frameworks.chanlun import FrozenChanlun
+from market_research.frameworks.contract import FrameworkRegistry, state_identity
+
+
+class FrameworkTests(unittest.TestCase):
+    first = "2026-11-30"
+    last = "2026-12-02"
+    symbol = "601398.SH"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        environment = patch.dict(os.environ, RESEARCH_MARKET_EXPERIMENT_DIR=tmp.name)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.registry = build_registry()
+        self.adapter = self.registry.get("chanlun")
+
+    def archive(self, filename="experiment.sqlite", replay_start=None):
+        manifest = {
+            "format": 1, "symbol": self.symbol, "geometry_version": "test-geometry/1",
+            "morphology_version": "test-morphology/1", "sampling": "1d", "t1_bar": self.last,
+            "data": {"symbol": self.symbol, "actual_start": self.first, "t1": self.last,
+                     "data_version": "a"*64, "adjustment": "hfq"},
+            "experiments": {"A": {"actual_start": self.first, "requested_start": self.first},
+                            "E": {"actual_start": self.last, "requested_start": self.last}},
+            "replay": {"first_observation": replay_start or self.first},
+        }
+        path = self.directory / filename
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE manifest(json TEXT);
+                CREATE TABLE variants(name TEXT PRIMARY KEY,json TEXT);
+                CREATE TABLE bars(day TEXT PRIMARY KEY,json TEXT);
+                CREATE TABLE replay(day TEXT PRIMARY KEY,delta TEXT,meta TEXT);
+            """)
+            db.execute("INSERT INTO manifest VALUES(?)", (json.dumps(manifest),))
+            for day in (self.first, self.last):
+                db.execute("INSERT INTO bars VALUES(?,?)", (day, json.dumps({"date": day})))
+                if day >= (replay_start or self.first):
+                    change = {"put": [{"id": "s1", "phase": day}], "remove": [],
+                              "changed_confirmed": [], "stable_confirmed": 0}
+                    db.execute("INSERT INTO replay VALUES(?,?,?)", (day, json.dumps({"strokes": change}), "{}"))
+            for variant in ("A", "E"):
+                db.execute("INSERT INTO variants VALUES(?,?)", (variant, json.dumps({"strokes": [{"id":"s1","phase":self.last}]})))
+        return path
+
+    def test_identity_separates_calculation_dimensions_and_ignores_parameter_order(self):
+        dimensions = dict(framework="chanlun", symbol=self.symbol, sampling="1d", t0=self.first,
+                          parameters={"basis": "hfq", "period": 12}, rule_version="r1", data_version="v1")
+        key = state_identity(**dimensions)
+        self.assertEqual(key, state_identity(**{**dimensions, "parameters": {"period": 12, "basis": "hfq"}}))
+        for field, new in {"symbol":"600000.SH", "framework":"turtle", "sampling":"1min", "t0":self.last,
+                           "parameters":{"basis":"raw"}, "rule_version":"r2", "data_version":"v2"}.items():
+            with self.subTest(field=field):
+                self.assertNotEqual(key, state_identity(**{**dimensions, field:new}))
+
+    def test_published_snapshot_reads_original_data_at_requested_observation(self):
+        path = self.archive()
+        original = hashlib.sha256(path.read_bytes()).digest()
+        a, e = self.adapter.states(self.symbol)["states"]
+        self.assertNotEqual(a["stateId"], e["stateId"])
+        self.assertEqual(a["runId"], next(published(self.symbol))[1]["runId"])
+        early = self.adapter.get_snapshot(a["stateId"], self.first)
+        self.assertEqual(early["summary"]["counts"]["bars"], 1)
+        self.assertEqual(early["snapshot"]["bars"], [{"date": self.first}])
+        self.assertEqual(early["snapshot"]["strokes"][0]["phase"], self.first)
+        self.assertIn("day="+self.first, early["viewerUrl"])
+        self.assertEqual(self.adapter.replay(a["stateId"], self.first), early)
+        self.assertEqual(len(self.adapter.get_snapshot(a["stateId"])["snapshot"]["bars"]), 2)
+        self.assertEqual(self.adapter.get_snapshot(e["stateId"])["summary"]["counts"]["bars"], 1)
+        with self.assertRaises(KeyError):
+            self.adapter.get_snapshot(a["stateId"], "2026-12-01")  # no observation for this day
+        with self.assertRaises(KeyError):
+            self.adapter.get_snapshot(e["stateId"], self.first)
+        with self.assertRaises(KeyError):
+            self.adapter.get_events(e["stateId"])
+        self.assertEqual(original, hashlib.sha256(path.read_bytes()).digest())
+
+    def test_cursor_and_cutoff_use_actual_deltas_without_duplicates(self):
+        self.archive()
+        a = self.adapter.states()["states"][0]
+        first = self.adapter.get_events(a["stateId"], limit=1)
+        self.assertEqual(first["nextAfter"], self.first)
+        self.assertEqual(first["events"][0]["type"], "baseline")
+        self.assertEqual(first["events"][0]["layers"]["strokes"]["put"], 1)
+        last = self.adapter.get_events(a["stateId"], after=first["nextAfter"], limit=1)
+        self.assertEqual([item["day"] for item in last["events"]], [self.last])
+        self.assertIsNone(last["nextAfter"])
+        self.assertEqual(self.adapter.get_events(a["stateId"], self.first)["nextAfter"], None)
+        with self.assertRaises(ValueError):
+            self.adapter.get_events(a["stateId"], limit=101)
+        with self.assertRaises(KeyError):
+            self.adapter.get_events(a["stateId"], "2026-12-03")
+
+    def test_duplicate_publications_share_state_and_expose_longest_replay(self):
+        self.archive()
+        first_state = self.adapter.states()["states"][0]
+        self.archive("smaller.sqlite", replay_start=self.last)
+        self.assertEqual(len(list(published(self.symbol))), 2)
+        states = self.adapter.states()["states"]
+        self.assertEqual(len(states), 2)
+        self.assertEqual(first_state, states[0])
+        self.assertEqual(self.adapter.get_snapshot(first_state["stateId"], self.first)["asOf"], self.first)
+
+    def test_static_registry_and_empty_or_invalid_archives(self):
+        other = self.directory / "unpublished.sqlite"
+        other.write_bytes(b"not a database")
+        self.assertEqual(self.adapter.states(self.symbol), {"states":[]})
+        definition, = self.registry.catalog()["frameworks"]
+        self.assertEqual(definition["id"], "chanlun")
+        self.assertNotIn("update", definition["operations"])
+        with self.assertRaises(ValueError):
+            FrameworkRegistry([self.adapter, FrozenChanlun()])
+        with self.assertRaises(KeyError):
+            self.registry.get("unknown")
+        with self.assertRaises(KeyError):
+            self.adapter.get_snapshot("x"*64)
