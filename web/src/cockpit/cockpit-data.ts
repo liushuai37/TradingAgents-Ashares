@@ -112,7 +112,7 @@ export type CockpitPortfolio = {
   };
   holdings: CockpitStock[];
   watchlist: CockpitStock[];
-  alerts: { symbol: string; kind: string; message: string; at: string | null }[];
+  alerts: { symbol: string; strategy?: string; revision?: string; kind: string; message: string; at: string | null }[];
   events: {
     kind: string;
     at: string;

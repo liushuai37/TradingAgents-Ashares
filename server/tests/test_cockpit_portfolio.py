@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from sqlalchemy import func, insert, select
 
+from server.cockpit_archive import Capture, capture, read_captured
 from server.cockpit_portfolio import portfolio_section, unwatch, watch
 from server.framework_instances import configure, set_enabled, EnabledInput, InstanceInput
 from server.market_collection import SHANGHAI
@@ -16,6 +17,7 @@ from server.portfolio import Fill, record_fill, snapshots
 from server.portfolio_cash import CashMovement, record_movement
 from server.portfolio_sessions import monitor_samples
 from server.position_monitor import shared_quote
+from server.position_risk import RiskInput, read_risk, set_risk
 from server.store import Store
 
 
@@ -34,6 +36,38 @@ class CockpitPortfolio(unittest.TestCase):
 
     def view(self, mode="offline", at=None):
         return portfolio_section(self.store, mode, self.day, at)
+
+    def test_strategy_risk_alerts_follow_the_cockpit_cutoff_and_stay_in_the_snapshot(self):
+        for strategy in ("甲", "乙"):
+            record_fill(self.store, "open-" + strategy, Fill(mode="offline", symbol=self.stock,
+                        strategy=strategy, date=self.trade_day, time="10:00", side="buy",
+                        quantity=100, price="9.10", fees="1.00"))
+
+        def change(strategy, stop, key):
+            with self.store._write() as conn:
+                current = read_risk(conn, "offline", self.stock, strategy)
+                body = RiskInput(expectedRevision=current["revision"], stopLoss=stop,
+                                 takeProfit=None, reason="核对策略持仓监控")
+                return set_risk(conn, "offline", self.stock, strategy, body, key)
+
+        def strategies(portfolio):
+            return [a["strategy"] for a in portfolio["alerts"] if a.get("strategy")]
+
+        before = datetime.now(timezone.utc)
+        first = change("甲", "9.00", "enable-A")
+        after = datetime.now(timezone.utc)
+        with patch("server.cockpit_market.market_view", return_value={"indices": [], "venues": []}):
+            frozen = capture(self.store, Capture(mode="offline", asOf=self.day, knownAt=after))
+        alerts = [a for a in frozen["portfolio"]["alerts"] if a.get("strategy")]
+        self.assertEqual([(a["strategy"], a["kind"], a["revision"]) for a in alerts],
+                         [("甲", "waiting_quote", first["revision"])])
+        change("乙", "8.80", "enable-B")
+        change("甲", None, "clear-A")
+        self.assertEqual(strategies(self.view(at=before)), [])
+        self.assertEqual(strategies(self.view(at=after)), ["甲"])
+        self.assertEqual(strategies(self.view()), ["乙"])
+        self.assertEqual(strategies(self.view(mode="tushare")), [])
+        self.assertEqual(read_captured(self.store, frozen["id"]), frozen)
 
     def test_one_account_real_prices_obligations_and_knowledge(self):
         start = datetime.now(timezone.utc)

@@ -15,6 +15,7 @@ import { InstrumentPicker } from "./InstrumentPicker";
 import { instrumentPagePath, lookupInstrument, manualSymbol, readDirectory } from "./instrument-search";
 import { lastSymbol, rememberSymbol } from "./instrument-selection";
 import { sessionHref } from "./session-data";
+import { riskHref } from "./risk-data";
 import { datasetHref, request } from "./task-data";
 import "./market-monitor.css";
 
@@ -178,6 +179,7 @@ function StockWorkspace({ symbol }: { symbol: string }) {
           </a>
           <a href={historyLocation({ symbol, status: "", page: 1 })}>研究记录</a>
           <a href={sessionHref({ symbol })}>该股研究会话</a>
+          <a href={riskHref({mode:currentMode(),symbol,strategy:""},stockHref(symbol))}>该股持仓风控</a>
         </nav>
       </section>
       <StockFrameworkInstances symbol={symbol} />

@@ -1,9 +1,10 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useRef, useState } from "react";
 import { shanghaiToday } from "./dataset-query";
 import { cycleHref } from "./cycle/cycle-data";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { MethodTable } from "./MethodReadout";
 import { PositionMonitors } from "./PositionMonitors";
+import { riskHref, type RiskCutoff } from "./risk-data";
 import {
   type Portfolio,
   reviewLink,
@@ -19,8 +20,9 @@ import { api, modeText, request, type Task, taskHref } from "./task-data";
 import "./review-desk.css";
 
 const path = "/api/research/portfolio";
+const PositionRisk = lazy(() => import("./PositionRisk"));
 const cashKinds = { opening: "期初资金", deposit: "转入资金", withdrawal: "转出资金" } as const;
-export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
+export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfolio; riskCutoff?: RiskCutoff | "live" }) {
   const t = p.totals;
   return (
     <section className="paper review-section">
@@ -107,6 +109,7 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
             "剩余成本（元）",
             "平均成本",
             "已实现 / 浮动盈亏（元）",
+            "策略风控",
           ]}
           rows={p.strategyPositions.map((h) => [
             h.strategy,
@@ -115,6 +118,10 @@ export function PortfolioResult({ snapshot: p }: { snapshot: Portfolio }) {
             shown(h.cost),
             shown(h.averageCost),
             shown(h.realized) + " / " + shown(h.unrealized),
+            riskCutoff ? <a key="risk" href={riskHref({
+              mode:p.mode==="offline"?"offline":"tushare",symbol:h.symbol,strategy:h.strategy,
+              ...(riskCutoff==="live"?{}:{cutoff:riskCutoff}),
+            },reviewLink("portfolio",{mode:p.mode,asOf:p.asOf,...(riskCutoff==="live"?{}:{knownAt:riskCutoff.knownAt})}))}>{riskCutoff==="live"?"止盈止损":"当时的止盈止损"}</a> : "该估值版本未留存风控截止时刻",
           ])}
         />
       )}
@@ -465,6 +472,10 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
     revision,
   );
   const available = tasks.filter((t) => t.input.mode === mode && t.input.symbol !== "A股市场");
+  const selectedKnownAt = params.get("knownAt");
+  const riskCutoff = selectedKnownAt
+    ? {asOf:day,knownAt:selectedKnownAt}
+    : day===shanghaiToday() ? "live" : {asOf:day,knownAt:day+"T23:59:59.999999+08:00"};
   const task = available.find((t) => t.id === selected);
   return (
     <>
@@ -493,7 +504,7 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
         </div>
       </section>
       {snapshot.data ? (
-        <PortfolioResult snapshot={snapshot.data} />
+        <PortfolioResult snapshot={snapshot.data} riskCutoff={riskCutoff} />
       ) : (
         <p role="status">{snapshot.error || "正在读取组合…"}</p>
       )}
@@ -549,6 +560,7 @@ export function PortfolioPage({ hash }: { hash: string }) {
   const params = new URLSearchParams(hash.slice(1)),
     id = params.get("snapshot");
   const fixed = useSnapshot<Portfolio>(id ? path + "/snapshots/" + encodeURIComponent(id) : "");
+  if (params.get("panel")==="risk") return <Suspense fallback={<p role="status">正在载入持仓风控…</p>}><PositionRisk hash={hash}/></Suspense>;
   return (
     <div className="review-page">
       <header className="page-title">

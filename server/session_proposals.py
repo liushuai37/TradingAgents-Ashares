@@ -14,7 +14,7 @@ from .portfolio_cash import CashMovement, record_movement
 from .store import schema, session_archives
 
 router = APIRouter(prefix="/api/research/sessions")
-Operation = Literal["record_trade", "record_cash_flow"]
+Operation = Literal["record_trade", "record_cash_flow", "set_stop_loss", "set_take_profit"]
 CycleOperation = Literal["record_decision", "record_review", "close_research_cycle"]
 Status = Literal["pending", "confirmed", "rejected", "expired"]
 proposals = Table("research_ledger_proposals", schema,
@@ -73,11 +73,17 @@ def draft_payload(operation, supplied, job):
 @router.post("/{session_id}/archive/{anchor_id}/proposals/{operation}")
 def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dict, request: Request,
             lease: str = Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)):
+    if operation in ("set_stop_loss", "set_take_profit"):
+        from .session_risk import check_current_position, risk_payload
+        store = request.app.state.store
+        return create_draft(store, session_id, anchor_id, operation, lease,
+                            lambda conn, job: risk_payload(conn, store, job, operation, supplied),
+                            validate_new=check_current_position)
     return create_draft(request.app.state.store, session_id, anchor_id, operation, lease,
                         lambda _conn, job: draft_payload(operation, supplied, job))
 
 
-def create_draft(store, session_id, anchor_id, operation, lease, prepare):
+def create_draft(store, session_id, anchor_id, operation, lease, prepare, *, validate_new=None):
     with store._write() as conn:
         job = store._task(conn, anchor_id)
         if not job or job["sessionId"] != session_id or conn.scalar(store._owner(conn, anchor_id, lease)) != "running":
@@ -90,6 +96,8 @@ def create_draft(store, session_id, anchor_id, operation, lease, prepare):
         row = conn.execute(select(proposals).where(proposals.c.fingerprint == digest)).mappings().first()
         now = datetime.now(timezone.utc)
         if not row:
+            if validate_new:
+                validate_new(conn, session_id, data)
             row = dict(id=str(uuid4()), session=session_id, run=anchor_id, operation=operation, payload=data,
                        fingerprint=digest, status="pending", requested_at=stamp(now), expires_at=stamp(now + timedelta(days=1)),
                        result_id=None, decided_at=None)
@@ -125,6 +133,9 @@ def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reje
 
 
 def book_ledger(conn, store, row, key):
+    if row["operation"] in ("set_stop_loss", "set_take_profit"):
+        from .session_risk import apply_risk
+        return apply_risk(conn, row, key)
     if row["operation"] == "record_trade":
         return record_fill(store, key, Fill.model_validate(row["payload"]), connection=conn)
     return record_movement(store, key, CashMovement.model_validate(row["payload"]), connection=conn)

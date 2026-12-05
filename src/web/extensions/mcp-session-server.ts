@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { afterTrigger, validateTrigger } from "../../tools/automatic-trigger.js";
 import { registerHistory } from "./history-retrieval.js";
+import { registerRiskReader, riskDraftInput } from "./position-risk.js";
 import {
   archiveDay,
   archiveId,
@@ -199,6 +200,7 @@ if (lease && historySymbol && (historyMode === "offline" || historyMode === "tus
   );
 }
 if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
+  registerRiskReader(server, origin, scope, lease, boundedJson);
   server.registerTool("update_skill_text", {
     description:editMaterialDescription, outputSchema:editMaterialReceipt,
     inputSchema:z.strictObject({materialId,
@@ -221,6 +223,8 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   const money = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/);
   const note = z.string().trim().min(1).max(2000);
   const schemas = {
+    set_stop_loss: riskDraftInput,
+    set_take_profit: riskDraftInput,
     record_decision: z.strictObject({runId: archiveId.optional(), action: z.enum(["trade","abstain"]), reason: note}),
     record_review: z.strictObject({
       decisionId: archiveId, asOf: archiveDay, followupRunId: archiveId.optional(), summary: note,
@@ -246,7 +250,7 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
     }),
   };
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
-    const ledger = name === "record_trade" || name === "record_cash_flow";
+    const cycle = name === "record_decision" || name === "record_review" || name === "close_research_cycle";
     server.registerTool(
       name,
       {
@@ -263,7 +267,7 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
       async (args: z.infer<(typeof schemas)[keyof typeof schemas]>, { signal }: { signal: AbortSignal }) => {
         if (("date" in args && args.date > scope.asOf) || ("asOf" in args && args.asOf > scope.asOf))
           throw new Error("业务日期晚于本轮研究截止日。");
-        const path = ledger ? "/proposals/" : "/cycle/proposals/";
+        const path = cycle ? "/cycle/proposals/" : "/proposals/";
         const response = await fetch(new URL(base + path + name, origin), {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Research-Run-Lease": lease },

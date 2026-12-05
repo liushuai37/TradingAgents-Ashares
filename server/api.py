@@ -32,6 +32,7 @@ from .daily_framework_sync import monitor_daily_frameworks, router as daily_sync
 from .chanlun.api import router as chanlun_router
 from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
+from .session_risk import router as session_risk_router
 from .minute_frameworks import monitor_minutes, router as minute_framework_router
 from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
@@ -39,6 +40,7 @@ from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
 from .portfolio_cash import router as portfolio_cash_router
 from .position_monitor import run_monitor
+from .position_risk import router as position_risk_router
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
 from .research_cycles import router as research_cycles_router
@@ -178,6 +180,7 @@ app.include_router(daily_sync_router)
 app.include_router(minute_framework_router)
 app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)
+app.include_router(session_risk_router)
 app.include_router(session_proposals_router)
 app.include_router(material_router)
 app.include_router(material_proposal_router)
@@ -191,6 +194,7 @@ app.include_router(cycle_proposals_router)
 app.include_router(cycle_improvements_router)
 app.include_router(portfolio_router)
 app.include_router(portfolio_cash_router)
+app.include_router(position_risk_router)
 
 
 def run_data_process(args, *, max_bytes=1024 * 1024, timeout=40):

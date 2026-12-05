@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { frameworkName } from "../frameworks/framework-route";
 import { InstrumentPicker } from "../InstrumentPicker";
 import { sessionHref } from "../session-data";
+import { riskHref, type RiskCutoff } from "../risk-data";
 import { request, statusText, taskHref } from "../task-data";
 import {
   type CockpitPortfolio,
@@ -59,6 +60,7 @@ export function StockCarousel({
   title,
   asOf,
   alerts = [],
+  riskLinks,
   allowEdit,
   onRemove,
   pending = false,
@@ -68,6 +70,7 @@ export function StockCarousel({
   title: string;
   asOf?: string;
   alerts?: CockpitPortfolio["alerts"];
+  riskLinks?: {back:string;cutoff?:RiskCutoff};
   allowEdit?: boolean;
   onRemove?: (symbol: string) => void;
   pending?: boolean;
@@ -242,6 +245,7 @@ export function StockCarousel({
                       <th>股数</th>
                       <th>剩余成本（元）</th>
                       <th>可卖（股）</th>
+                    {riskLinks && <th>策略风控</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -251,6 +255,7 @@ export function StockCarousel({
                         <td>{numberText(s.quantity)}</td>
                         <td>{numberText(s.cost)}</td>
                         <td>{numberText(s.sellableQuantity)}</td>
+                        {riskLinks && <td><a href={riskHref({mode,symbol:stock.symbol,strategy:s.strategy,cutoff:riskLinks.cutoff},riskLinks.back)}>{riskLinks.cutoff?"当时的止盈止损":"止盈止损"}</a></td>}
                       </tr>
                     ))}
                   </tbody>
@@ -311,6 +316,10 @@ export function PortfolioPanels({
     }
   }
   const a = data.account;
+  const riskLinks = {
+    back:typeof window !== "undefined" ? window.location.hash : "#view=monitor",
+    cutoff:editable ? undefined : {asOf:data.asOf,knownAt:data.knownAt},
+  };
   return (
     <>
       <section className="paper monitor-panel cp-panel">
@@ -343,6 +352,7 @@ export function PortfolioPanels({
               <li key={[r.symbol, r.kind, r.at, i].join("-")}>
                 <a href={researchHref(r.symbol, data.mode)}>{r.symbol}</a>　{r.message}{" "}
                 {r.at && <small>{momentText(r.at)}</small>}
+                {r.strategy && <> · <a href={riskHref({mode:data.mode,symbol:r.symbol,strategy:r.strategy,cutoff:riskLinks.cutoff},riskLinks.back)}>查看{r.strategy}规则与报价</a></>}
               </li>
             ))}
           </ul>
@@ -353,13 +363,14 @@ export function PortfolioPanels({
       <section className="paper monitor-panel cp-panel">
         <h2>股票监控</h2>
         <div className="cp-stocks">
-          <StockCarousel stocks={data.holdings} mode={data.mode} title="持仓股票" asOf={data.asOf} alerts={data.alerts} />
+          <StockCarousel stocks={data.holdings} mode={data.mode} title="持仓股票" asOf={data.asOf} alerts={data.alerts} riskLinks={riskLinks} />
           <StockCarousel
             stocks={data.watchlist}
             mode={data.mode}
             title="其他关注股票"
             asOf={data.asOf}
             alerts={data.alerts}
+            riskLinks={riskLinks}
             allowEdit={editable}
             onRemove={(s) => void watch(s, "DELETE")}
             pending={pending}

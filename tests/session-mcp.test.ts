@@ -18,6 +18,7 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
   let triggerAnchor = "run-now";
   let materialRun = "run-now";
   let reviewRecorded = "2026-12-02T02:00:00Z";
+  let riskCycle = "position-a";
   const revision = "d".repeat(64);
   const material = {id:"skill.chan-theory",kind:"skill",label:"缠论方法",owner:"chan-theory",version:revision};
   const http = createServer((req, res) => {
@@ -31,6 +32,21 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
         researchAsOf:"2026-11-20",note:"继续观察",
       }],
     }));
+    else if (url.pathname === prefix + "/position-risk" && req.headers["x-research-run-lease"] === "test-fixture") {
+      const at = "2026-12-02T02:01:00Z";
+      const alert = {revision,cycleId:riskCycle,sessionId:scope.sessionId, checkedAt:at,state:"stop_loss",quantity:100,
+        threshold:"8.75",alertId:"alert-a",reason:null,quote:{price:"8.7",date:asOf,kind:"minute",priceBasis:"unadjusted",
+          currency:"CNY",source:"fixture",dataVersion:"fixture-1",quotedAt:at,availableAt:at}};
+      res.end(JSON.stringify({...scope, anchorRunId:"run-now", knownAt:at, strategy:url.searchParams.get("strategy"),
+        symbol:"601398.SH",mode:"tushare",positionVerified:true,quantity:100,cycleId:"position-a",revision,
+        state:"stop_loss",stateReason:null,rule:{...alert,id:"rule-a",recordedAt:at,reason:"已确认",stopLoss:"8.75",takeProfit:null},
+        lastEvaluation:alert,history:[{...alert,type:"alert",id:"alert-a",recordedAt:at}],nextOffset:null}));
+    }
+    else if (url.pathname === prefix+"/proposals/set_take_profit" && req.method === "POST" &&
+      req.headers["x-research-run-lease"] === "test-fixture") res.end(JSON.stringify({
+        ...scope,id:"profit-draft",runId:"run-now",operation:"set_take_profit",status:"pending",requestedAt:"2026-12-02T02:02:00Z",
+        expiresAt:"2026-12-03T02:02:00Z",decidedAt:null,resultId:null,
+      }));
     else if (url.pathname === prefix + "/cycle/proposals/record_review" && req.method === "POST" &&
       req.headers["x-research-run-lease"] === "test-fixture") res.end(JSON.stringify({
       ...scope,id:"review-proposal",runId:"run-now",operation:"record_review",status:"pending",
@@ -172,6 +188,23 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
         const supervised = await openSessionMcp(asOf);
         assert.ok(supervised);
         try {
+          const ctx = {signal:new AbortController().signal};
+          const rule = supervised.tools.find(t => t.name === "query_position_risk");
+          const profit = supervised.tools.find(t => t.name === "set_take_profit");
+          const loss = supervised.tools.find(t => t.name === "set_stop_loss");
+          assert.ok(rule?.parallelSafe && profit && !profit.parallelSafe && loss && !loss.parallelSafe);
+          const seen = await rule.run({strategy:"趋势"},ctx);
+          assert.match(JSON.stringify(seen.payload), /alert-a/);
+          riskCycle = "other-cycle";
+          await assert.rejects(rule.run({strategy:"趋势"},ctx));
+          riskCycle = "position-a";
+          const submitted = await profit.run({strategy:"趋势",price:null,expectedRevision:revision,reason:"用户申请撤销止盈"},ctx);
+          assert.equal(submitted.provenance.source,"MCP:position-risk-proposal");
+          assert.match(JSON.stringify(submitted.payload), /pending/);
+          const baselineCalls=requests.length;
+          await assert.rejects(loss.run({strategy:"趋势",price:"8.75",expectedRevision:revision,reason:"复核",symbol:"600519.SH"},ctx));
+          await assert.rejects(rule.run({strategy:"趋势",asOf:"2026-12-03"},ctx));
+          assert.equal(requests.length,baselineCalls);
           const drafts = supervised.tools.filter((tool) => tool.name.startsWith("record_"));
           assert.deepEqual(drafts.map((tool) => tool.name).sort(), ["record_cash_flow", "record_decision", "record_review", "record_trade"]);
           const cycle = drafts.find(t => t.name === "record_review")!;

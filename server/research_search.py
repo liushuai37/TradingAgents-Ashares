@@ -335,9 +335,7 @@ def search_history(conn, filters: SearchInput, *, known_at=None):
     return _search(conn, filters, Visibility(conn, instant))
 
 
-def _anchor(conn, store, sid, rid, lease, supplied):
-    if conn.scalar(store._owner(conn, rid, lease)) != "running":
-        raise HTTPException(403, "只接受当前正在运行的研究轮租约。")
+def original_run_boundary(conn, store, sid, rid):
     task = store._session_run(conn, sid, rid)
     root = store._session_run(conn, sid, task["rootId"]) if task.get("retryOf") else task
     data = root["input"]
@@ -352,6 +350,14 @@ def _anchor(conn, store, sid, rid, lease, supplied):
         if not triggered:
             raise HTTPException(409, "自动触发的知识时间未记录。")
         start = min(start, triggered)
+    return root, start
+
+
+def _anchor(conn, store, sid, rid, lease, supplied):
+    if conn.scalar(store._owner(conn, rid, lease)) != "running":
+        raise HTTPException(403, "只接受当前正在运行的研究轮租约。")
+    root, start = original_run_boundary(conn, store, sid, rid)
+    data = root["input"]
     day = date.fromisoformat(data["date"])
     if ((supplied.symbol and supplied.symbol != data["symbol"]) or (supplied.mode and supplied.mode != data["mode"])
             or (supplied.to and supplied.to > day) or (supplied.knownAt and supplied.knownAt > start)):

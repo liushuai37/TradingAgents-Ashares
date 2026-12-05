@@ -157,7 +157,7 @@ export const proposalReceipt = z.object({
   id: archiveId,
   sessionId: archiveId,
   runId: archiveId,
-  operation: z.enum(["record_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle"]),
+  operation: z.enum(["record_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle", "set_stop_loss", "set_take_profit"]),
   status: z.enum(["pending", "confirmed", "rejected", "expired"]),
   requestedAt: z.string(),
   expiresAt: z.string(),
@@ -165,6 +165,8 @@ export const proposalReceipt = z.object({
   resultId: archiveId.nullable(),
 });
 export const proposalTools = {
+  set_stop_loss: "按用户指示对本会话持仓策略的未复权人民币止损价提出变更。先读取当前规则的 expectedRevision，price=null 表示撤销止损。仅在用户确认后更新监控。",
+  set_take_profit: "按用户指示对本会话持仓策略的未复权人民币止盈价提出变更。先读取当前规则的 expectedRevision，price=null 表示撤销止盈。仅在用户确认后更新监控。",
   record_decision: "根据用户给出的交易或放弃交易决定、理由和所据报告，写入待用户确认的会话决策草稿。",
   record_review: "为所选决策提交复盘草稿，列出算法、研究规则、分析与执行四项判断。未交易的验证要引用后续研究。须经用户确认。",
   close_research_cycle: "请求用户复核并关闭已完成复盘的会话。须给出复盘编号和理由，用户阅读新增报告并确认后才能归档。",

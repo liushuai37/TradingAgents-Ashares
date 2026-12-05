@@ -11,6 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from .market_collection import SHANGHAI, _read_monitor
 from .portfolio import account_holdings, fills, ledger_query, marks, rounded, strategy_holdings
 from .portfolio_sessions import monitor_samples, monitors
+from .position_risk import evaluate_rules, needs_daily_check
+from .store import run_checkpoints, task_states
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,8 @@ def _market_session(symbol, local, lookback_days=21):
     start = local.date() - timedelta(days=lookback_days)
     page = _read_monitor("daily-bars", Response(), {"symbols": symbol, "from": start.isoformat(), "to": day,
                          "part": "trade_cal", "projection": "source-tables-v1", "pageSize": "200"})
+    if page.get("availableAt") and not _available(page["availableAt"],local):
+        return "calendar_unknown",None
     exchange = {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}[symbol[-2:]]
     rows = [row for row in page["rows"]
             if row.get("exchange") == exchange and row.get("cal_date") == local.strftime("%Y%m%d")]
@@ -63,6 +67,14 @@ def _market_phase(symbol, local):
     return _market_session(symbol, local, lookback_days=0)[0]
 
 
+def _available(raw, at):
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z","+00:00"))
+        return moment.tzinfo is not None and moment<=at
+    except (TypeError,ValueError,AttributeError):
+        return False
+
+
 def _minute_quote(symbol, local):
     day = local.date().isoformat()
     page = _read_monitor("intraday-minutes", Response(), {
@@ -73,6 +85,8 @@ def _minute_quote(symbol, local):
     quotes = []
     for row in page["rows"]:
         if row.get("symbol") == symbol and row.get("tradeDate") == day and row.get("bar"):
+            if any(row.get(k) and not _available(row[k],local) for k in ("availableAt","receivedAt","validatedAt")):
+                continue
             stamp = datetime.fromisoformat(row["minuteEndAt"].replace("Z", "+00:00"))
             if stamp.tzinfo and stamp <= local:
                 end = stamp.astimezone(SHANGHAI)
@@ -82,15 +96,24 @@ def _minute_quote(symbol, local):
     if not quotes:
         return None
     stamp, row = max(quotes, key=lambda p: p[0])
+    if len({(str(r["bar"]["close"]),r["releaseId"],r["source"]) for ts,r in quotes if ts==stamp})>1:
+        raise ValueError("conflicting minute evidence")
     # Count only open-session seconds since the observed minute, including across the lunch break.
     lag = timedelta()
     for opening, closing in ((time(9, 30), time(11, 30)), (time(13), time(15))):
         left = max(stamp, datetime.combine(local.date(), opening, SHANGHAI))
         right = min(local, datetime.combine(local.date(), closing, SHANGHAI))
         lag += max(right - left, timedelta())
+    version = page["dataVersion"]
+    if ":" in version:
+        epoch,water = version.rsplit(":",1)
+        if not water.isdigit() or not isinstance(row["releaseId"],int) or not 0<row["releaseId"]<=int(water):
+            raise ValueError("minute release does not match its data version")
+        version = f'{epoch}:{row["releaseId"]}'
     return {"price": row["bar"]["close"], "date": day, "quotedAt": stamp.isoformat(), "kind": "minute",
-            "tradingLagSeconds": int(lag.total_seconds()), "dataVersion": page["dataVersion"],
-            "source": row["source"], "releaseId": row["releaseId"]}
+            "tradingLagSeconds": int(lag.total_seconds()), "dataVersion": version,
+            "source": row["source"], "releaseId": row["releaseId"],"sourceEndpoint":row.get("sourceEndpoint"),
+            "availableAt":row.get("availableAt"),"priceBasis":"unadjusted","currency":"CNY"}
 
 
 def _daily_quote(symbol, end, previous=None):
@@ -106,10 +129,14 @@ def _daily_quote(symbol, end, previous=None):
     if not quotes:
         return None
     quote_day, row = max(quotes, key=lambda p: p[0])
+    if len({str(r["close"]) for d,r in quotes if d==quote_day})>1:
+        raise ValueError("conflicting daily evidence")
     if quote_day > end:
         raise ValueError("future quote")
     quote = {"price": row["close"], "date": quote_day.isoformat(), "kind": "daily",
-             "dataVersion": page["dataVersion"], "source": page["source"]}
+             "dataVersion": page["dataVersion"], "source": page["source"],
+             "priceBasis":"unadjusted","currency":"CNY","availableAt":page.get("availableAt"),
+             "quotedAt":datetime.combine(quote_day,time(15),SHANGHAI).isoformat()}
     if quote_day == end and previous is not None:
         previous_price = next((r["close"] for d, r in quotes if d == previous), None)
         if previous_price is not None:
@@ -159,8 +186,32 @@ def shared_quote(symbol, now):
     return {**quote, "marketPhase": phase, "minuteMissing": minute_missing} if quote else None
 
 
+def _suspension_status(symbol,quote,at):
+    day,version = quote["date"],quote.get("dataVersion")
+    if not version:
+        return "unverified"
+    try:
+        page = _read_monitor("daily-bars",Response(),{"symbols":symbol,"from":day,"to":day,"part":"suspend_d",
+                             "projection":"source-tables-v1","pageSize":"1000","dataVersion":version})
+        if (page.get("dataVersion")!=version or page.get("nextCursor") or page.get("part")!="suspend_d" or
+                not _available(page.get("availableAt"),at) or not isinstance(page.get("rows"),list)):
+            return "unverified"
+        suspension = set()
+        for row in page["rows"]:
+            if (row["ts_code"]!=symbol or row["trade_date"]!=day.replace("-","") or
+                    page.get("source")!=quote["source"] or row["suspend_type"] not in ("S","R") or
+                    not isinstance(row["suspend_timing"],str)):
+                return "unverified"
+            suspension.add((row["suspend_type"],row["suspend_timing"]))
+        return "conflict" if suspension=={("S","")} else "checked"
+    except (HTTPException,KeyError,TypeError,ValueError):
+        return "unverified"
+
+
 def evaluate(store, mode, symbol, at=None):
     started = at or datetime.now(timezone.utc)
+    if not started.tzinfo:
+        raise HTTPException(422,"风险估值的时点须带时区。")
     day = started.astimezone(SHANGHAI).date().isoformat()
     minute = started.astimezone(timezone.utc).isoformat(timespec="minutes")[:16]
     match = ((monitor_samples.c.mode == mode) & (monitor_samples.c.symbol == symbol) &
@@ -172,11 +223,23 @@ def evaluate(store, mode, symbol, at=None):
     try:
         if mode == "offline":
             with store.db.connect() as conn:
-                quote = marks(conn, mode, day, [symbol]).get(symbol)
-            if quote:
-                quote = {**quote, "kind": "saved-daily"}
+                quote = marks(conn, mode, day, [symbol],known_at=started).get(symbol)
+                if quote:
+                    task = quote["taskId"]
+                    recorded = conn.scalar(select(run_checkpoints.c.created_at).where(run_checkpoints.c.task==task))
+                    if not recorded:
+                        recorded = conn.scalar(select(task_states.c.recorded_at).where(task_states.c.task==task,
+                               task_states.c.status=="succeeded").order_by(task_states.c.seq).limit(1))
+                    quote = {**quote,"kind":"saved-daily","currency":"CNY","priceBasis":"unadjusted",
+                             "quotedAt":quote["date"]+"T15:00:00+08:00","availableAt":recorded,
+                             "dataVersion":task+"/"+quote["evidence"]}
         else:
             quote = shared_quote(symbol, started)
+            if quote and quote["kind"]=="daily" and quote["date"]==day and quote.get("marketPhase")=="post_close":
+                with store.db.connect() as conn:
+                    verify = needs_daily_check(conn,mode,symbol,started.astimezone(SHANGHAI).date(),started)
+                if verify:
+                    quote = {**quote,"suspensionStatus":_suspension_status(symbol,quote,started)}
         if quote:
             price = Decimal(str(quote["price"]))
             if not price.is_finite() or price <= 0 or not quote["source"]:
@@ -190,7 +253,7 @@ def evaluate(store, mode, symbol, at=None):
         enabled = conn.scalar(select(monitors.c.enabled).where(monitors.c.mode == mode, monitors.c.symbol == symbol))
         if not enabled or conn.scalar(select(monitor_samples.c.minute).where(match)):
             return
-        rows = conn.execute(ledger_query(mode).where(fills.c.symbol == symbol, fills.c.date <= day)).mappings()
+        rows = conn.execute(ledger_query(mode).where(fills.c.symbol == symbol, fills.c.date <= day)).mappings().all()
         holding = account_holdings(strategy_holdings(rows)).get(symbol)
         qty, cost = (holding.quantity, holding.cost) if holding else (0, Decimal(0))
         value = qty * price if quote else None
@@ -216,6 +279,7 @@ def evaluate(store, mode, symbol, at=None):
                   "unrealized": rounded(value - cost) if value is not None else None}
         conn.execute(insert(monitor_samples).values(mode=mode, symbol=symbol, minute=minute, day=day,
                                                     recorded_at=stamp, sample=sample))
+        evaluate_rules(conn,mode,symbol,sample,rows)
         return sample
 
 
