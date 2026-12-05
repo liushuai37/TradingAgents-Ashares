@@ -6,6 +6,16 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+def structure_evidence(row):
+    """Bound a structural change to the observed object's identity, endpoints, prices and status."""
+    if row is None:
+        return None
+    fields = ("id", "kind", "level", "direction", "status", "lifecycle", "start", "end",
+              "confirmed_at", "first_seen_at", "updated_at", "start_price", "end_price", "price",
+              "low", "high", "zd", "zg", "dd", "gg")
+    return {k: row[k] for k in fields if k in row and isinstance(row[k], (str, int, float, type(None)))}
+
+
 def state_identity(*, framework: str, symbol: str, sampling: str, t0: str,
                    parameters: dict, rule_version: str, data_version: str) -> str:
     """The same calculation can be shared by multiple runs and consumers."""

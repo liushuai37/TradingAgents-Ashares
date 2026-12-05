@@ -2,6 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { validateTrigger } from "../../tools/automatic-trigger.js";
 import {
   archiveDay,
   archiveId,
@@ -67,9 +68,10 @@ async function read(
 ) {
   const asOf = input.asOf ?? scope.asOf;
   if (asOf > scope.asOf) throw new Error("查询日期超过本轮研究截止日。");
+  if (name === "query_automatic_trigger" && asOf !== scope.asOf) throw new Error("触发证据固定在本轮的观察日。");
   const url = new URL(base + path, origin);
   url.searchParams.set("asOf", asOf);
-  if (name !== "query_session") {
+  if (name !== "query_session" && name !== "query_automatic_trigger") {
     url.searchParams.set("offset", String(input.offset ?? 0));
     url.searchParams.set("limit", String(input.limit ?? 5));
   }
@@ -83,6 +85,11 @@ async function read(
     throw new Error(`会话归档查询失败（HTTP ${response.status}）。`);
   }
   const value = archiveTools[name].output.parse(await boundedJson(response));
+  if ("trigger" in value) {
+    if (value.anchorRunId !== scope.anchor || (value.coverage === "captured") !== Boolean(value.trigger) ||
+        (value.trigger && value.trigger.signal.tradeDate !== asOf)) throw new Error("归档响应与当前运行不符。");
+    if (value.trigger) validateTrigger(value.trigger);
+  }
   if (
     value.sessionId !== scope.sessionId ||
     value.asOf !== asOf ||
@@ -94,6 +101,13 @@ async function read(
   }
   return { structuredContent: value, content: [{ type: "text" as const, text: JSON.stringify(value) }] };
 }
+
+server.registerTool(
+  "query_automatic_trigger",
+  { description: archiveTools.query_automatic_trigger.description, inputSchema: z.strictObject(dateInput),
+    outputSchema: archiveTools.query_automatic_trigger.output, annotations },
+  (args, { signal }) => read("query_automatic_trigger", "/trigger", signal, args),
+);
 
 server.registerTool(
   "query_session",

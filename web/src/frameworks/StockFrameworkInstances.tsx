@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { request } from "../task-data";
 
-type Instance = {
+export type FrameworkInstance = {
   instanceId: string;
   symbol: string;
   samplingPeriod: "1d" | "1m";
@@ -13,17 +13,17 @@ type Instance = {
 type State = { stateId: string; symbol: string; t0: string; variant: string };
 const route = (symbol: string) => "/api/research/framework-instances/" + encodeURIComponent(symbol);
 const stock = /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/;
-const title = (item: Instance) =>
+export const instanceTitle = (item: FrameworkInstance) =>
   item.samplingPeriod === "1m"
     ? "缠论 · 1 分钟 · 当日开盘起"
     : `缠论 · 日线 · ${item.variant} 组 · T0 ${item.t0}`;
 
 function useInstances(symbol: string, version = 0) {
-  const [state, setState] = useState<{ symbol: string; items: Instance[]; error?: string }>();
+  const [state, setState] = useState<{ symbol: string; items: FrameworkInstance[]; error?: string }>();
   useEffect(() => {
     if (!stock.test(symbol)) return;
     const controller = new AbortController();
-    request<{ instances: Instance[] }>(route(symbol), { signal: controller.signal })
+    request<{ instances: FrameworkInstance[] }>(route(symbol), { signal: controller.signal })
       .then(({ instances }) => {
         if (!controller.signal.aborted) setState({ symbol, items: instances });
       })
@@ -63,7 +63,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
       });
     return () => controller.abort();
   }, [symbol]);
-  async function save(item?: Instance) {
+  async function save(item?: FrameworkInstance) {
     setSaving(true);
     setError("");
     try {
@@ -112,7 +112,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         <ul>
           {saved.items.map((i) => (
             <li key={i.instanceId}>
-              {title(i)} · {i.enabled ? "已启用" : "已停用"}{" "}
+              {instanceTitle(i)} · {i.enabled ? "已启用" : "已停用"}{" "}
               <button type="button" disabled={saving} onClick={() => void save(i)}>
                 {i.enabled ? "停用" : "启用"}
               </button>
@@ -153,7 +153,7 @@ export function FrameworkSelection({
               )
             }
           />
-          {title(item)}
+          {instanceTitle(item)}
         </label>
       ))}
     </fieldset>

@@ -17,7 +17,7 @@ from ..morphology import STROKE_STRUCTURE_VERSION
 from ..viewer import observation
 from .archives import Archive, archived_runs, connect
 from .chanlun_audit import PRICE_BASIS, audit_snapshot
-from .contract import Capabilities, state_identity
+from .contract import Capabilities, state_identity, structure_evidence
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,17 @@ def _date(value):
     if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
         raise ValueError("日期需使用 YYYY-MM-DD")
     return value
+
+
+def _confirmed_change(layer, obj, before, after):
+    old = before if before and before.get("status") == "confirmed" else None
+    new = after if after and after.get("status") == "confirmed" else None
+    if old == new:
+        return None
+    operative = new or old
+    return {"layer": layer, "objectId": obj,
+            "operation": "withdrawn" if not new else "revised" if old else "confirmed",
+            "confirmedAt": operative["confirmed_at"], "before": structure_evidence(old), "after": structure_evidence(after)}
 
 
 @dataclass(frozen=True)
@@ -185,6 +196,52 @@ class FrozenChanlun:
         if not state.first_observation or not state.first_observation <= day <= state.last_observation:
             raise KeyError("此实验组未记录该观察日的回放")
         return self._snapshot(state, day)
+
+    def signal_publication(self, state_id):
+        state = self._resolve(state_id)
+        return {**state.fields(), "snapshotCreatedAt": state.archive.manifest["data"].get("snapshot_created_at")}
+
+    def confirmed_changes(self, state_id, day, run_id):
+        """Read one archived daily delta; an initial load never signals a new confirmation."""
+        state = self._resolve(state_id)
+        if state.archive.entry["runId"] != run_id:
+            raise KeyError("日线回放档案版本已变更")
+        if not state.first_observation or day <= state.first_observation or day > state.last_observation:
+            return []
+        with _open_state(state) as db:
+            row = db.execute("SELECT delta,meta FROM replay WHERE day=?", (_date(day),)).fetchone()
+            if row is None:
+                return []
+            delta = json.loads(row[0])
+            layers = ("fractals", "strokes", "segments", "centers", "moves")
+            prior = {}
+            strokes = delta.get("strokes", {})
+            previous_day, previous_meta = db.execute(
+                "SELECT day,meta FROM replay WHERE day<? ORDER BY day DESC LIMIT 1", (day,)).fetchone()
+            changed_chain = json.loads(row[1]).get("active_chain_start") != json.loads(previous_meta).get("active_chain_start")
+            project_strokes = (state.archive.entry["ruleVersion"].startswith("chan-l0-strict/") and
+                               (changed_chain or strokes.get("put") or strokes.get("remove")))
+            if project_strokes or any(delta.get(k, {}).get("changed_confirmed") for k in layers):
+                prior = observation(db, state.variant, previous_day)
+            changes = []
+            for layer in layers:
+                detail = delta.get(layer, {})
+                old = {r["id"]: r for r in prior.get(layer, []) if r.get("status") == "confirmed"}
+                updated = {r["id"]: r for r in detail.get("put", [])}
+                for obj in sorted(set(updated) | set(detail.get("remove", []))):
+                    change = _confirmed_change(layer, obj, old.get(obj), updated.get(obj))
+                    if change:
+                        changes.append(change)
+            if project_strokes:
+                current = observation(db, state.variant, day)["stroke_structure"]
+                for name in ("centers", "moves"):
+                    old = {r["id"]: r for r in prior["stroke_structure"][name]}
+                    new = {r["id"]: r for r in current[name]}
+                    for obj in sorted(old.keys() | new.keys()):
+                        change = _confirmed_change("stroke" + name.title(), obj, old.get(obj), new.get(obj))
+                        if change:
+                            changes.append(change)
+            return changes
 
     def observe_at_or_before(self, state_id, cutoff):
         state = self._resolve(state_id)

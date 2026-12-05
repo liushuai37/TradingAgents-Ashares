@@ -172,6 +172,9 @@ class Workers:
             if self.closing.is_set() or self.store.heartbeat(job["id"], job["lease"]) != "running":
                 raise RuntimeError("研究执行已停止。")
             payload = {**job["input"], "config": job["config"]}
+            if payload.get("automaticEventId"):
+                from .automatic_research import run_trigger
+                payload["automaticTrigger"] = run_trigger(self.store, job["sessionId"], job["id"])
             if cockpit_id := payload.get("cockpitSnapshotId"):
                 from .cockpit_archive import evidence
                 payload["cockpitSnapshot"] = evidence(self.store, cockpit_id)

@@ -28,7 +28,7 @@ export type Task = {
   id: string;
   sessionId?: string | null;
   runNumber?: number | null;
-  input: ResearchInput;
+  input: ResearchInput & { automaticEventId?: string };
   status: TaskStatus;
   retryOf?: string | null;
   rootId?: string | null;

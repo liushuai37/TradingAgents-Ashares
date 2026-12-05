@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AUTOMATIC_TRIGGER } from "../../tools/automatic-trigger.js";
 import { COCKPIT } from "../../tools/cockpit-snapshot.js";
 
 // Earlier task databases contain short IDs as well as UUIDs. Both forms occupy one URL segment.
@@ -83,6 +84,11 @@ const monitor = z.object({
 });
 
 export const archiveTools = {
+  query_automatic_trigger: {
+    description: "读取本会话当前运行绑定的自动研究信号与触发证据，包括各研究维度的已知来源和缺失情况。",
+    output: z.object({ ...fields, anchorRunId: archiveId, coverage: z.enum(["captured", "unrecorded"]),
+      trigger: AUTOMATIC_TRIGGER.nullable() }),
+  },
   query_cockpit_snapshot: {
     description: "查询本轮选定并保存的驾驶舱市场与账户摘要，缺少留存时返回 unrecorded。",
     output:z.object({...fields, coverage:z.enum(["captured","unrecorded"]), observation:COCKPIT.nullable()}),

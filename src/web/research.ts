@@ -26,6 +26,8 @@ import { providerOf } from "../models/providers.js";
 import { comparisonObservation, comparisonTool } from "../tools/ashare-comparison.js";
 import { marketTitles, marketTool, requestedMarketKind } from "../tools/ashare-market.js";
 import { EvidenceStore } from "../tools/evidence-store.js";
+import { afterTrigger, AUTOMATIC_TRIGGER, validateTrigger, type AutomaticTrigger } from "../tools/automatic-trigger.js";
+import { automaticResearch } from "./automatic-research.js";
 import { COCKPIT, cockpitObservation, cockpitTool, type CockpitRecord } from "../tools/cockpit-snapshot.js";
 import { describeFrameworks, FRAMEWORK_SNAPSHOTS, frameworkSnapshotsTool, type FrameworkSnapshot } from "../tools/framework-snapshots.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
@@ -62,6 +64,8 @@ export type ResearchInput = {
   marketId?: string;
   cockpitSnapshotId?: string;
   cockpitSnapshot?: CockpitRecord;
+  automaticEventId?: string;
+  automaticTrigger?: AutomaticTrigger;
   market?: MarketStudy;
   frameworkInstanceIds?: string[];
   frameworkSnapshots?: FrameworkSnapshot[];
@@ -303,6 +307,23 @@ async function remoteReview(input: ResearchInput): Promise<RemoteReview> {
 function generalHook(input: ResearchInput): WorkflowHook {
   return {
     before() {
+      if (input.automaticEventId || input.automaticTrigger) {
+        const t = validateTrigger(AUTOMATIC_TRIGGER.parse(input.automaticTrigger));
+        const captured = t.frameworks.filter((f) => f.status === "captured");
+        const rows = input.frameworkSnapshots ?? [];
+        if (t.id !== input.automaticEventId || t.mode !== input.mode || t.signal.tradeDate !== input.date ||
+            t.signal.symbol !== input.symbol || t.signal.historicalReplay || !t.signal.triggerEligible ||
+            t.signal.operation === "withdrawn" || captured.length !== rows.length ||
+            captured.some((f, i) => {
+              const row = rows[i];
+              return !row || f.instanceId !== row.instanceId || f.observationId !== row.observationId ||
+                f.frameworkId !== row.frameworkId || f.period !== row.samplingPeriod ||
+                (f.triggered && (row.stateId !== t.signal.sourceRef.stateId || row.dataVersion !== t.signal.sourceRef.dataVersion)) ||
+                [row.consumedAt, row.availableAt].some(at => at && afterTrigger(at, t.signal.knownAt));
+            }) || input.cockpitSnapshotId || input.cockpitSnapshot || input.comparison || input.comparisonId ||
+            input.market || input.marketId)
+          throw new Error("自动研究与本轮信号、账户或冻结观察不匹配。");
+      }
       if (input.cockpitSnapshotId || input.cockpitSnapshot) {
         const snapshot=COCKPIT.parse(input.cockpitSnapshot);
         if(snapshot.id!==input.cockpitSnapshotId || snapshot.mode!==input.mode || snapshot.asOf!==input.date)
@@ -334,6 +355,8 @@ function generalHook(input: ResearchInput): WorkflowHook {
       }
     },
     accept(sources) {
+      if (input.automaticEventId && !sources.some((s) => s.tool === "read_automatic_trigger"))
+        throw new Error("报告缺少当轮自动研究触发证据。");
       if (input.cockpitSnapshotId && !sources.some(s=>s.tool==="read_cockpit_snapshot" || s.tool==="query_cockpit_snapshot"))
         throw new Error("报告缺少本轮选定的驾驶舱快照引用。");
       if (input.frameworkInstanceIds?.length && !sources.some((s) => s.tool === "read_framework_snapshots"))
@@ -357,6 +380,11 @@ export function researchExtensions() {
         descriptor,
         hooks: (input) => [generalHook(input)],
         prepare: async (ctx) => {
+          if (ctx.input.automaticTrigger) {
+            const trigger = validateTrigger(AUTOMATIC_TRIGGER.parse(ctx.input.automaticTrigger));
+            const remote = ctx.input.mode === "tushare" ? await remoteReview(ctx.input) : undefined;
+            return automaticResearch(ctx, trigger, remote);
+          }
           const retainedTools = ctx.input.frameworkSnapshots?.length ? ["read_framework_snapshots"] : [];
           if (ctx.input.cockpitSnapshotId) retainedTools.push("read_cockpit_snapshot");
           if (ctx.input.mode === "offline") return { engine: offlineEngine(ctx), retainedTools };
@@ -391,7 +419,7 @@ export async function runResearch(
   let execution: WorkflowExecution | undefined;
   try {
     for (const hook of hooks) hook.before?.(input, workflow.descriptor);
-    const initialHistory = sessionHistory(input.sessionContext, input.date);
+    const initialHistory = input.automaticTrigger ? [] : sessionHistory(input.sessionContext, input.date);
     const ctx = {
       input,
       evidence: new EvidenceStore(),
@@ -420,7 +448,9 @@ async function collectReport(
     input.question,
     ...(input.cockpitSnapshotId ? ["调用 read_cockpit_snapshot 并引用本轮被冻结的市场、覆盖及账户观察。"] : []),
     ...(input.frameworkSnapshots?.length ? ["调用 read_framework_snapshots，按各观察日、采样周期和规则版本分析用户选定的全部框架，引用其证据编号。"] : []),
-    input.symbol === "A股市场"
+    input.automaticEventId
+      ? `根据本次冻结证据研判 ${input.symbol}。按触发时的知识边界说明确认或修订及其适用范围，资料缺失时明确说明。`
+      : input.symbol === "A股市场"
       ? `研究范围为 A 股市场，数据截止日 ${input.date}。用 ashare_market 查证市场广度或行业轮动，请引用证据并标明覆盖范围。`
       : `研究标的 ${input.symbol}，数据截止日 ${input.date}。查询日线时将 end 设为该日，以工具实际返回的价格口径、交易日期和来源为准，请标明数据缺口并引用证据。`,
     ...(input.market
@@ -439,6 +469,8 @@ async function collectReport(
   for await (const envelope of turn.events) {
     for (const hook of hooks) hook.observe?.(envelope);
     if (envelope.event.type === "turn.completed") {
+      if (input.automaticEventId && envelope.event.missingCitations?.length)
+        throw new Error("自动研究报告引用了该轮没有生成的证据。");
       const sources = envelope.event.sources ?? [];
       for (const hook of hooks) hook.accept?.(sources);
     }

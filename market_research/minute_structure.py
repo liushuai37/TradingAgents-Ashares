@@ -11,7 +11,7 @@ from itertools import groupby
 from pathlib import Path
 
 from . import geometry, minute_feed, morphology
-from .frameworks.contract import state_identity
+from .frameworks.contract import state_identity, structure_evidence
 
 
 RULE_VERSION = f"minute-chan/1+{geometry.RULE_VERSION}+{morphology.RULE_VERSION}+{morphology.STROKE_STRUCTURE_VERSION}"
@@ -32,7 +32,24 @@ CREATE TABLE IF NOT EXISTS minute_structure_event (
 );
 CREATE INDEX IF NOT EXISTS minute_structure_events_read
 ON minute_structure_event(stream,generation,rule,id);
+CREATE INDEX IF NOT EXISTS minute_structure_events_release
+ON minute_structure_event(stream,generation,rule,water);
+CREATE TABLE IF NOT EXISTS minute_structure_publication (
+    stream INTEGER NOT NULL, generation INTEGER NOT NULL, rule TEXT NOT NULL, water INTEGER NOT NULL,
+    projected_at TEXT NOT NULL, PRIMARY KEY(stream,generation,rule,water),
+    FOREIGN KEY(stream,generation,rule,water) REFERENCES minute_structure_snapshot
+);
+CREATE INDEX IF NOT EXISTS minute_structure_publication_time ON minute_structure_publication(stream,rule,projected_at);
+CREATE INDEX IF NOT EXISTS minute_structure_unpublished ON minute_structure_publication(projected_at)
+WHERE projected_at='';
+CREATE TABLE IF NOT EXISTS minute_structure_scan_clock (
+    id INTEGER PRIMARY KEY CHECK(id=1), through TEXT NOT NULL
+);
 """
+
+
+class NoMinuteStream(KeyError):
+    """The journal has not retained this symbol and trading day."""
 
 
 def _slot(stamp):
@@ -52,6 +69,23 @@ def _instant(stamp):
 
 def _clock(stamp):
     return minute_feed._instant(stamp).astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _projected_now():
+    return datetime.now(UTC)
+
+
+def _publish_ready(db):
+    # Called immediately after acquiring BEGIN IMMEDIATE, before projecting any new states.
+    # Every pending row was therefore fully materialized and committed in an earlier transaction.
+    if not db.execute("SELECT 1 FROM minute_structure_publication WHERE projected_at='' LIMIT 1").fetchone():
+        return
+    projected = _projected_now()
+    fence = db.execute("SELECT through FROM minute_structure_scan_clock WHERE id=1").fetchone()
+    if fence:
+        projected = max(projected, datetime.fromisoformat(fence[0]) + timedelta(microseconds=1))
+    db.execute("UPDATE minute_structure_publication SET projected_at=? WHERE projected_at=''",
+               (projected.isoformat(timespec="microseconds"),))
 
 
 def _apply(book, row):
@@ -203,18 +237,18 @@ def _publish_round(db, stream, gen, last_seq, page, stored, cancelled):
             saved = {**current, "_causeMinutes": changed}
         db.execute("INSERT INTO minute_structure_snapshot VALUES(?,?,?,?,?,?,?,?)",
                    (*prefix, page["seq"], _clock(available), _clock(page["consumed_at"]), minute_feed._dump(saved)))
+        db.execute("INSERT INTO minute_structure_publication VALUES(?,?,?,?,'')", prefix)
         if not same:
             db.executemany("INSERT INTO minute_structure_event(stream,generation,rule,water,event) VALUES(?,?,?,?,?)",
                            ((*prefix, minute_feed._dump(event)) for event in _diff(previous, current)))
         previous = current
-    return previous
 
 
 def _stream(db, service, consumer, symbol, day):
     row = db.execute("SELECT * FROM minute_stream WHERE service=? AND consumer=? AND symbol=? AND day=?",
                      (service.rstrip("/"), consumer, symbol, day)).fetchone()
     if row is None:
-        raise KeyError("未记录该股票与交易日的分钟发布流")
+        raise NoMinuteStream("未记录该股票与交易日的分钟发布流")
     return row
 
 
@@ -232,6 +266,7 @@ def project(db_path, service, symbol, day, *, consumer="research", cancelled=Non
                     raise InterruptedError("minute projection stopped")
                 with db:
                     db.execute("BEGIN IMMEDIATE")
+                    _publish_ready(db)
                     last = db.execute("SELECT page_seq,state FROM minute_structure_snapshot WHERE stream=? "
                                       "AND generation=? AND rule=? ORDER BY water DESC LIMIT 1",
                                       (sid, generation, RULE_VERSION)).fetchone()
@@ -259,20 +294,29 @@ def sync(db_path, service, symbol, day, *, consumer="research", resnapshot=False
 def _reader(db_path):
     path = Path(db_path)
     if not path.is_file():
-        raise KeyError("尚未建立分钟研究状态")
+        raise NoMinuteStream("尚未建立分钟研究状态")
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
     db.row_factory = sqlite3.Row
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='minute_structure_snapshot'").fetchone():
         db.close()
-        raise KeyError("尚未建立分钟研究状态")
+        raise NoMinuteStream("尚未建立分钟研究状态")
     db.execute("BEGIN")
     return db
 
 
-def _select(db, service, consumer, symbol, day, generation, data_version, known_at):
+def _select(db, service, consumer, symbol, day, generation, data_version, known_at, projected_only=False):
     stream = _stream(db, service, consumer, symbol, day)
-    query = "SELECT state,water FROM minute_structure_snapshot WHERE stream=? AND rule=?"
+    source = "minute_structure_snapshot"
+    extra = ""
+    if projected_only:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='minute_structure_publication'").fetchone():
+            raise KeyError("旧档案未记录分钟研究结构的实际发布时间")
+        source += " JOIN minute_structure_publication USING(stream,generation,rule,water)"
+        extra = ",projected_at"
+    query = f"SELECT state,water{extra} FROM {source} WHERE stream=? AND rule=?"
     args = [stream["id"], RULE_VERSION]
+    if projected_only:
+        query += " AND projected_at<>''"
     if generation is not None or (known_at is None and data_version is not None):
         query += " AND generation=?"
         args.append(stream["generation"] if generation is None else generation)
@@ -283,11 +327,16 @@ def _select(db, service, consumer, symbol, day, generation, data_version, known_
     if known_at is not None:
         query += " AND available_at<=? AND consumed_at<=?"
         args.extend([_clock(known_at)] * 2)
+        if projected_only:
+            query += " AND projected_at<=?"
+            args.append(_clock(known_at))
     result = db.execute(query + " ORDER BY generation DESC,water DESC LIMIT 1", args).fetchone()
     if result is None:
         raise KeyError("未记录指定发布版本的完整分钟研究状态")
     stored = json.loads(result["state"])
     state = _restore(db, stream["id"], stored["generation"], stored)
+    if projected_only:
+        state["projectedAt"] = result["projected_at"]
     if data_version is None:
         gap = db.execute("SELECT recorded_at,response FROM minute_gap WHERE stream=? AND generation=?",
                          (stream["id"], state["generation"])).fetchone()
@@ -296,9 +345,74 @@ def _select(db, service, consumer, symbol, day, generation, data_version, known_
     return stream["id"], state, result["water"]
 
 
-def read_state(db_path, service, symbol, day, *, consumer="research", data_version=None, generation=None, known_at=None):
+def read_state(db_path, service, symbol, day, *, consumer="research", data_version=None, generation=None,
+               known_at=None, projected_only=False):
     with closing(_reader(db_path)) as db:
-        return _select(db, service, consumer, symbol, day, generation, data_version, known_at)[1]
+        return _select(db, service, consumer, symbol, day, generation, data_version, known_at, projected_only)[1]
+
+
+def _scan_fence(db_path, through):
+    path = Path(db_path)
+    if not path.is_file():
+        raise NoMinuteStream("尚未建立分钟研究状态")
+    # Serialize cursor advancement with projection commit, including equal wall-clock ticks.
+    # Only the existing local journal is opened. Historical journals with no publication clock remain readable.
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=30)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='minute_structure_scan_clock'").fetchone():
+            return False
+        _publish_ready(db)
+        bound = min(_clock(through), _projected_now().isoformat(timespec="microseconds"))
+        db.execute("INSERT INTO minute_structure_scan_clock VALUES(1,?) ON CONFLICT(id) DO UPDATE "
+                   "SET through=excluded.through WHERE excluded.through>through", (bound,))
+        return True
+
+
+def confirmed_changes(db_path, service, symbol, day, *, after, through, consumer="research"):
+    """Read observed transitions across generations, excluding initial and re-seeded baselines."""
+    if not _scan_fence(db_path, through):
+        return []
+    with closing(_reader(db_path)) as db:
+        stream = _stream(db, service, consumer, symbol, day)["id"]
+        start, end = _clock(after), _clock(through)
+        releases = db.execute(
+            "SELECT generation,water,state,MAX(available_at,consumed_at,projected_at) AS known_at "
+            "FROM minute_structure_snapshot JOIN minute_structure_publication USING(stream,generation,rule,water) "
+            "WHERE stream=? AND rule=? AND MAX(available_at,consumed_at,projected_at)>? "
+            "AND available_at<=? AND consumed_at<=? AND projected_at<>'' AND projected_at<=? ORDER BY known_at,generation,water",
+            (stream, RULE_VERSION, start, end, end, end))
+        changes = []
+        for release in releases:
+            gen, water = release["generation"], release["water"]
+            rows = db.execute(
+                "SELECT id,event FROM minute_structure_event WHERE stream=? AND generation=? AND rule=? AND water=? "
+                "AND json_extract(event,'$.causeKind')='change' AND json_extract(event,'$.layer') IN "
+                "('fractals','strokes','segments','centers','moves','strokeCenters','strokeMoves') "
+                "AND (json_extract(event,'$.beforeStatus')='confirmed' OR json_extract(event,'$.afterStatus')='confirmed') "
+                "ORDER BY id", (stream, gen, RULE_VERSION, water)).fetchall()
+            if not rows:
+                continue
+            current = json.loads(release["state"])
+            stored = db.execute(
+                "SELECT state FROM minute_structure_snapshot WHERE stream=? AND generation=? AND rule=? "
+                "AND water<? ORDER BY water DESC LIMIT 1", (stream, gen, RULE_VERSION, water)).fetchone()
+            prior = _restore(db, stream, gen, json.loads(stored[0]))
+            indices = {}
+            for row in rows:
+                event = json.loads(row["event"])
+                layer, obj = event["layer"], event["objectId"]
+                withdrawn = event["afterStatus"] != "confirmed"
+                if layer not in indices:
+                    indices[layer] = [{r["id"]: r for r in state["layers"][layer]} for state in (prior, current)]
+                old, new = indices[layer]
+                item = old[obj] if withdrawn else new[obj]
+                changes.append({"layer": layer, "objectId": obj, "confirmedAt": item["confirmed_at"],
+                                "before": structure_evidence(old.get(obj)), "after": structure_evidence(new.get(obj)),
+                                "operation": "withdrawn" if withdrawn else
+                                             "revised" if event["beforeStatus"] == "confirmed" else "confirmed",
+                                "knownAt": release["known_at"], "eventSeq": row["id"],
+                                "stateId": event["stateId"], "dataVersion": event["dataVersion"], "generation": gen})
+        return changes
 
 
 def read_events(db_path, service, symbol, day, *, consumer="research", data_version=None, generation=None,

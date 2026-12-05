@@ -1,0 +1,182 @@
+import { z } from "zod";
+import { defineTool } from "./tool.js";
+
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const instant = z.iso.datetime({ offset: true });
+const dimensions = ["news", "announcements", "policy", "sentiment", "fundamentals", "funds"] as const;
+const kinds = {
+  fractals: "分型",
+  strokes: "笔",
+  segments: "线段",
+  centers: "中枢",
+  moves: "走势",
+  strokeCenters: "笔级中枢",
+  strokeMoves: "笔级走势",
+};
+const operations = { confirmed: "确认", revised: "修订", withdrawn: "撤回" };
+const structureEvidence = z.partialRecord(z.enum(["id","kind","level","direction","status","lifecycle","start","end",
+  "confirmed_at","first_seen_at","updated_at","start_price","end_price","price","low","high","zd","zg","dd","gg"]),
+  z.union([z.string(), z.number(), z.null()]));
+const dimensionLabels = {
+  news: "新闻",
+  announcements: "公告",
+  policy: "政策",
+  sentiment: "情绪",
+  fundamentals: "基本面",
+  funds: "资金",
+};
+
+export const AUTOMATIC_TRIGGER = z.object({
+  id: digest,
+  ruleId: z.uuid(),
+  sourceObservationId: digest.nullable().optional(),
+  strategy: z.string().min(1).max(80),
+  mode: z.enum(["tushare", "offline"]),
+  signal: z.object({
+    eventId: digest,
+    instanceId: digest,
+    symbol: z.string().regex(/^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/),
+    tradeDate: z.iso.date(),
+    kind: z.enum(Object.keys(kinds) as (keyof typeof kinds)[]),
+    operation: z.enum(["confirmed", "revised", "withdrawn"]),
+    confirmedAt: instant,
+    knownAt: instant,
+    before: structureEvidence.nullable().optional(),
+    after: structureEvidence.nullable().optional(),
+    sourceRef: z.object({
+      objectId: z.string().min(1),
+      dataVersion: z.string().min(1),
+      stateId: digest,
+      generation: z.int().positive().optional(),
+      eventSeq: z.int().positive().optional(),
+      runId: digest.optional(),
+      ruleVersion: z.string().optional(),
+      archiveDay: z.iso.date().optional(),
+    }),
+    historicalReplay: z.boolean(),
+    triggerEligible: z.boolean(),
+  }),
+  frameworks: z
+    .array(
+      z.object({
+        instanceId: digest,
+        frameworkId: z.string(),
+        period: z.string(),
+        triggered: z.boolean(),
+        status: z.enum(["captured", "missing"]),
+        observationId: digest.optional(),
+      }),
+    )
+    .min(1)
+    .max(8),
+  dimensions: z
+    .array(
+      z.object({
+        dimension: z.enum(dimensions),
+        label: z.string(),
+        status: z.enum(["captured", "missing"]),
+        sources: z
+          .array(
+            z.object({
+              runId: z.string().min(1),
+              evidence: z.string().min(1),
+              source: z.string().min(1),
+              asOf: z.iso.date(),
+              summary: z.string().min(1),
+            }),
+          )
+          .max(3),
+      }),
+    )
+    .length(6),
+});
+export type AutomaticTrigger = z.infer<typeof AUTOMATIC_TRIGGER>;
+
+/** Date.parse truncates server microseconds. Preserve fractional digits for cutoff comparisons. */
+function nanos(value: string) {
+  const valid = instant.parse(value);
+  const fraction = /\.(\d+)/.exec(valid)?.[1] ?? "";
+  return BigInt(Date.parse(valid)) * 1_000_000n + BigInt(fraction.padEnd(9, "0").slice(3, 9));
+}
+
+export function afterTrigger(value: string, knownAt: string) {
+  return nanos(value) > nanos(knownAt);
+}
+
+export function validateTrigger(trigger: AutomaticTrigger) {
+  const { signal, frameworks, dimensions: evidence } = trigger;
+  const visibleDay = new Date(Date.parse(signal.knownAt) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const late = visibleDay > signal.tradeDate;
+  if (
+    afterTrigger(signal.confirmedAt, signal.knownAt) ||
+    visibleDay < signal.tradeDate ||
+    signal.historicalReplay !== late ||
+    signal.triggerEligible === signal.historicalReplay ||
+    new Set(evidence.map((d) => d.dimension)).size !== dimensions.length ||
+    evidence.some(
+      (d) =>
+        (d.status === "captured") !== Boolean(d.sources.length) ||
+        d.sources.some((s) => s.asOf > signal.tradeDate),
+    ) ||
+    new Set(frameworks.map((f) => f.instanceId)).size !== frameworks.length ||
+    frameworks.some(
+      (f) =>
+        f.triggered !== (f.instanceId === signal.instanceId) ||
+        (f.triggered && trigger.sourceObservationId != null && f.observationId !== trigger.sourceObservationId) ||
+        (f.status === "captured") !== Boolean(f.observationId),
+    )
+  ) {
+    throw new Error("自动研究触发证据的范围、时间或覆盖记录不一致。");
+  }
+  return trigger;
+}
+
+export function describeTrigger(t: AutomaticTrigger) {
+  const s = t.signal;
+  const selections = t.frameworks.map(
+    (f) =>
+      `${f.frameworkId} ${f.period}（${f.triggered ? "本次触发" : "随同研究"}，${f.status === "captured" ? "已冻结" : "缺少观察"}）`,
+  );
+  const evidence = t.dimensions.map((d) => {
+    const facts = d.sources.map(
+      (item) =>
+        `${item.asOf} ${item.source}，${item.summary}（原研究 ${item.runId}，原证据 ${item.evidence}）`,
+    );
+    return `${dimensionLabels[d.dimension]} · ${facts.length ? facts.join("。") : "触发时缺少已留存证据"}。`;
+  });
+  return [
+    `策略「${t.strategy}」在 ${s.symbol} 观察到${kinds[s.kind]}${operations[s.operation]}。对象 ${s.sourceRef.objectId}，确认时间 ${s.confirmedAt}，系统可见时间 ${s.knownAt}，行情版本 ${s.sourceRef.dataVersion}。`,
+    `选定框架包括${selections.join("、")}。随同研究的框架按其实际观察参与研判。`,
+    ...evidence,
+    "资金数据按原记录的指标、单位与范围读取。成交额表示成交规模，资金净流入须有对应的流入流出或净额记录。",
+  ]
+    .map((line) =>
+      line
+        .replaceAll("[", "〔")
+        .replaceAll("]", "〕")
+        .replace(/[\r\n]+/g, " "),
+    )
+    .join("\n\n");
+}
+
+export function automaticTriggerTool(payload: AutomaticTrigger) {
+  return defineTool({
+    name: "read_automatic_trigger",
+    kind: "data",
+    parallelSafe: true,
+    description: "读取本轮信号、选定框架及触发时已留存的六个研究维度。",
+    input: z.strictObject({}),
+    output: AUTOMATIC_TRIGGER,
+    async run() {
+      return {
+        payload,
+        summary: describeTrigger(payload),
+        provenance: {
+          source: "自动研究触发归档",
+          subject: payload.signal.symbol,
+          as_of: payload.signal.tradeDate,
+        },
+      };
+    },
+  });
+}

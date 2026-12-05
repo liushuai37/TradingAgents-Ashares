@@ -379,6 +379,7 @@ function App() {
                 key={id}
                 id={id}
                 view={tab}
+                evidenceId={params.get("evidence") || undefined}
                 refreshList={refreshList}
                 onRepeat={newTask}
                 onCreate={created}

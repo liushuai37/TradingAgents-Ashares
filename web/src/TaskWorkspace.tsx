@@ -24,6 +24,7 @@ import type {
 } from "../../src/web/evidence";
 import { EvidencePanel } from "./EvidencePanel";
 import { RunFrameworkEvidence } from "./frameworks/RunFrameworkEvidence";
+import { AutomaticTriggerEvidence } from "./frameworks/AutomaticTriggerEvidence";
 import { methodForSeries } from "./method-overlays";
 import { ReportPreview, ReportView } from "./ReportView";
 import { ResearchFlow } from "./ResearchFlow";
@@ -199,12 +200,14 @@ function EvidenceDetail({
 export function TaskWorkspace({
   id,
   view,
+  evidenceId,
   refreshList,
   onRepeat,
   onCreate,
 }: {
   id: string;
   view: TaskView;
+  evidenceId?: string;
   refreshList: () => void;
   onRepeat: (input: ResearchInput) => void;
   onCreate: (task: Task) => void;
@@ -226,6 +229,18 @@ export function TaskWorkspace({
     retry,
   } = useResearch(id, refreshList);
   const [detail, setDetail] = useState("");
+  const linkedEvidence = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!evidenceId) {
+      linkedEvidence.current = undefined;
+      return;
+    }
+    if (linkedEvidence.current !== evidenceId && events.some(({ event }) =>
+      event.type === "tool.completed" && event.evidence === evidenceId)) {
+      linkedEvidence.current = evidenceId;
+      setDetail(evidenceId);
+    }
+  }, [events, evidenceId]);
   const [selected, setSelected] = useState<string>();
   const chartRegion = useRef<HTMLDivElement>(null);
   const wantsChartFocus = useRef(false);
@@ -264,6 +279,7 @@ export function TaskWorkspace({
       </p>
     );
   const info = task.input;
+  const { automaticEventId, ...manualInput } = info;
   const question = info.question || "原问题未记录";
   const completedAt = events.findLast(({ event }) => event.type === "turn.completed")?.ts;
   const endedWithoutReport = task.status === "failed" || task.status === "cancelled";
@@ -317,7 +333,7 @@ export function TaskWorkspace({
           <button
             type="button"
             className="repeat-button"
-            onClick={() => onRepeat({ ...info, workflowId: info.workflowId ?? task.config?.workflow?.id })}
+            onClick={() => onRepeat({ ...manualInput, workflowId: info.workflowId ?? task.config?.workflow?.id })}
           >
             <ReloadOutlined />
             复用研究条件
@@ -574,6 +590,10 @@ export function TaskWorkspace({
             )}
           </div>
         ))}
+      {(view === "report" || view === "overview") && task.sessionId && automaticEventId && (
+        <AutomaticTriggerEvidence sessionId={task.sessionId} runId={task.id} eventId={automaticEventId}
+          asOf={info.date} mode={info.mode} symbol={info.symbol} />
+      )}
       {view === "report" && report && (
         <RunFrameworkEvidence
           key={id}

@@ -80,7 +80,7 @@ function* nextTool(step: WorkflowStep, results: ToolOutcome[], permitted: boolea
   yield { type: "finish", reason: "tool-calls", usage };
 }
 
-async function* reportStream(
+export async function* reportStream(
   remote: ModelClient,
   request: ModelRequest,
   signal?: AbortSignal,

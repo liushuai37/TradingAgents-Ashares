@@ -128,25 +128,28 @@ def prepare(store, data):
                 value = registry.get(item["frameworkId"]).observe_at_or_before(item["stateId"], data["date"])
             except KeyError as exc:
                 raise HTTPException(409, str(exc.args[0])) from exc
-        raw = canonical(value)
-        digest = hashlib.sha256(raw).hexdigest()
-        header = {k: value[k] for k in (
-            "stateId", "frameworkId", "runId", "symbol", "variant", "t0", "actualStart", "asOf", "samplingPeriod",
-            "parameters", "dataVersion", "ruleVersion", "morphologyVersion", "viewerUrl", "summary", "tradeDate",
-            "generation", "availableAt", "consumedAt", "coverage", "status", "barCount",
-            "lastMinuteEndAt", "continuityCount", "internalMissingSlotCount", "hasInternalGaps",
-        ) if k in value}
-        captures.append((instance_id, digest, zlib.compress(raw, level=3), header))
+        captures.append(pack_observation(instance_id, value))
     return captures
 
 
-def attach(conn, task, captures, retry_of=None):
+def pack_observation(instance_id, value):
+    raw = canonical(value)
+    header = {k: value[k] for k in (
+        "stateId", "frameworkId", "runId", "symbol", "variant", "t0", "actualStart", "asOf", "samplingPeriod",
+        "parameters", "dataVersion", "ruleVersion", "morphologyVersion", "viewerUrl", "summary", "tradeDate",
+        "generation", "availableAt", "consumedAt", "coverage", "status", "barCount",
+        "lastMinuteEndAt", "continuityCount", "internalMissingSlotCount", "hasInternalGaps",
+    ) if k in value}
+    return instance_id, hashlib.sha256(raw).hexdigest(), zlib.compress(raw, level=3), header
+
+
+def attach(conn, task, captures, retry_of=None, *, require_enabled=True):
     if retry_of:
         for row in conn.execute(select(bindings).where(bindings.c.task == retry_of)).mappings().all():
             conn.execute(insert(bindings).values({**row, "task": task}))
         return
     for ordinal, (instance, digest, payload, header) in enumerate(captures):
-        if not conn.scalar(select(instances.c.enabled).where(instances.c.id == instance)):
+        if require_enabled and not conn.scalar(select(instances.c.enabled).where(instances.c.id == instance)):
             raise HTTPException(409, "所选框架在提交前已停用。")
         if conn.scalar(select(observations.c.id).where(observations.c.id == digest)) is None:
             conn.execute(insert(observations).values(id=digest, payload=payload))
@@ -178,6 +181,10 @@ def stored_observation(session_id: str, run_id: str, instance_id: str, request: 
                            .where(bindings.c.task == run_id, bindings.c.instance == instance_id)).first()
     if row is None:
         raise HTTPException(404, "此轮研究未保存该框架观察。")
+    return decode_observation(row)
+
+
+def decode_observation(row):
     try:
         raw = zlib.decompress(row.payload)
         if hashlib.sha256(raw).hexdigest() != row.id:

@@ -128,6 +128,7 @@ def request_hash(data, retry_of, session_id=None):
 
 class Store:
     def __init__(self, url):
+        from . import automatic_research, research_notifications  # Register trigger and notification tables in workers.
         from . import cockpit_archive  # Register retained dashboard observations for standalone workers.
         from . import framework_instances  # Register run evidence tables in standalone workers too.
         from .portfolio import allow_unlinked_fills
@@ -238,7 +239,7 @@ class Store:
             return self._duplicate(conn, key, request_hash(data, retry_of, session_id))
 
     def enqueue(self, data, config, key=None, retry_of=None, *, session_id=None):
-        from .framework_instances import attach, prepare
+        from .framework_instances import prepare
 
         if session_id and retry_of:
             raise HTTPException(422, "重试任务的会话由原任务确定。")
@@ -250,55 +251,63 @@ class Store:
         else:
             captures = []
         with self._write() as conn:
-            existing = self._duplicate(conn, key, fingerprint)
-            if existing:
-                return existing
-            job_id = str(uuid4())
-            root_id = job_id
-            if retry_of:
-                original = self._task(conn, retry_of)
-                if not original:
-                    raise HTTPException(404, "研究任务不存在")
-                if original["status"] not in ("failed", "cancelled"):
-                    raise HTTPException(409, "仅失败或已取消的任务可以重试。")
-                if data != original["input"]:
-                    raise HTTPException(409, "重试必须复用原任务输入。")
-                session_id = original["sessionId"]
-                root_id = original["rootId"]
-                if original["config"] is not None:
-                    config = original["config"]
-            created = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-            if session_id:
-                session = conn.execute(self._sessions().where(research_sessions.c.id == session_id)).mappings().first()
-                if session is None:
-                    raise HTTPException(404, "研究会话不存在")
-                if session["archivedAt"]:
-                    raise HTTPException(409, "已归档的研究会话仅供查询。")
-                previous = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
-                                        .order_by(session_runs.c.number.desc()).limit(1)).mappings().first()
-                if any(not data.get(k) or session[k] != data[k] for k in ("symbol", "mode")):
-                    raise HTTPException(409, "研究对象和数据来源须与原会话一致。")
-                self._expire(conn, self._now(conn))
-                active = conn.scalar(select(session_runs.c.task).select_from(session_runs.join(tasks))
-                                     .where(session_runs.c.session_id == session_id,
-                                            tasks.c.status.in_(("queued", *ACTIVE))).limit(1))
-                if active:
-                    raise HTTPException(409, "该会话已有待执行或执行中的任务。")
-                if not retry_of and previous and previous["config"] is not None:
-                    config = previous["config"]
-            else:
-                session_id = self._create_session(conn, data, created)
-            conn.execute(insert(tasks).values(id=job_id, status="queued", input=data, config=config,
-                         created_at=created, root_id=root_id, retry_of=retry_of, request_key=key,
-                         request_hash=fingerprint))
-            self._link_run(conn, session_id, job_id)
-            self._record_state(conn, job_id, "queued", created)
-            if data.get("cockpitSnapshotId"):
-                from .cockpit_archive import bind_snapshot
-                bind_snapshot(conn, job_id, data)
-            if captures or retry_of:
-                attach(conn, job_id, captures, retry_of)
-            return self._task(conn, job_id)
+            return self._enqueue(conn, data, config, key, fingerprint, captures, retry_of, session_id)
+
+    def _enqueue(self, conn, data, config, key, fingerprint, captures, retry_of=None, session_id=None, *, source="MANUAL"):
+        """Persist one run in the caller's transaction, including its already selected observations."""
+        from .framework_instances import attach
+        existing = self._duplicate(conn, key, fingerprint)
+        if existing:
+            return existing
+        job_id = str(uuid4())
+        root_id = job_id
+        if retry_of:
+            original = self._task(conn, retry_of)
+            if not original:
+                raise HTTPException(404, "研究任务不存在")
+            if original["status"] not in ("failed", "cancelled"):
+                raise HTTPException(409, "仅失败或已取消的任务可以重试。")
+            if data != original["input"]:
+                raise HTTPException(409, "重试必须复用原任务输入。")
+            session_id = original["sessionId"]
+            root_id = original["rootId"]
+            if original["config"] is not None:
+                config = original["config"]
+        created = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        if session_id:
+            session = conn.execute(self._sessions().where(research_sessions.c.id == session_id)).mappings().first()
+            if session is None:
+                raise HTTPException(404, "研究会话不存在")
+            if session["archivedAt"]:
+                raise HTTPException(409, "已归档的研究会话仅供查询。")
+            previous = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
+                                    .order_by(session_runs.c.number.desc()).limit(1)).mappings().first()
+            if any(not data.get(k) or session[k] != data[k] for k in ("symbol", "mode")):
+                raise HTTPException(409, "研究对象和数据来源须与原会话一致。")
+            self._expire(conn, self._now(conn))
+            active = conn.scalar(select(session_runs.c.task).select_from(session_runs.join(tasks))
+                                 .where(session_runs.c.session_id == session_id,
+                                        tasks.c.status.in_(("queued", *ACTIVE))).limit(1))
+            if active:
+                raise HTTPException(409, "该会话已有待执行或执行中的任务。")
+            if not retry_of and previous and previous["config"] is not None:
+                config = previous["config"]
+        else:
+            session_id = self._create_session(conn, data, created, source=source)
+        conn.execute(insert(tasks).values(id=job_id, status="queued", input=data, config=config,
+                     created_at=created, root_id=root_id, retry_of=retry_of, request_key=key,
+                     request_hash=fingerprint))
+        self._link_run(conn, session_id, job_id)
+        self._record_state(conn, job_id, "queued", created)
+        if data.get("cockpitSnapshotId"):
+            from .cockpit_archive import bind_snapshot
+            bind_snapshot(conn, job_id, data)
+        if captures or retry_of:
+            attach(conn, job_id, captures, retry_of, require_enabled=source != "AUTO_SIGNAL")
+        if retry_of and data.get("automaticEventId"):
+            from .research_notifications import inherit_notification
+            inherit_notification(conn, retry_of, job_id)
+        return self._task(conn, job_id)
 
     def claim(self):
         with self._write() as conn:

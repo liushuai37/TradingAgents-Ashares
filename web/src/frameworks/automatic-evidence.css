@@ -1,0 +1,21 @@
+.trigger-facts {
+  overflow-wrap: anywhere;
+}
+
+.trigger-facts small {
+  display: block;
+  color: var(--muted);
+}
+
+.trigger-dimensions div {
+  display: grid;
+  grid-template-columns: max(5em, 12%) 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.trigger-dimensions dd,
+.trigger-dimensions ul {
+  margin: 0;
+}

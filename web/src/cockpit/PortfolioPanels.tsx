@@ -4,6 +4,7 @@ import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
 import {
   type CockpitPortfolio,
+  type AccountMode,
   type CockpitStock,
   momentText,
   numberText,
@@ -47,12 +48,13 @@ function Facts({ values }: { values: [string, string][] }) {
     </dl>
   );
 }
-function researchHref(symbol: string) {
-  return "#" + new URLSearchParams({ view: "monitor", symbol });
+function researchHref(symbol: string, mode: AccountMode) {
+  return "#" + new URLSearchParams({ view: "monitor", symbol, mode });
 }
 
 export function StockCarousel({
   stocks,
+  mode,
   title,
   asOf,
   alerts = [],
@@ -61,6 +63,7 @@ export function StockCarousel({
   pending = false,
 }: {
   stocks: CockpitStock[];
+  mode: AccountMode;
   title: string;
   asOf?: string;
   alerts?: CockpitPortfolio["alerts"];
@@ -152,7 +155,7 @@ export function StockCarousel({
             </div>
           )}
           <div className="cp-stock-head">
-            <a href={researchHref(stock.symbol)}>
+            <a href={researchHref(stock.symbol, mode)}>
               {stock.name && stock.name + " · "}
               {stock.symbol} ↗
             </a>
@@ -246,7 +249,7 @@ export function StockCarousel({
             </details>
           )}
           <nav className="monitor-links">
-            <a href={researchHref(stock.symbol)}>进入个股驾驶舱</a>
+            <a href={researchHref(stock.symbol, mode)}>进入个股驾驶舱</a>
             <a href={sessionHref({ symbol: stock.symbol, asOf })}>研究会话</a>
             {allowEdit && !stock.required && stock.watchlisted && (
               <button type="button" disabled={pending} onClick={() => onRemove?.(stock.symbol)}>
@@ -328,7 +331,7 @@ export function PortfolioPanels({
           <ul className="cp-alerts">
             {data.alerts.map((r, i) => (
               <li key={[r.symbol, r.kind, r.at, i].join("-")}>
-                <a href={researchHref(r.symbol)}>{r.symbol}</a>　{r.message}{" "}
+                <a href={researchHref(r.symbol, data.mode)}>{r.symbol}</a>　{r.message}{" "}
                 {r.at && <small>{momentText(r.at)}</small>}
               </li>
             ))}
@@ -340,9 +343,10 @@ export function PortfolioPanels({
       <section className="paper monitor-panel cp-panel">
         <h2>股票监控</h2>
         <div className="cp-stocks">
-          <StockCarousel stocks={data.holdings} title="持仓股票" asOf={data.asOf} alerts={data.alerts} />
+          <StockCarousel stocks={data.holdings} mode={data.mode} title="持仓股票" asOf={data.asOf} alerts={data.alerts} />
           <StockCarousel
             stocks={data.watchlist}
+            mode={data.mode}
             title="其他关注股票"
             asOf={data.asOf}
             alerts={data.alerts}

@@ -19,6 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from .comparisons import save_comparison, validate_research_comparison
+from .automatic_research import monitor_automatic, router as automatic_router
+from .research_notifications import monitor_notifications, router as notification_router
 from .chart_layers import router as chart_router
 from .cockpit_archive import router as cockpit_archive_router
 from .cockpit_market import router as cockpit_market_router
@@ -128,6 +130,8 @@ async def lifespan(app):
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
         position_watch = asyncio.create_task(run_monitor(store, stop))
         minute_watch = asyncio.create_task(monitor_minutes(store, stop))
+        automatic_watch = asyncio.create_task(monitor_automatic(store, stop))
+        notifications = asyncio.create_task(monitor_notifications(store, stop))
         watch = RotationWatchService(store, run_data_cli, enabled=os.getenv("RESEARCH_ROTATION_WATCH_ENABLED", "1") != "0")
         app.state.rotation_watch = watch
         watch_task = asyncio.create_task(watch.run())
@@ -137,7 +141,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch, minute_watch)
+            await asyncio.gather(reaper, watch_task, position_watch, minute_watch, automatic_watch, notifications)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -150,6 +154,8 @@ app.add_middleware(ServiceRequestLog)
 app.include_router(service_log_router)
 app.include_router(settings_router)
 app.include_router(chart_router)
+app.include_router(automatic_router)
+app.include_router(notification_router)
 app.include_router(cockpit_archive_router)
 app.include_router(cockpit_market_router)
 app.include_router(cockpit_portfolio_router)

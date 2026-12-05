@@ -5,6 +5,7 @@ import { DailyCollectionMonitor } from "./DailyCollectionMonitor";
 import { Cockpit } from "./cockpit/Cockpit";
 import { shanghaiToday } from "./dataset-query";
 import { MinuteResearch } from "./frameworks/MinuteResearch";
+import { AutomaticResearch } from "./frameworks/AutomaticResearch";
 import { parseRecovery } from "./frameworks/minute-route";
 import { StockFrameworkInstances } from "./frameworks/StockFrameworkInstances";
 import { StockFrameworkPanel } from "./frameworks/StockFrameworkPanel";
@@ -30,7 +31,13 @@ type Experiment = {
 };
 
 function stockHref(symbol: string) {
-  return `#${new URLSearchParams({ view: "monitor", symbol })}`;
+  const mode = currentMode();
+  return `#${new URLSearchParams({ view: "monitor", symbol, mode })}`;
+}
+
+function currentMode() {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.hash.slice(1)).get("mode") === "offline"
+    ? "offline" : "tushare";
 }
 
 function CollectionDetails() {
@@ -174,6 +181,7 @@ function StockWorkspace({ symbol }: { symbol: string }) {
         </nav>
       </section>
       <StockFrameworkInstances symbol={symbol} />
+      <AutomaticResearch symbol={symbol} initialMode={currentMode()} />
       <StockFrameworkPanel symbol={symbol} />
       <MinuteResearch
         symbol={symbol}

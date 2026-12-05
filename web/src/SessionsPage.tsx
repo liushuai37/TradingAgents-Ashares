@@ -24,6 +24,7 @@ function sessionSource(source: string) {
     (
       {
         MANUAL: "手动发起",
+        AUTO_SIGNAL: "自动研究信号",
         TRADE_IMPORT: "成交补录",
         SIGNAL: "信号触发",
         SIGNAL_TRIGGER: "信号触发",
