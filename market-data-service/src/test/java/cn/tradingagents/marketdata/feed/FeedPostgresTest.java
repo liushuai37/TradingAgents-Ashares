@@ -65,6 +65,18 @@ class FeedPostgresTest {
                             Map<String,Object> v=Map.of("exchange",params.get("exchange").asText(),"cal_date",d.format(FeedTask.BASIC),"is_open","0");
                             items.add(fields.stream().map(v::get).toList());
                         }
+                    }else if(MarketCloseRequests.DATASETS.contains(api) && params.has("trade_date") && !params.has("ts_code")){
+                        if(params.size()!=1) throw new IllegalArgumentException("Unexpected close scope");
+                        String date=params.get("trade_date").asText();
+                        if(date.equals("19980105"))
+                            return res.sendString(Mono.just("{\"code\":504,\"msg\":\"sensitive provider message\",\"data\":null}")).then();
+                        if(api.equals("stk_limit")) return res.sendString(Mono.just(mapper.writeValueAsString(
+                                Map.of("code",0,"data",Map.of("fields",fields,"items",items,"has_more",true))))).then();
+                        if(api.equals("daily")) for(String code:List.of("603112.SH","900901.SH","603113.SH")){
+                            Map<String,Object> prices=Map.of("ts_code",code,"trade_date",date,"open",3,"high",4,"low",2,
+                                    "close",3,"pre_close",2,"amount",30,"vol",10);
+                            items.add(fields.stream().map(prices::get).toList());
+                        }
                     }else if(DragonDisclosures.supports(api)){
                         if (!params.has("trade_date") || params.has("start_date")) throw new IllegalArgumentException("wrong day selector");
                         if (symbol.equals("601398.SH")) {
@@ -116,13 +128,16 @@ class FeedPostgresTest {
         return fixture(groupBudget,port,D);
     }
     Fixture fixture(int groupBudget,int port,LocalDate historyStart){
+        return fixture(groupBudget,port,historyStart,List.of("601398.SH"));
+    }
+    Fixture fixture(int groupBudget,int port,LocalDate historyStart,List<String> symbols){
         String id="mock-"+UUID.randomUUID().toString().substring(0,8);
         var endpoint=URI.create("http://127.0.0.1:"+port);
         Set<String> apis=FeedTask.FIELDS.keySet();
         var a=new FeedProperties.Account("MOCK_A",endpoint,id,apis,1,20,100,groupBudget,100,Map.of());
         var b=new FeedProperties.Account("MOCK_B",endpoint,id,apis,1,20,100,groupBudget,100,Map.of());
         var aliases=Map.of(id+"a",a,id+"b",b);
-        var config=new FeedProperties(true,id,endpoint,true,3,4,1048576,3,historyStart,List.of("601398.SH"),"end",aliases,List.of(),Map.of());
+        var config=new FeedProperties(true,id,endpoint,true,3,4,1048576,3,historyStart,symbols,"end",aliases,List.of(),Map.of());
         var env=new MockEnvironment().withProperty("MOCK_A","mock-a").withProperty("MOCK_B","mock-b");
         return new Fixture(new FeedQueue(db,new org.springframework.transaction.support.TransactionTemplate(manager),config,
                 aliases.keySet().stream().sorted().toList()),new FeedScheduler(config,publisher,db,manager,mapper,env,
@@ -139,6 +154,144 @@ class FeedPostgresTest {
             assertEquals(List.of("N","Y"), db.queryForList("""
                     select slot from md.feed_job where source=? and api='index_member_all' and scope='601398.SH' order by slot
                     """,String.class,f.config.source()));
+        }
+    }
+    @Test void closePacketUsesSameQueueFiltersDirectoryPreservesConflictsAndPinsReceiptTime() {
+        try(var f=fixture(18)){
+            String source=f.config.source(),symbol="603112.SH";
+            LocalDate day=D.minusMonths(1);
+            Instant now=day.atTime(17,0).atZone(FeedTask.SHANGHAI).toInstant();
+            var requests=new MarketCloseRequests(f.queue,mapper);
+            publisher.publish(source,"stock_basic",List.of(Map.of("ts_code",symbol,"list_date","20000101","exchange","SSE","list_status","L")));
+            publisher.publish(source,"daily",List.of(Map.of("ts_code",symbol,"trade_date",day.toString(),"open","3","high","4",
+                    "low","2","close","3","ah_vol","5")));
+            var first=requests.submit("daily",day,now);
+            String id=(String)first.get("requestId");
+            assertEquals(first,requests.submit("daily",day,now));
+            assertEquals("queued",first.get("state"));
+            f.scheduler.processOne(false,D.atTime(18,0),f.client);
+            var result=requests.read("daily",day,id);
+            assertEquals("complete",result.get("state"),result.toString());
+            assertEquals(3,result.get("receivedRows")); assertEquals(1,result.get("rowCount"));
+            assertEquals(2,result.get("excludedRows"));
+            var sh=((JsonNode)result.get("venueCounts")).get("SH");
+            assertEquals(1,sh.get("unmatched").asInt()); assertFalse(sh.get("catalogVerified").asBoolean());
+            var merged=db.queryForObject("select canonical::text from md.fact_head where dataset='daily' and symbol=? and trade_date=?",
+                    String.class,symbol,day);
+            assertTrue(merged.contains("ah_vol") && merged.contains("pre_close"));
+            assertEquals(0,db.queryForObject("select count(*) from md.fact_head where dataset='daily' and symbol in ('900901.SH','603113.SH') and trade_date=?",Integer.class,day));
+            var next=requests.submit("daily",day,now.plusSeconds(3600));
+            f.scheduler.processOne(false,D.atTime(18,2),f.client);
+            var again=requests.read("daily",day,(String)next.get("requestId"));
+            assertEquals(result.get("dataVersion"),again.get("dataVersion"));
+            assertTrue(Instant.parse((String)again.get("availableAt")).isAfter(Instant.parse((String)result.get("availableAt"))));
+            // Another source already published a conflicting close. Preserve its fact and the previous receipt.
+            publisher.publish(source,"daily",List.of(Map.of("ts_code",symbol,"trade_date",day.toString(),"open","3","high","4","low","2","close","4")));
+            requests.submit("daily",day,now.plusSeconds(7200));
+            f.scheduler.processOne(false,D.atTime(18,3),f.client);
+            assertEquals("failed",requests.read("daily",day,null).get("state"));
+            assertEquals(result,requests.read("daily",day,id));
+            assertEquals("4",db.queryForObject("select canonical->>'close' from md.fact_head where dataset='daily' and symbol=? and trade_date=?",
+                    String.class,symbol,day));
+            requests.submit("stk_limit",day,now);
+            f.scheduler.processOne(false,D.atTime(18,4),f.client);
+            assertEquals("truncated_unsplittable",requests.read("stk_limit",day,null).get("reason"));
+            requests.submit("suspend_d",day,now);
+            f.scheduler.processOne(false,D.atTime(18,5),f.client);
+            var empty=requests.read("suspend_d",day,null);
+            assertEquals("complete",empty.get("state")); assertEquals(0,empty.get("rowCount"));
+        }
+    }
+
+    @Test void closeBackfillWorkerLeavesOrdinaryAndPreexistingJobsQueued() {
+        try(var f=fixture(10)) {
+            var normal=new FeedTask(f.config.source(),"daily","601398.SH",D,D,"","eod",1);
+            f.queue.add(normal);
+            assertNull(f.queue.claim(false,D,true));
+            var batch=new MarketCloseRequests(f.queue,mapper);
+            batch.submit("daily",D,D.atTime(17,0).atZone(FeedTask.SHANGHAI).toInstant());
+            var lease=f.queue.claim(false,D,true);
+            assertNotNull(lease); assertTrue(lease.task().marketClose());
+            assertEquals("ready",db.queryForObject("select state from md.feed_job where job_key=?",String.class,normal.key()));
+            assertNull(f.queue.claim(false,D)); // A normal worker cannot overtake the multi-stock response.
+            f.queue.fail(lease,TuShareFeed.Failure.INVALID,0);
+            assertEquals(normal,f.queue.claim(false,D).task());
+        }
+    }
+    @Test void directoryProofUsesActualListingPacketsAndIgnoresStaleDatabaseMembers() {
+        try(var f=fixture(40)) {
+            LocalDate day=D.minusMonths(3);
+            var source=f.config.source();
+            var requests=new MarketCloseRequests(f.queue,mapper);
+            var listing=Map.of("ts_code","920601.BJ","list_date","20200101","exchange","BSE","list_status","L");
+            for(int round=0;round<=1;round++) {
+                var snapshot=day.plusDays(round);
+                for(String status:List.of("L","P","D")) {
+                    var task=new FeedTask(source,"stock_basic","BSE:"+status,snapshot,snapshot,"",snapshot.toString(),8);
+                    f.queue.add(task);
+                    var lease=f.queue.claim(false,D);
+                    assertEquals(task,lease.task());
+                    publisher.publish(source,"stock_basic",round==0 && status.equals("L") ? List.of(listing) : List.of(),
+                            ()->f.queue.complete(lease,()->{}));
+                }
+                var now=snapshot.atTime(17,0).atZone(FeedTask.SHANGHAI).toInstant();
+                var request=requests.submit("suspend_d",day,now);
+                f.scheduler.processOne(false,D.atTime(18,0),f.client);
+                var result=requests.read("suspend_d",day,(String)request.get("requestId"));
+                assertEquals("complete",result.get("state"));
+                var bj=((JsonNode)result.get("venueCounts")).get("BJ");
+                assertTrue(bj.get("listed").asInt()>=1);
+                assertEquals(round==0,bj.get("catalogVerified").asBoolean());
+            }
+        }
+    }
+    @Test void fullMarketPlannerUsesTheLatestClosedSessionAndReusesOperatorRequestsAfterRestart() {
+        LocalDate day=LocalDate.of(2000,1,3), prior=day.minusDays(3);
+        try(var f=fixture(40,upstream.port(),prior,List.of("*"))) {
+            publisher.publish(f.config.source(),"trade_cal",List.of(
+                Map.of("exchange","SSE","cal_date",prior.toString(),"is_open","1"),
+                Map.of("exchange","SSE","cal_date",day.toString(),"is_open","1"),
+                Map.of("exchange","SSE","cal_date",day.plusDays(1).toString(),"is_open","0")));
+            var planner=new FeedPlanner(f.queue,publisher);
+            planner.plan(day.atTime(16,4));
+            String count="select count(*) from md.feed_job where source=? and scope='A_SHARES' and from_day=?";
+            assertEquals(3,db.queryForObject(count,Integer.class,f.config.source(),prior));
+            assertEquals(0,db.queryForObject(count,Integer.class,f.config.source(),day));
+            var requests=new MarketCloseRequests(f.queue,mapper);
+            var manual=requests.submit("daily",day,day.atTime(18,0).atZone(FeedTask.SHANGHAI).toInstant());
+            planner.plan(day.atTime(18,1));
+            new FeedPlanner(f.queue,publisher).plan(day.plusDays(1).atTime(17,0));
+            assertEquals(3,db.queryForObject(count,Integer.class,f.config.source(),day));
+            assertEquals(0,db.queryForObject(count,Integer.class,f.config.source(),day.plusDays(1)));
+            assertEquals(manual,requests.read("daily",day,null));
+            // An operator in another UTC hour joins an already queued scheduled close.
+            var scheduled=requests.read("suspend_d",day,null);
+            assertEquals(scheduled,requests.submit("suspend_d",day,day.atTime(20,0).atZone(FeedTask.SHANGHAI).toInstant()));
+        }
+    }
+    @Test void diagnoseAndRetryTransientCloseWithoutMutatingOldResult() {
+        try(var f=fixture(25)){
+            var q=new MarketCloseRequests(f.queue,mapper);
+            var day=LocalDate.of(1998,1,5);
+            var now=day.atTime(17,0).atZone(FeedTask.SHANGHAI).toInstant();
+            String parent=(String)q.submit("daily",day,now).get("requestId");
+            assertThrows(IllegalArgumentException.class,()->q.submit("daily",day,now,parent));
+            for(int n=0;n<f.config.maxAttempts();n++) {
+                db.update("update md.feed_job set due_at=now() where source=? and state='ready'",f.config.source());
+                f.scheduler.processOne(false,D.atTime(18,0),f.client);
+            }
+            var failed=q.read("daily",day,parent);
+            assertEquals("failed",failed.get("state"));
+            assertEquals("transient",failed.get("reason"));
+            assertEquals("provider",failed.get("failureStage"));
+            assertEquals("provider_code_504",failed.get("failureDetail"));
+            assertFalse(failed.toString().contains("sensitive"));
+            assertThrows(IllegalArgumentException.class,()->q.submit("suspend_d",day,now,parent));
+            assertThrows(IllegalArgumentException.class,()->q.submit("daily",day.minusDays(1),now,parent));
+            var retry=q.submit("daily",day,now,parent);
+            assertEquals("queued",retry.get("state")); assertNotEquals(parent,retry.get("requestId"));
+            assertEquals(retry,q.submit("daily",day,now,parent));
+            assertEquals(failed,q.read("daily",day,parent));
         }
     }
     @Test void auditReceiptsRetainEmptyResultsAndPinIndependentHourlyRequests() {

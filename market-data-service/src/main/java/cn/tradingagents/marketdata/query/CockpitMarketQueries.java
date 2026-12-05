@@ -45,8 +45,9 @@ public class CockpitMarketQueries {
         result.put("availableAt",head.get("visibility_observed_at")==null ? null :
                    ((java.sql.Timestamp)head.get("visibility_observed_at")).toInstant().toString());
         bind.addValue("w",head.get("release_id")==null ? -1L : head.get("release_id"));
-        result.put("calendar",sql.queryForList(DATES+" SELECT venue,d::text,prior::text,is_open FROM dates ORDER BY venue",bind));
+        result.put("calendar",sql.queryForList(DATES+" SELECT venue,d::text,prior::text,is_open,prior_source FROM dates ORDER BY venue",bind));
         result.put("daily",sql.queryForList(UNIVERSE+DAILY,bind));
+        result.put("closeReceipts",sql.queryForList(DATES+CLOSE_RECEIPTS,bind));
         result.put("minutes",sql.queryForList(UNIVERSE+MINUTE_SOURCE+MINUTES,bind));
         result.put("latest",sql.queryForList(UNIVERSE+MINUTE_SOURCE+LATEST,bind));
         result.put("indices",sql.queryForList(DATES+INDICES,bind));
@@ -54,18 +55,30 @@ public class CockpitMarketQueries {
         return result;
     }
 
-    // Only a published pretrade_date identifies the comparable session. A stale available bar is not a prior session.
+    // Published trades on consecutive calendar dates also prove adjacency; never jump over an unobserved date.
     private static final String DATES="""
-      WITH dates AS (
+      WITH observed_days AS (
+        SELECT DISTINCT ex.venue,r.trade_date FROM md.market_close_receipt r
+        CROSS JOIN (VALUES('SH'),('SZ'),('BJ')) ex(venue)
+        WHERE dataset='daily' AND trade_date BETWEEN CAST(:day AS date)-1 AND CAST(:day AS date)
+          AND available_at<=:known AND release_id<=:w AND epoch=(SELECT epoch FROM md.publish_head WHERE singleton)
+          AND (r.venue_counts->ex.venue->>'included')::integer>0
+      ), dates AS (
         SELECT ex.venue,CAST(:day AS date) d,
-               CASE WHEN NOT c.is_retracted THEN (c.payload->>'pretrade_date')::date END prior,
-               CASE WHEN NOT c.is_retracted THEN c.payload->>'is_open'='1' END is_open
+               coalesce((c.payload->>'pretrade_date')::date,
+                   CASE WHEN o.trade_date IS NOT NULL AND coalesce(c.payload->>'is_open','1')='1' THEN p.trade_date END) prior,
+               coalesce(c.payload->>'is_open'='1', CASE WHEN o.trade_date IS NOT NULL THEN true END) is_open,
+               CASE WHEN c.payload->>'pretrade_date' IS NOT NULL THEN 'trade_cal'
+                    WHEN o.trade_date IS NOT NULL AND p.trade_date IS NOT NULL AND coalesce(c.payload->>'is_open','1')='1'
+                    THEN 'consecutive_traded_dates' END prior_source
         FROM (VALUES('SH','SSE'),('SZ','SZSE'),('BJ','BSE')) ex(venue,exchange)
         LEFT JOIN LATERAL (
           SELECT payload,is_retracted FROM md.source_projection
           WHERE endpoint='trade_cal' AND symbol=ex.exchange AND trade_date=:day AND release_id<=:w
           ORDER BY release_id DESC LIMIT 1
-        ) c ON true
+        ) c ON NOT c.is_retracted
+        LEFT JOIN observed_days o ON o.venue=ex.venue AND o.trade_date=CAST(:day AS date)
+        LEFT JOIN observed_days p ON p.venue=ex.venue AND p.trade_date=CAST(:day AS date)-1
       )
       """;
     // Use the registered in-market A-share population at each observation date; exclude B shares, test codes and indices.
@@ -98,7 +111,9 @@ public class CockpitMarketQueries {
     private static final String DAILY="""
       , facts AS (
         SELECT u.*,CASE WHEN NOT q.is_retracted THEN q.payload END bar,
-               (NOT cv.conflict AND cv.status='suspended') susp,CASE WHEN NOT t.is_retracted THEN t.payload END lim
+               CASE WHEN s.seen>0 THEN coalesce(s.full_day,false)
+                    ELSE coalesce(NOT cv.conflict AND cv.status='suspended',false) END susp,
+               CASE WHEN NOT t.is_retracted THEN t.payload END lim
         FROM universe u LEFT JOIN LATERAL (
           SELECT payload,is_retracted FROM md.source_projection WHERE endpoint='daily' AND symbol=u.symbol
           AND trade_date=u.d AND release_id<=:w AND (NOT u.today OR :afterClose) ORDER BY release_id DESC LIMIT 1
@@ -106,6 +121,13 @@ public class CockpitMarketQueries {
           SELECT status,conflict FROM md.coverage_rev WHERE symbol=u.symbol AND trade_date=u.d AND release_id<=:w
           AND (NOT u.today OR :afterClose) ORDER BY release_id DESC LIMIT 1
         ) cv ON true LEFT JOIN LATERAL (
+          SELECT count(*) seen, bool_and(left(row_key,2)='S:' AND coalesce(payload->>'suspend_timing','')='')
+                 FILTER(WHERE NOT is_retracted) full_day FROM (
+            SELECT DISTINCT ON(row_key) row_key,payload,is_retracted FROM md.source_projection
+            WHERE endpoint='suspend_d' AND symbol=u.symbol AND trade_date=u.d AND release_id<=:w
+              AND (NOT u.today OR :afterClose) ORDER BY row_key,release_id DESC
+          ) revisions
+        ) s ON true LEFT JOIN LATERAL (
           SELECT payload,is_retracted FROM md.source_projection WHERE endpoint='stk_limit' AND symbol=u.symbol
           AND trade_date=u.d AND release_id<=:w ORDER BY release_id DESC LIMIT 1
         ) t ON true
@@ -115,6 +137,7 @@ public class CockpitMarketQueries {
         FROM facts
       )
       SELECT venue,today,CASE WHEN bool_and(catalogued) THEN count(*) END listed,count(px) quoted,count(*) FILTER(WHERE susp AND px IS NULL) suspended,
+        count(*) FILTER(WHERE susp AND px IS NOT NULL) suspension_conflicts,
         count(*) FILTER(WHERE px>ref) up,count(*) FILTER(WHERE px<ref) down,count(*) FILTER(WHERE px=ref) flat,
         count(px*ref) classified, count(*) FILTER(WHERE px=hi) uplim,count(*) FILTER(WHERE px=lo) downlim,
         count(px*hi) hicount,count(px*lo) locount,
@@ -151,14 +174,32 @@ public class CockpitMarketQueries {
        count(*) FILTER(WHERE close_px=(lim->>'up_limit')::numeric) uplim,count(*) FILTER(WHERE close_px=(lim->>'down_limit')::numeric) downlim
       FROM priced GROUP BY venue
       """;
+    // A receipt can become visible after its items, even when publishing an unchanged batch.
+    private static final String CLOSE_RECEIPTS="""
+      , sessions AS (SELECT venue,d,true today FROM dates WHERE :afterClose
+        UNION ALL SELECT venue,prior,false FROM dates WHERE prior IS NOT NULL AND prior<d)
+      SELECT s.venue,s.today,s.d::text AS trade_date,
+             to_char(r.available_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS available_at,
+             r.received_rows,r.digest,r.epoch::text || ':' || r.release_id AS data_version,
+             (r.venue_counts->s.venue->>'listed')::integer AS listed,
+             (r.venue_counts->s.venue->>'included')::integer AS included,
+             (r.venue_counts->s.venue->>'unmatched')::integer AS unmatched,
+             (r.venue_counts->s.venue->>'catalogVerified')::boolean AS catalog_verified
+      FROM sessions s CROSS JOIN LATERAL (
+        SELECT * FROM md.market_close_receipt
+        WHERE dataset='daily' AND trade_date=s.d AND available_at<=:known AND release_id<=:w
+          AND epoch=(SELECT epoch FROM md.publish_head WHERE singleton)
+        ORDER BY available_at DESC,job_key DESC LIMIT 1
+      ) r ORDER BY s.venue,s.today DESC
+      """;
     private static final String INDICES="""
       , idx AS (
-        SELECT DISTINCT ON(i.trade_date,i.index_code) i.index_code,i.trade_date,i.close_px,i.is_retracted
+        SELECT DISTINCT ON(i.trade_date,i.index_code) i.index_code,i.trade_date,i.close_px,i.source_pct_change,i.is_retracted
         FROM md.index_daily_rev i JOIN dates d ON d.venue=right(i.index_code,2)
         WHERE i.release_id<=:w AND i.kind='broad' AND i.index_code IN (:codes)
         AND (i.trade_date=d.prior OR (i.trade_date=d.d AND :afterClose))
         ORDER BY i.trade_date,i.index_code,i.release_id DESC
-      ) SELECT index_code,trade_date=CAST(:day AS date) today,close_px FROM idx WHERE NOT is_retracted
+      ) SELECT index_code,trade_date=CAST(:day AS date) today,close_px,source_pct_change FROM idx WHERE NOT is_retracted
       """;
     private static final String INDEX_MINUTES="""
       SELECT symbol,to_char(row_key::timestamptz AT TIME ZONE 'Asia/Shanghai','HH24:MI') hm,(payload->>'close')::numeric close_px

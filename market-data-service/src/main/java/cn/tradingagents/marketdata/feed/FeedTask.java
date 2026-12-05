@@ -39,6 +39,7 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
     boolean indexMinutes(){return api.equals("idx_mins") || api.startsWith("rt_idx_min");}
     Map<String,String> params(String label) {
         var p=new LinkedHashMap<String,String>();
+        if (marketClose()) return Map.of("trade_date", BASIC.format(from));
         if (DragonDisclosures.supports(api)) return Map.of("ts_code",scope,"trade_date",BASIC.format(from));
         if (api.equals("index_classify"))return Map.of("level","L1","src",scope);
         if (api.equals("index_member_all"))return Map.of("ts_code",scope,"is_new",slot);
@@ -64,8 +65,11 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         return p;
     }
     int rowCap() {
-        return switch(api){case "top_list","top_inst" -> 10000; case "fina_audit" -> 100; case "rt_min","rt_idx_min","rt_idx_min_daily" -> 1000; case "stk_mins","idx_mins","index_basic" -> 8000;
+        return switch(api){case "stk_limit" -> 5800; case "top_list","top_inst" -> 10000; case "fina_audit" -> 100; case "rt_min","rt_idx_min","rt_idx_min_daily" -> 1000; case "stk_mins","idx_mins","index_basic" -> 8000;
             case "index_member_all",CompanyAnnouncements.API -> 2000; case "sw_daily" -> 4000; case "suspend_d" -> 5000; default -> 6000;};
+    }
+    boolean marketClose() {
+        return MarketCloseRequests.SCOPE.equals(scope) && MarketCloseRequests.DATASETS.contains(api);
     }
     List<FeedTask> split() {
         // Disclosure receipts certify one complete upstream response.
@@ -88,6 +92,10 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         return switch(symbol.substring(symbol.length()-2)) {case "SH" -> "SSE";case "SZ" -> "SZSE";case "BJ" -> "BSE";default->throw new IllegalArgumentException("unknown exchange");};
     }
     List<Map<String,String>> normalize(List<Map<String,String>> input,String label,LocalDateTime observed) {
+        if (marketClose()) {
+            MarketCloseRequests.validate(this,input);
+            return input;
+        }
         if (api.equals(CompanyAnnouncements.API)) return CompanyAnnouncements.normalize(this, input);
         if (DragonDisclosures.supports(api)) return DragonDisclosures.normalize(this, input);
         if (api.equals("fina_audit")) return AuditDisclosures.normalize(this, input);

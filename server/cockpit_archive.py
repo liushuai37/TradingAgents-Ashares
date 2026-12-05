@@ -168,12 +168,14 @@ def evidence(store, ref):
         return {k: record[k] for k in keys if k in record}
 
     return {**fields(value, ("id", "asOf", "mode", "knownAt", "capturedAt")),
-            "market": {**fields(market, ("source", "dataVersion", "availableAt", "basis")),
+            "market": {**fields(market, ("source", "dataVersion", "availableAt", "basis", "closeReceipts")),
                        "indices": [fields(r, ("symbol","name","close","changePct","asOf","status"))
                                    for r in market["indices"]],
-                       "venues": [fields(r, ("venue","listed","quoted","suspended","missing","up","down",
+                       "venues": [fields(r, ("venue","basis","listed","quoted","suspended","missing","up","down",
                                              "flat","unknownDirection","upLimit","downLimit","amountYuan",
-                                             "volumeHands","coveragePct","calendarStatus"))
+                                             "volumeHands","coveragePct","calendarStatus","closeAvailableAt","closeCoverage",
+                                             "previousDate","previousDateSource","previousQuoted","previousAmountYuan","previousVolumeHands",
+                                             "previousComparable","comparisonReason"))
                                   for r in market["venues"]]},
             "account": fields(account, ("currency","cash","totalAssets","marketValue","positionPct","unrealized",
                                          "realized","pnl","openingKnown"))}

@@ -28,6 +28,7 @@ class CockpitArchiveTests(unittest.TestCase):
                        "venues": [{"venue":"ALL","quoted":1,"up":1,"down":0,"amountYuan":850,"points":[]}]}
 
     def test_authoritative_cutoff_atomic_binding_and_retry(self):
+        self.market["venues"][0].update(closeCoverage="partial",closeAvailableAt=None,previousComparable=False)
         with patch("server.cockpit_market.market_view", return_value=self.market) as source:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 captures=list(pool.map(lambda _:capture(self.store,self.body,"capture"),range(2)))
@@ -39,7 +40,8 @@ class CockpitArchiveTests(unittest.TestCase):
             self.assertEqual(caught.exception.status_code,409)
         frozen=captures[0]
         ident=frozen["id"]
-        self.assertEqual(evidence(self.store,ident)["market"]["venues"][0]["amountYuan"],850)
+        saved = evidence(self.store,ident)["market"]["venues"][0]
+        self.assertEqual((saved["amountYuan"],saved["closeCoverage"],saved["previousComparable"]),(850,"partial",False))
         data={**self.input,"cockpitSnapshotId":ident}
         for invalid in [{"mode":"tushare"},{"date":"2026-12-01"},{"cockpitSnapshotId":"a"*64}]:
             with self.assertRaises(HTTPException):

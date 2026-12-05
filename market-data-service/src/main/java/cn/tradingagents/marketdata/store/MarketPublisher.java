@@ -95,6 +95,15 @@ public class MarketPublisher {
     }
 
     private long commit(String source,List<Batch> batches,Runnable guard,Frozen frozen) {
+        return commit(source,batches,guard,frozen,null);
+    }
+
+    public long publishMarketClose(String source,String dataset,LocalDate day,String job,String request,
+                                   List<Map<String,String>> raw,Runnable guard) {
+        return commit(source,List.of(),guard,null,new MarketCloseBatch(dataset,day,job,request,raw));
+    }
+
+    private long commit(String source,List<Batch> batches,Runnable guard,Frozen frozen,MarketCloseBatch close) {
         if (source==null || source.isBlank() || source.length()>120) throw new IllegalArgumentException("Invalid source name");
         Objects.requireNonNull(guard);
         long watermark=Objects.requireNonNull(tx.execute(status->{
@@ -105,15 +114,18 @@ public class MarketPublisher {
                 if (!prior.isEmpty()) return prior.get(0);
             }
             facts.createStage();
-            boolean trackCorrections=frozen==null && batches.stream().anyMatch(b->changesArchive(b.dataset));
+            var selection=close==null ? null : close.select(db,source,mapper);
+            var incoming=close==null ? batches : prepare(close.dataset(),selection.included(),null);
+            boolean trackCorrections=frozen==null && close==null && incoming.stream().anyMatch(b->changesArchive(b.dataset));
             if (trackCorrections) db.execute("""
                 CREATE TEMP TABLE md_refresh_keys(symbol text,trade_date date,PRIMARY KEY(symbol,trade_date))
                 ON COMMIT DROP
                 """);
             long release=Math.addExact(previous,1L);
             int changes=0;
-            for (Batch batch:batches) {
+            for (Batch batch:incoming) {
                 facts.stage(batch.staged);
+                if(close!=null) facts.mergeClosingFacts();
                 if (batch.authoritative!=null) {
                     Scope s=batch.authoritative;
                     facts.retractMissing(s.symbol,s.from,s.to);
@@ -132,11 +144,20 @@ public class MarketPublisher {
                 }
             }
             if (trackCorrections) changes+=archives.refresh(release);
+            if(close!=null && changesArchive(close.dataset())) {
+                for(var entry:selection.listed().entrySet()) if(!entry.getValue().isEmpty())
+                    changes+=archives.update(SourceRows.exchange("000000."+entry.getKey()),close.date(),close.date(),
+                        json(entry.getValue()),release);
+            }
             if (frozen!=null) {
                 Scope scope=frozen.scope;
                 changes+=archives.update(SourceRows.exchange(scope.symbol),scope.from,scope.to,json(List.of(scope.symbol)),release);
             }
             long committed=finish(previous,changes);
+            if(close!=null) {
+                String packet=json(close.raw().stream().map(TreeMap::new).toList());
+                close.save(db,source,selection,committed,packet,json(selection.venues()));
+            }
             if (frozen!=null) {
                 db.update("""
                     INSERT INTO md.frozen_import(snapshot_id,symbol,range_start,range_end,source,original_retrieved_at,release_id)
@@ -146,6 +167,9 @@ public class MarketPublisher {
             return committed;
         }));
         observe(watermark);
+        if(close!=null) tx.executeWithoutResult(status->db.update("""
+            update md.market_close_receipt set available_at=clock_timestamp() where job_key=? and available_at is null
+            """,close.job()));
         return watermark;
     }
 
@@ -176,14 +200,22 @@ public class MarketPublisher {
     /** Repairs the crash window between a committed write and its post-commit observation. */
     @Scheduled(fixedDelayString="${market.visibility-recovery-ms:5000}")
     public void recoverVisibility() {
-        tx.executeWithoutResult(status->db.update("""
+        tx.executeWithoutResult(status->{
+            db.update("""
             WITH pending AS (
               SELECT release_id FROM md.publication WHERE visibility_observed_at IS NULL
               ORDER BY release_id LIMIT 512 FOR UPDATE SKIP LOCKED
             )
             UPDATE md.publication p SET visibility_observed_at=clock_timestamp()
             FROM pending WHERE p.release_id=pending.release_id
-            """));
+            """);
+            db.update("""
+                with pending as (select job_key from md.market_close_receipt where available_at is null
+                                 order by attempt_id limit 128 for update skip locked)
+                update md.market_close_receipt r set available_at=clock_timestamp()
+                from pending p where r.job_key=p.job_key
+                """);
+        });
     }
 
     /** Offline operator action after restoring the DB; previously issued cursors must expire. */

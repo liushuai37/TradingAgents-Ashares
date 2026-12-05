@@ -208,6 +208,10 @@
   font-size: 0.75rem;
   color: #5b6a61;
 }
+.cp-comparison-reason {
+  max-width: 18em;
+  white-space: normal;
+}
 .cp-panel details {
   margin-top: 10px;
 }

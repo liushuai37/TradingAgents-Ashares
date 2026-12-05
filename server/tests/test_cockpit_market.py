@@ -92,3 +92,31 @@ class MarketViewTest(unittest.TestCase):
         self.assertIsNone(all_market["previousAmountYuan"])
         self.assertEqual((sh["basis"],sh["amountYuan"]),("minute",32))
         self.assertEqual((sz["basis"],sz["amountYuan"]),("daily",100))
+
+    def test_two_market_closes_require_verified_receipts_and_full_venue_coverage(self):
+        self.known = self.known.replace(hour=18)
+        data = self.data()
+        data["daily"], data["closeReceipts"] = [], []
+        for venue in ("SH", "SZ", "BJ"):
+            for today, day in ((True, str(self.day)), (False, "2026-12-03")):
+                data["daily"].append(dict(venue=venue,today=today,listed=3,quoted=2,suspended=1,up=2,flat=0,
+                    down=0,classified=2,hicount=2,locount=2,uplim=1,downlim=0,volume=20,amount=500 if today else 400))
+                data["closeReceipts"].append(dict(venue=venue,today=today,trade_date=day,listed=3,included=2,
+                    unmatched=0,catalog_verified=True,available_at=self.known.isoformat()))
+        data["calendar"][2]["prior_source"]="consecutive_traded_dates"
+        all_market, sh, sz, bj = self.view(data)["venues"]
+        self.assertEqual((all_market["amountYuan"], all_market["previousAmountYuan"]), (1500,1200))
+        self.assertTrue(all(v["previousComparable"] and v["closeCoverage"]=="complete" for v in (all_market,sh,sz,bj)))
+        self.assertEqual(bj["previousDateSource"], "consecutive_traded_dates")
+
+        # A comparable day in Shanghai and Shenzhen must not mask an unmatched Beijing quote.
+        data["closeReceipts"][-1]["unmatched"]=1
+        all_market, sh, sz, bj = self.view(data)["venues"]
+        self.assertTrue(sh["previousComparable"] and sz["previousComparable"])
+        self.assertFalse(all_market["previousComparable"] or bj["previousComparable"])
+        data["daily"][0]["suspension_conflicts"]=1
+        self.assertEqual(self.view(data)["venues"][1]["closeCoverage"],"partial")
+        data["closeReceipts"][0]["available_at"]=self.known.replace(hour=19).isoformat()
+        with self.assertRaises(HTTPException) as exc:
+            self.view(data)
+        self.assertEqual(exc.exception.status_code,503)

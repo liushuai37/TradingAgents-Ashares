@@ -36,8 +36,7 @@ test("a missing minute breaks a chart line and lunch joins the scheduled trading
   expect(seriesPath(points, "previous", 0, 5).trim()).toBe("");
 });
 
-test("market panels distinguish unpublished, zero, and incomplete breadth, with explicit turnover units", () => {
-  const venue: Venue = {
+const sampleVenue: Venue = {
     venue: "ALL",
     listed: 10,
     quoted: 8,
@@ -56,7 +55,9 @@ test("market panels distinguish unpublished, zero, and incomplete breadth, with 
     previousAmountYuan: null,
     previousVolumeHands: null,
     points: [],
-  };
+};
+
+test("market panels distinguish unpublished, zero, and incomplete breadth, with explicit turnover units", () => {
   const m = renderToStaticMarkup(
     <MarketPanels
       data={{
@@ -77,7 +78,7 @@ test("market panels distinguish unpublished, zero, and incomplete breadth, with 
             points: [],
           },
         ],
-        venues: [venue],
+        venues: [sampleVenue],
         basis: "daily",
         notes: [],
       }}
@@ -90,14 +91,49 @@ test("market panels distinguish unpublished, zero, and incomplete breadth, with 
     "90%",
     "缺行情 / 方向未知",
     "— / 0",
-    "样本成交量（万手）",
-    "样本成交额（亿元）",
+    "当日成交量（万手）",
+    "当日成交额（亿元）",
+    "已报价样本",
+    "收盘覆盖待核实",
+    "收盘可比性待核实",
     "已报价 / 范围（只）",
     "1.23",
     "1.42",
     "此市场和交易日暂无分钟量能记录。",
   ])
     expect(m).toContain(value);
+});
+
+test("each venue labels verified closing totals, coverage and comparison using its own receipt", () => {
+  const available = "2026-12-06T03:12:00+08:00";
+  const common: Venue = { ...sampleVenue, basis: "daily", previousDate: "2026-12-01", previousQuoted: 8 };
+  const data = {
+    tradeDate: "2026-12-02", knownAt: "2026-12-06T04:00:00+08:00", availableAt: "2026-12-06T03:59:00+08:00",
+    dataVersion: "frozen", source: "测试归档", basis: "daily", indices: [], notes: [],
+  };
+  const row = (venue: Venue) => renderToStaticMarkup(<MarketPanels data={{ ...data, venues: [venue] }} />)
+    .split('aria-label="沪深北成交额及成交量"')[1]!.split("</tbody>")[0]!;
+  const all = row({ ...common, quoted: 10, missing: 0, suspended: 0, coveragePct: 100, closeAvailableAt: available,
+    closeCoverage: "complete", previousComparable: true, previousDateSource: "mixed" });
+  expect(all).toContain("全市场收盘合计");
+  expect(all).toContain("收盘覆盖完整");
+  expect(all).toContain('dateTime="' + available + '"');
+  expect(all).toContain("两日收盘可比");
+  expect(all).toContain("部分市场取交易日历，其余按连续两日收盘成交核实");
+  const partial = row({ ...common, venue: "BJ", closeCoverage: "partial", closeAvailableAt: null,
+    previousComparable: false, comparisonReason: "缺少前一交易日收盘回执", previousDateSource: "consecutive_traded_dates" });
+  expect(partial).toContain("已报价样本");
+  expect(partial).toContain("收盘覆盖部分股票");
+  expect(partial).toContain("未留存");
+  expect(partial).toContain("两日收盘不可比");
+  expect(partial).toContain("连续两个自然日均有收盘成交");
+  expect(partial).toContain("缺少前一交易日收盘回执");
+  expect(partial).not.toContain("03:59:00");
+  const intraday = row({ ...common, venue: "SH", basis: "minute", closeCoverage: "unverified", previousDateSource: "mixed" });
+  expect(intraday).toContain("盘中已报价样本");
+  expect(intraday).toContain("同分钟样本");
+  expect(intraday).not.toContain("两日收盘可比");
+  expect(intraday).not.toContain("部分市场取交易日历");
 });
 
 const stock: CockpitStock = {

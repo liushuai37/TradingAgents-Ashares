@@ -19,6 +19,10 @@ export type Venue = {
   venue: "ALL" | "SH" | "SZ" | "BJ";
   basis?: "daily" | "minute" | "unpublished";
   calendarStatus?: string;
+  closeAvailableAt?: string | null;
+  closeCoverage?: "complete" | "partial" | "unverified";
+  previousComparable?: boolean | null;
+  comparisonReason?: string | null;
   listed: MaybeNumber;
   quoted: MaybeNumber;
   suspended: MaybeNumber;
@@ -33,6 +37,7 @@ export type Venue = {
   volumeHands: MaybeNumber;
   amountYuan: MaybeNumber;
   previousDate: string | null;
+  previousDateSource?: "trade_cal" | "consecutive_traded_dates" | "mixed" | null;
   previousQuoted?: MaybeNumber;
   previousAmountYuan: MaybeNumber;
   previousVolumeHands: MaybeNumber;

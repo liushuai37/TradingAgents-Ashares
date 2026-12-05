@@ -14,6 +14,11 @@ export const COCKPIT = z.object({
     dataVersion: string,
     availableAt: string,
     basis: string,
+    closeReceipts: z.array(z.object({
+      venue: z.enum(["SH","SZ","BJ"]), today:z.boolean(), trade_date:z.iso.date(),
+      available_at:z.iso.datetime({offset:true}), data_version:z.string(), digest:z.string().regex(/^[a-f0-9]{64}$/),
+      received_rows:z.int().nonnegative(), listed:number, included:number, unmatched:number, catalog_verified:z.boolean().nullable(),
+    })).max(6).optional(),
     indices: z
       .array(
         z.object({
@@ -45,6 +50,10 @@ export const COCKPIT = z.object({
           volumeHands: number,
           coveragePct: number,
           calendarStatus: string,
+          closeAvailableAt: string,
+          closeCoverage: z.enum(["complete","partial","unverified"]).optional(),
+          previousDate: string, previousDateSource:string, previousQuoted: number, previousAmountYuan: number, previousVolumeHands: number,
+          previousComparable: z.boolean().nullable().optional(), comparisonReason: string,
         }),
       )
       .max(4),
@@ -69,7 +78,8 @@ export function cockpitObservation(o: CockpitRecord) {
     n == null ? "未取得" : n.toLocaleString("zh-CN") + unit;
   return (
     `观察日 ${o.asOf}，知识时点 ${o.knownAt}。行情覆盖 ${display(all?.quoted, " 只")}，` +
-    `上涨 ${display(all?.up, " 只")}，下跌 ${display(all?.down, " 只")}，已观察样本成交额 ${display(all?.amountYuan, " 元")}。` +
+    `上涨 ${display(all?.up, " 只")}，下跌 ${display(all?.down, " 只")}，${all?.closeCoverage === "complete" ? "已核实收盘成交额" : "已观察样本成交额"} ${display(all?.amountYuan, " 元")}。` +
+    (all?.previousComparable === true ? `上一交易日收盘成交额 ${display(all.previousAmountYuan, " 元")}。` : "") +
     `${o.mode === "offline" ? "离线演练账户" : "正式账户"}现金 ${display(o.account.cash, " 元")}，总资产 ${display(o.account.totalAssets, " 元")}。`
   );
 }

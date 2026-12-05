@@ -24,8 +24,10 @@ final class TuShareFeed implements AutoCloseable {
     static final class Fault extends RuntimeException {
         final Failure type;
         final long retrySeconds;
+        final String detail;
         Fault(Failure type){this(type,60);}
-        Fault(Failure type,long seconds){super(type.name());this.type=type;this.retrySeconds=seconds;}
+        Fault(Failure type,long seconds){this(type,seconds,"response_"+type.name().toLowerCase(Locale.ROOT));}
+        Fault(Failure type,long seconds,String detail){super(type.name());this.type=type;this.retrySeconds=seconds;this.detail=detail;}
     }
     private final FeedProperties config;
     private final ObjectMapper mapper;
@@ -75,7 +77,8 @@ final class TuShareFeed implements AutoCloseable {
         try {
             String request=mapper.writeValueAsString(Map.of("api_name",task.api(),"params",task.params(config.labelFor(task.api())),
                     "fields",FeedTask.FIELDS.get(task.api()),"token",token));
-            bytes=client.headers(h->h.set(HttpHeaderNames.CONTENT_TYPE,"application/json"))
+            var transport=task.marketClose() ? client.responseTimeout(Duration.ofSeconds(75)) : client;
+            bytes=transport.headers(h->h.set(HttpHeaderNames.CONTENT_TYPE,"application/json"))
                     .post().uri(config.endpoint().toString()).send((req,out)->out.sendString(Mono.just(request)))
                     .response((res,body)->{
                         int status=res.status().code();
@@ -85,15 +88,19 @@ final class TuShareFeed implements AutoCloseable {
                             try {delay=Math.max(1,Math.min(86400,Long.parseLong(res.responseHeaders().get("Retry-After"))));}
                             catch(NumberFormatException ignored){}
                             return Mono.<byte[]>error(new Fault(status==429?Failure.RATE:status==401?Failure.TOKEN:
-                                    status==403?Failure.PERMISSION:status>=500?Failure.TRANSIENT:Failure.INVALID,delay));
+                                    status==403?Failure.PERMISSION:status>=500?Failure.TRANSIENT:Failure.INVALID,delay,"http_"+status));
                         }
                         return body.asByteArray().reduceWith(ByteArrayOutputStream::new,(out,chunk)->{
-                            if(chunk.length>config.maxResponseBytes()-out.size())throw new Fault(Failure.TRUNCATED);
+                            if(chunk.length>config.maxResponseBytes()-out.size())throw new Fault(Failure.TRUNCATED,0,"response_byte_limit");
                             out.writeBytes(chunk);return out;
                         }).map(ByteArrayOutputStream::toByteArray);
-                    }).single().timeout(Duration.ofSeconds(18)).block();
+                    }).single().timeout(Duration.ofSeconds(task.marketClose() ? 90 : 18)).block();
         } catch(Fault f){throw f;}
-          catch(Exception ex){throw new Fault(Failure.TRANSIENT);}
+          catch(Exception ex){
+              Throwable cause=ex;
+              while(cause.getCause()!=null && cause.getCause()!=cause) cause=cause.getCause();
+              throw new Fault(Failure.TRANSIENT,10,"transport_"+cause.getClass().getSimpleName());
+          }
         try {return decode(mapper,bytes,task);}
         catch(Fault f){throw f;}
         catch(Exception e){throw new Fault(Failure.INVALID);}
@@ -146,9 +153,9 @@ final class TuShareFeed implements AutoCloseable {
             if(code==429 || lower.matches("(?s).*(频率|频次|每分钟|频繁|rate limit|quota).*"))throw new Fault(Failure.RATE);
             if(code==401||lower.matches("(?s).*(token.{0,15}(无效|错误|失效|invalid)|invalid.{0,10}token).*"))throw new Fault(Failure.TOKEN);
             if(code==403||code==2002||lower.matches("(?s).*(无权|权限|积分|permission).*"))throw new Fault(Failure.PERMISSION);
-            throw new Fault(code>=500&&code<600?Failure.TRANSIENT:Failure.INVALID);
+            throw new Fault(code>=500&&code<600?Failure.TRANSIENT:Failure.INVALID,60,"provider_code_"+code);
         }
-        if(more||items.size()>=task.rowCap())throw new Fault(Failure.TRUNCATED);
+        if(more||items.size()>=task.rowCap())throw new Fault(Failure.TRUNCATED,0,more?"provider_has_more":"provider_row_limit");
         if(!sawItems || fields.isEmpty() || new HashSet<>(fields).size()!=fields.size())throw new Fault(Failure.INVALID);
         Set<String> keys=switch(task.api()){
             case CompanyAnnouncements.API->Set.of("ann_date","ts_code","name","title","url");

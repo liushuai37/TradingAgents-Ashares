@@ -111,6 +111,36 @@ function BreadthRow({ v }: { v: Venue }) {
 function ScaleValue({ value, scale }: { value: number | null; scale: number }) {
   return <>{numberText(value == null ? null : value / scale)}</>;
 }
+function TurnoverRow({ venue: v }: { venue: Venue }) {
+  const intraday = v.basis === "minute";
+  const complete = v.basis === "daily" && v.closeCoverage === "complete";
+  const scope = complete ? v.venue === "ALL" ? "全市场收盘合计" : "该市场收盘合计" :
+    intraday ? "盘中已报价样本" : v.basis === "unpublished" ? "暂无已发布量能" : "已报价样本";
+  const coverage = { complete: "收盘覆盖完整", partial: "收盘覆盖部分股票", unverified: "收盘覆盖待核实" };
+  const comparison = intraday ? "同分钟样本" :
+    v.previousComparable === true ? "两日收盘可比" : v.previousComparable === false ? "两日收盘不可比" : "收盘可比性待核实";
+  return (
+    <tr>
+      <th scope="row">{venueNames[v.venue]}<small>{scope}</small></th>
+      <td>{numberText(v.quoted)} / {numberText(v.listed)}
+        <small>{coverage[v.closeCoverage ?? "unverified"]}</small>
+      </td>
+      <td>{v.closeAvailableAt ? <time dateTime={v.closeAvailableAt}>{momentText(v.closeAvailableAt)}</time> : "未留存"}</td>
+      <td><ScaleValue value={v.amountYuan} scale={1e8} /></td>
+      <td><ScaleValue value={v.volumeHands} scale={1e4} /></td>
+      <td>{v.previousDate ?? "—"}<small>{comparison}</small>
+        {v.basis === "daily" && v.previousDate && v.previousDateSource === "consecutive_traded_dates" &&
+          <small className="cp-comparison-reason">连续两个自然日均有收盘成交</small>}
+        {v.basis === "daily" && v.previousDate && v.previousDateSource === "mixed" &&
+          <small className="cp-comparison-reason">部分市场取交易日历，其余按连续两日收盘成交核实</small>}
+        {v.previousQuoted != null && <small>上日已报价 {numberText(v.previousQuoted)} 只</small>}
+        {!intraday && v.comparisonReason && <small className="cp-comparison-reason">{v.comparisonReason}</small>}
+      </td>
+      <td><ScaleValue value={v.previousAmountYuan} scale={1e8} /></td>
+      <td><ScaleValue value={v.previousVolumeHands} scale={1e4} /></td>
+    </tr>
+  );
+}
 function Turnover({ venues }: { venues: Venue[] }) {
   const [selected, setSelected] = useState<Venue["venue"]>("ALL");
   const [metric, setMetric] = useState<"amountYuan" | "volumeHands">("amountYuan");
@@ -126,36 +156,16 @@ function Turnover({ venues }: { venues: Venue[] }) {
             <tr>
               <th>市场</th>
               <th>已报价 / 范围（只）</th>
-              <th>样本成交额（亿元）</th>
-              <th>上日同期（亿元）</th>
-              <th>样本成交量（万手）</th>
-              <th>上日同期（万手）</th>
-              <th>对照日</th>
+              <th>日线回执可知时间（上海）</th>
+              <th>当日成交额（亿元）</th>
+              <th>当日成交量（万手）</th>
+              <th>对照日及口径</th>
+              <th>上日成交额（亿元）</th>
+              <th>上日成交量（万手）</th>
             </tr>
           </thead>
           <tbody>
-            {venues.map((v) => (
-              <tr key={v.venue}>
-                <th scope="row">
-                  {venueNames[v.venue]}
-                  {v.basis && <small>{{ daily: "日线", minute: "分钟", unpublished: "暂无报价" }[v.basis]}</small>}
-                </th>
-                <td>{numberText(v.quoted)} / {numberText(v.listed)}</td>
-                <td>
-                  <ScaleValue value={v.amountYuan} scale={1e8} />
-                </td>
-                <td>
-                  <ScaleValue value={v.previousAmountYuan} scale={1e8} />
-                </td>
-                <td>
-                  <ScaleValue value={v.volumeHands} scale={1e4} />
-                </td>
-                <td>
-                  <ScaleValue value={v.previousVolumeHands} scale={1e4} />
-                </td>
-                <td>{v.previousDate ?? "—"}{v.previousQuoted != null && <small>已报价 {numberText(v.previousQuoted)} 只</small>}</td>
-              </tr>
-            ))}
+            {venues.map(v => <TurnoverRow key={v.venue} venue={v} />)}
           </tbody>
         </table>
       </div>

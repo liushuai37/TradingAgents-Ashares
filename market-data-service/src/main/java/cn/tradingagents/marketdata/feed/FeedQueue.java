@@ -39,6 +39,9 @@ final class FeedQueue {
         return claim(liveOnly,LocalDate.now(FeedTask.SHANGHAI));
     }
     Lease claim(boolean liveOnly,LocalDate today){
+        return claim(liveOnly,today,false);
+    }
+    Lease claim(boolean liveOnly,LocalDate today,boolean closeBackfillOnly){
         return tx.execute(status->{
             // Serialize only admission and reservation, never the upstream HTTP request.
             db.execute("select pg_advisory_xact_lock(907401117)");
@@ -49,11 +52,12 @@ final class FeedQueue {
             var jobs=db.query("""
                 select * from md.feed_job where source=? and
                 ((state in ('ready','blocked') and due_at<=now()) or (state='running' and lease_until<now()))
-                and (?=false or priority<50) order by priority,due_at,job_key limit 12 for update skip locked
+                and (?=false or priority<50) and (not ? or scope=? and api in ('daily','stk_limit','suspend_d'))
+                order by priority,due_at,job_key limit 12 for update skip locked
                 """,(r,i)->new Candidate(new FeedTask(r.getString("source"),r.getString("api"),r.getString("scope"),
                     r.getObject("from_day",LocalDate.class),r.getObject("to_day",LocalDate.class),r.getString("slot"),
                     r.getString("round"),r.getInt("priority")),r.getLong("generation"),r.getInt("attempts")),
-                    config.source(),liveOnly);
+                    config.source(),liveOnly,closeBackfillOnly,MarketCloseRequests.SCOPE);
             for(var j:jobs){
                 var t=j.task();
                 db.update("""
@@ -93,10 +97,10 @@ final class FeedQueue {
                         and state='running' and lease_until>clock_timestamp() and from_day<=? and to_day>=?
                         and (api=? or (? and api in ('rt_min','rt_min_daily','stk_mins'))
                              or (? and api in ('rt_idx_min','rt_idx_min_daily','idx_mins')))
-                        and string_to_array(scope,',') && string_to_array(?,',')
+                        and (scope='A_SHARES' or ?='A_SHARES' or string_to_array(scope,',') && string_to_array(?,','))
                         and (slot='' or split_part(slot,'/',1)<=? and
                           coalesce(nullif(split_part(slot,'/',2),''),split_part(slot,'/',1))>=?))
-                        """,Boolean.class,t.source(),t.key(),t.to(),t.from(),t.api(),t.minutes(),t.indexMinutes(),t.scope(),
+                        """,Boolean.class,t.source(),t.key(),t.to(),t.from(),t.api(),t.minutes(),t.indexMinutes(),t.scope(),t.scope(),
                         t.slot().substring(t.slot().lastIndexOf('/')+1),t.slot().split("/",-1)[0])))continue;
                 String alias=null;double best=-1;boolean capable=false;
                 for(String name:enabled){
@@ -131,8 +135,8 @@ final class FeedQueue {
                 long gen=j.generation()+1;
                 db.update("""
                     update md.feed_job set state='running',generation=?,attempts=attempts+1,assigned_account=?,
-                    lease_until=clock_timestamp()+interval '90 seconds',reason=null where job_key=?
-                    """,gen,alias,t.key());
+                    lease_until=clock_timestamp()+make_interval(secs=>?),reason=null where job_key=?
+                    """,gen,alias,t.marketClose() ? 180 : 90,t.key());
                 db.update("""
                     insert into md.feed_attempt(job_key,generation,account_alias,quota_group,api)
                     values(?,?,?,?,?)

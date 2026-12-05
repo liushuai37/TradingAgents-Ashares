@@ -50,6 +50,29 @@ final class FactWriter {
         return db.queryForObject("SELECT count(*) FROM pg_temp.md_incoming",Integer.class);
     }
 
+    void mergeClosingFacts() {
+        // Historical batch loads may supply omitted fields. Never undo a prior retraction, replace a
+        // conflicting reported price/quantity, or discard a known value because the new source omitted it.
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select from pg_temp.md_incoming i join md.fact_head h using(dataset,symbol,trade_date,row_key)
+              where h.is_retracted or exists(select from jsonb_each(i.canonical) f
+                where jsonb_exists(h.canonical,f.key) and h.canonical->f.key <> f.value))
+            """,Boolean.class)))
+            throw new IllegalArgumentException("Conflicting published closing fact");
+        db.update("""
+            delete from pg_temp.md_incoming i using md.fact_head h
+            where (h.dataset,h.symbol,h.trade_date,h.row_key)=(i.dataset,i.symbol,i.trade_date,i.row_key)
+              and i.canonical <@ h.canonical
+            """);
+        db.update("""
+            update pg_temp.md_incoming i set canonical=h.canonical||i.canonical,
+                   payload=coalesce((select p.payload from md.source_projection p where
+                     (p.endpoint,p.symbol,p.trade_date,p.row_key)=(h.dataset,h.symbol,h.trade_date,h.row_key)
+                     order by p.release_id desc limit 1),'{}'::jsonb)||jsonb_strip_nulls(i.payload)
+            from md.fact_head h where (h.dataset,h.symbol,h.trade_date,h.row_key)=(i.dataset,i.symbol,i.trade_date,i.row_key)
+            """);
+    }
+
     void write(String dataset,String source,long release,long batch,Timestamp received,Timestamp validated) {
         if (dataset.equals("trade_cal")) {
             db.update("""

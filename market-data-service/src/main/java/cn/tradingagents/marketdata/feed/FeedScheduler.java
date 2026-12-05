@@ -26,6 +26,7 @@ public final class FeedScheduler implements SmartLifecycle {
     private final Environment env;
     private final FeedQueue queue;
     private final FeedPlanner planner;
+    private final boolean closeBackfillOnly;
     private final FeedTelemetry telemetry;
     private final OpenTelemetry openTelemetry;
     private volatile boolean running;
@@ -37,6 +38,7 @@ public final class FeedScheduler implements SmartLifecycle {
         this.openTelemetry=telemetry;
         this.telemetry=new FeedTelemetry(telemetry);
         this.config=defaultAccount(properties,env);
+        this.closeBackfillOnly=env.getProperty("market.feed.close-backfill-only",Boolean.class,false);
         var aliases=new ArrayList<>(config.accounts().keySet());Collections.sort(aliases);
         // Aliases without installed credentials do not consume attempts.
         aliases.removeIf(a->secret(a)==null);
@@ -74,7 +76,8 @@ public final class FeedScheduler implements SmartLifecycle {
         scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         scheduler.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
         running=true;
-        scheduler.scheduleWithFixedDelay(()->safe(()->planner.plan(LocalDateTime.now(FeedTask.SHANGHAI))),0,3,TimeUnit.SECONDS);
+        if (!closeBackfillOnly)
+            scheduler.scheduleWithFixedDelay(()->safe(()->planner.plan(LocalDateTime.now(FeedTask.SHANGHAI))),0,3,TimeUnit.SECONDS);
         for(int i=0;i<config.parallelism();i++){
             final boolean reserve=i==0&&config.parallelism()>2;
             scheduler.scheduleWithFixedDelay(()->safe(()->work(reserve)),1,1,TimeUnit.SECONDS);
@@ -94,7 +97,8 @@ public final class FeedScheduler implements SmartLifecycle {
         processOne(reserve,now,feed);
     }
     void processOne(boolean reserve,LocalDateTime now,TuShareFeed client){
-        var lease=queue.claim(reserve&&FeedTask.isTradingMinute(now.toLocalTime()),now.toLocalDate());
+        var lease=queue.claim(!closeBackfillOnly && reserve && FeedTask.isTradingMinute(now.toLocalTime()),
+                now.toLocalDate(),closeBackfillOnly);
         if(lease==null)return;
         long started = System.nanoTime();
         Span span = telemetry.start(lease);
@@ -114,18 +118,23 @@ public final class FeedScheduler implements SmartLifecycle {
 
     private String collect(FeedQueue.Lease lease, LocalDateTime now, TuShareFeed client, Span span) {
         var t=lease.task();
+        String stage="provider";
         try{
             String token=secret(lease.alias());if(token==null)throw new TuShareFeed.Fault(TuShareFeed.Failure.TOKEN);
             span.addEvent("provider.request");
             var raw=client.call(t,token);
             span.addEvent("provider.response");
+            stage="validation";
             var rows=t.normalize(raw,config.labelFor(t.api()),now);
             span.setAttribute("market.response.rows", (long) rows.size());
             if(t.api().equals("trade_cal") && rows.size()!=t.to().toEpochDay()-t.from().toEpochDay()+1)
                 throw new TuShareFeed.Fault(TuShareFeed.Failure.TRANSIENT);
             Runnable guard=()->queue.complete(lease,()->{if(t.minutes()) updateGaps(t,rows);});
             span.addEvent("publication.started");
-            if(DisclosureReceipts.supports(t.api())){
+            stage="publication";
+            if(t.marketClose()){
+                publisher.publishMarketClose(t.source(),t.api(),t.from(),t.key(),t.round(),rows,guard);
+            }else if(DisclosureReceipts.supports(t.api())){
                 var receipts = new DisclosureReceipts(queue, mapper, t.api());
                 queue.tx.executeWithoutResult(s -> queue.complete(lease, () -> receipts.save(lease, rows)));
             }else if(t.api().equals("stk_mins")){
@@ -139,14 +148,35 @@ public final class FeedScheduler implements SmartLifecycle {
         }catch(FeedQueue.StaleLease e){throw e;}
         catch(TuShareFeed.Fault e){
             span.setAttribute("error.type", e.type.name());
+            recordFailure(lease,span,stage,e.detail);
             return e.type==TuShareFeed.Failure.TRUNCATED ? queue.split(lease) : queue.fail(lease,e.type,e.retrySeconds);
         }catch(IllegalArgumentException e){
             span.setAttribute("error.type", "INVALID");
+            recordFailure(lease,span,stage,e.getClass().getSimpleName());
             return queue.fail(lease,TuShareFeed.Failure.INVALID,0);
         }catch(RuntimeException e){
             span.setAttribute("error.type", "TRANSIENT");
+            String detail=e.getClass().getSimpleName();
+            for(Throwable cause=e;cause!=null;cause=cause.getCause()) {
+                if(cause instanceof java.sql.SQLException sql && sql.getSQLState()!=null && sql.getSQLState().matches("[0-9A-Z]{5}")) {
+                    detail="sqlstate_"+sql.getSQLState(); break;
+                }
+            }
+            recordFailure(lease,span,stage,detail);
             return queue.fail(lease,TuShareFeed.Failure.TRANSIENT,10);
         }
+    }
+    private void recordFailure(FeedQueue.Lease lease,Span span,String stage,String detail) {
+        // Only machine identifiers are retained. Exceptions and upstream messages may contain credentials.
+        String safe=detail.matches("[A-Za-z0-9_-]{1,120}") ? detail : "unknown";
+        span.setAttribute("market.failure.stage",stage);
+        span.setAttribute("market.failure.detail",safe);
+        var t=lease.task();
+        LOG.warn("Feed failure api={} scope={} day={} attempt={} stage={} detail={}",
+                t.api(),t.scope(),t.from(),lease.attempts(),stage,safe);
+        queue.db.update("""
+            update md.feed_attempt set failure_stage=?,failure_detail=? where job_key=? and generation=? and finished_at is null
+            """,stage,safe,t.key(),lease.generation());
     }
     private void updateGaps(FeedTask t,List<Map<String,String>> rows){
         Map<String,Set<LocalTime>> received=new HashMap<>();
@@ -186,6 +216,10 @@ public final class FeedScheduler implements SmartLifecycle {
     }
     public Map<String,Object> requestCompanyAnnouncements(String symbol, LocalDate from, LocalDate to) {
         return new DisclosureReceipts(queue, mapper, CompanyAnnouncements.API).request(symbol, from, to, Instant.now());
+    }
+    public Map<String,Object> marketClose(String dataset, LocalDate date, String requestId, boolean submit) {
+        var requests = new MarketCloseRequests(queue,mapper);
+        return submit ? requests.submit(dataset,date,Instant.now(),requestId) : requests.read(dataset,date,requestId);
     }
     public Map<String,Object> companyAnnouncements(String symbol, LocalDate from, LocalDate to, String requestId) {
         return new DisclosureReceipts(queue, mapper, CompanyAnnouncements.API).read(symbol, from, to, requestId);

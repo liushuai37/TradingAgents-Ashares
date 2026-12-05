@@ -64,6 +64,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#dragon-disclosures">19. 龙虎榜回执、席位与研究可见时间</a></li>
 <li><a href="#sector-rotation">20. 个股行业归属、排名与轮动归档</a></li>
 <li><a href="#position-announcements">21. 持仓股公告与自动研究证据</a></li>
+<li><a href="#market-close">22. 全市场收盘量能与指数分时</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -812,6 +813,22 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p>2026-12-06 通过已配置的兼容网关采集 <code>601398.SH</code> 在 2026-11-06 至 2026-12-06 的公告。网关收到请求后返回业务码 504，Java 保存 <code>failed / transient</code>。同一账号的审计接口对照成功。该窗口的真实公告条数仍未知。正常标题、风险提醒、修订及成功零行另用隔离数据验证。</p>
 <p>在临时账本中，通过成交入口为两个策略分别模拟买入工行 100 股和 200 股，回放上述真实回执。连续两次触发轮询只产生一次股票级请求。持仓页与驾驶舱都显示两个策略采集失败，数量未知。回看成交已录入、回执尚未到达的时点，两处都显示等待采集。</p>
 <p><a href="http://127.0.0.1:8000/#view=portfolio&amp;panel=risk&amp;section=announcements&amp;mode=tushare&amp;symbol=601398.SH">打开工行持仓重大公告</a> · <a href="https://tushare.pro/document/2?doc_id=176">TuShare 公告字段和授权</a></p>
+</section>
+<a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="market-close"><h2 id="market-close">22. 全市场收盘量能与指数分时</h2>
+<p>驾驶舱按沪、深、北分别核对当日在市 A 股。按日期采集日线、涨跌停价格和停复牌原始行，交易日使用各市场的已发布日历。缺少某一市场的上一交易日历时，若相邻两个自然日均有该市场的真实收盘成交，可据此确认前日。页面会标示这项依据。</p>
+<div class="table-wrap"><table><thead><tr><th>环节</th><th>核对依据</th></tr></thead><tbody>
+<tr><th scope="row">采集与恢复</th><td>普通采集服务启用全市场股票范围时，在 16:05 后为已授权的收盘数据源安排按日任务；重启可补最近已收盘的开市日。逐股日线、因子、停复牌及分钟任务继续独立记录进度。人工可按日期提交或查询 <code>/v1/market/market-close</code>。临时故障重试保留原编号、失败原因和后继回执。</td></tr>
+<tr><th scope="row">原包与分表</th><td>PostgreSQL 保存一次请求返回的整包、SHA-256、供应商行数、各市场目录匹配数、排除数及采集尝试。按当天有效的上市与退市日期匹配股票，符合范围的行情进入既有股票分表。相互冲突的既有值、错日、重复键或供应商截断均不能生成完整回执。回执的实际可知时刻独立于行情版本，晚到的收盘认定可追溯。</td></tr>
+<tr><th scope="row">量额与可比性</th><td>日线 <code>vol</code> 单位为手，<code>amount</code> 从千元换算为元，二者均为常规交易时段。全市场和各市场独立核对 L/D/P 目录、已报价和全天停牌股数、已报价股的量额完整性。只有本日和上一交易日都通过核对，才标记收盘量能可比。复牌股有报价时计入涨跌。</td></tr>
+<tr><th scope="row">指数曲线与历史</th><td>六个基准的日收盘和分钟指数按来源精度分别保存。12 月 2 日各有 241 个源时点，09:30 开盘观察保留在核验原包，图中显示 240 个闭合分钟。午前截至 11:30，午后从 13:01 到 15:00。补采有独立的发布时间，旧报告按原知识时点读取。</td></tr>
+</tbody></table></div>
+<h3>工行样本所在交易日</h3>
+<div class="table-wrap"><table><thead><tr><th>交易日</th><th>在市 A 股</th><th>有报价</th><th>全天停牌</th><th>涨 / 平 / 跌</th><th>涨停 / 跌停</th><th>常规成交额（亿元）</th></tr></thead><tbody>
+<tr><th scope="row">2026-12-01</th><td>5,581</td><td>5,573</td><td>8</td><td>1,533 / 136 / 3,904</td><td>72 / 18</td><td>19,174.70</td></tr>
+<tr><th scope="row">2026-12-02</th><td>5,582</td><td>5,575</td><td>7</td><td>3,803 / 174 / 1,598</td><td>89 / 1</td><td>18,348.62</td></tr>
+</tbody></table></div>
+<p>两个交易日的成交额按原始行独立复算，12 月 2 日较上日减少 4.31%。工商银行当日成交额为 33.64 亿元，已计入沪市。12 月 2 日的全市场日线回执在上海时间 12 月 6 日 04:13:27 入库。驾驶舱主面板按交易日当时已发布的数据展示，展开「查看截至现在的补采行情」可复核上表和六个指数的历史分时。<a href="http://127.0.0.1:8000/#view=monitor&amp;asOf=2026-12-02">打开 12 月 2 日驾驶舱</a> · <a href="https://tushare.pro/document/2?doc_id=27">核对日线字段与单位</a></p>
 </section>
 </main></div>
 </body>

@@ -1,6 +1,7 @@
 """Point-in-time A-share overview from the shared, versioned market service."""
 from collections import defaultdict
 from datetime import date, datetime, time, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
@@ -14,7 +15,11 @@ VENUES = ("SH", "SZ", "BJ")
 
 def total(rows, key):
     values = [r.get(key) for r in rows]
-    return sum(values) if values and all(v is not None for v in values) else None
+    if not values or None in values:
+        return None
+    if key in ("amount", "volume"):
+        return sum(Decimal(str(v)) for v in values)
+    return sum(values)
 
 
 def slot(hm):
@@ -67,6 +72,7 @@ def cumulative(real, prior):
 
 def index_views(data):
     daily = {(r["index_code"], r["today"]): r["close_px"] for r in data["indices"]}
+    changes = {r["index_code"]: r.get("source_pct_change") for r in data["indices"] if r["today"]}
     minutes = defaultdict(list)
     for row in data["indexMinutes"]:
         minutes[row["symbol"]].append({"time": row["hm"], "close": row["close_px"]})
@@ -79,11 +85,30 @@ def index_views(data):
         if close is None and points:
             hm, close = points[-1]["time"], points[-1]["close"]
         result.append({"symbol": symbol, "name": name, "close": close,
-                       "changePct": (close / prior - 1) * 100 if close is not None and prior else None,
+                       "changePct": (close / prior - 1) * 100 if close is not None and prior else
+                                    changes.get(symbol) if daily.get((symbol, True)) is not None else None,
                        "asOf": f"{data['tradeDate']}T{hm}:00+08:00" if close is not None else None,
                        "points": points, "status": "published" if close is not None else "unpublished",
                        "minuteStatus": "published" if points else "unpublished"})
     return result
+
+
+def _close_coverage(expected, rows, receipts):
+    """Require the date-wide source and an accounted-for population in every selected venue."""
+    if not receipts:
+        return "partial" if any(r["quoted"] or r["suspended"] for r in rows) else "unverified"
+    scope = {r["venue"]: r for r in receipts}
+    if set(scope) != expected or any(r["catalog_verified"] is not True or r["unmatched"] != 0 for r in receipts):
+        return "unverified"
+    if {r["venue"] for r in rows} != expected:
+        return "partial"
+    for r in rows:
+        receipt = scope[r["venue"]]
+        if (not r["listed"] or r["listed"] != receipt["listed"] or r["quoted"] != receipt["included"]
+                or r["quoted"] + r["suspended"] != r["listed"] or r.get("suspension_conflicts", 0)
+                or (r["quoted"] and (r.get("amount") is None or r.get("volume") is None))):
+            return "partial"
+    return "complete"
 
 
 def venue_view(data, venue, basis):
@@ -94,12 +119,15 @@ def venue_view(data, venue, basis):
     calendar_flags = {r["is_open"] for r in calendar}
     prior_days = {r["prior"] for r in calendar}
     prior_day = prior_days.pop() if len(prior_days) == 1 else None
+    prior_sources = {r.get("prior_source") for r in calendar} if prior_day else set()
+    prior_source = next(iter(prior_sources)) if len(prior_sources) == 1 else "mixed" if prior_sources and None not in prior_sources else None
     present = select("daily", True)
     daily = [r for r in present if r["quoted"]]
-    previous = [r for r in select("daily", False) if r["quoted"]]
+    previous_rows = select("daily", False)
+    previous = [r for r in previous_rows if r["quoted"]]
     latest = select("latest")
     if venue != "ALL":
-        basis = "daily" if daily else "minute" if latest else "unpublished"
+        basis = "daily" if daily or any(r["suspended"] for r in present) else "minute" if latest else "unpublished"
     points = cumulative(select("minutes", True), select("minutes", False) if prior_day else [])
     current = daily if basis == "daily" else latest
     last = points[-1] if points else {}
@@ -113,17 +141,37 @@ def venue_view(data, venue, basis):
               "coveragePct": 100 * (quoted + (suspended or 0)) / listed if listed and calendar_flags != {False} else None,
               "calendarStatus": {True: "open", False: "closed"}.get(next(iter(calendar_flags)), "unknown")
                   if len(calendar_flags) == 1 else "unknown",
-              "previousDate": prior_day, "points": points, "unknownDirection": quoted - classified}
+              "previousDate": prior_day, "previousDateSource": prior_source,
+              "points": points, "unknownDirection": quoted - classified}
     for field in ("up", "flat", "down"):
         result[field] = sum(r[field] for r in group) if classified else None
     for side, limit, count in (("upLimit", "uplim", "hicount"), ("downLimit", "downlim", "locount")):
         result[side] = total(group, limit) if quoted and total(group, count) == quoted else None
+    expected = set(VENUES) if venue == "ALL" else {venue}
+    receipts = [r for r in data.get("closeReceipts", []) if r["venue"] in expected]
+    today_receipts = [r for r in receipts if r["today"]]
+    result.update(closeCoverage=_close_coverage(expected, present, today_receipts),
+                  closeAvailableAt=max((r["available_at"] for r in today_receipts), default=None),
+                  previousComparable=None, comparisonReason=None)
     if basis == "daily":
+        prior_status = _close_coverage(expected, previous_rows, [r for r in receipts if not r["today"]])
+        comparable = (calendar_flags == {True} and bool(prior_day) and result["closeCoverage"] == "complete"
+                      and prior_status == "complete")
+        result["previousComparable"] = comparable
+        if not comparable:
+            result["comparisonReason"] = ("缺少适用于所选市场的上一交易日历。" if not prior_day or calendar_flags != {True}
+                                          else "本日和上一交易日尚未同时核实完整的收盘量能。")
         same_venues = prior_day and group and {r["venue"] for r in previous} == {r["venue"] for r in group}
         result.update(amountYuan=total(group, "amount"), volumeHands=total(group, "volume"),
                       previousQuoted=total(previous, "quoted") if same_venues else None,
                       previousAmountYuan=total(previous, "amount") if same_venues else None,
                       previousVolumeHands=total(previous, "volume") if same_venues else None)
+        if result["closeCoverage"] == "complete" and not group:
+            result.update(amountYuan=0, volumeHands=0)
+        if comparable:
+            result.update(previousQuoted=sum(r["quoted"] for r in previous),
+                          previousAmountYuan=total(previous, "amount") if previous else 0,
+                          previousVolumeHands=total(previous, "volume") if previous else 0)
     else:
         for field in ("amountYuan", "volumeHands", "previousAmountYuan", "previousVolumeHands"):
             result[field] = last.get(field)
@@ -149,13 +197,24 @@ def market_view(trade_date: date, known_at: datetime):
         if cutoff < "15:00" and (any(r["today"] and (r["quoted"] or r["suspended"]) for r in data["daily"])
                                   or any(r["today"] for r in data["indices"])):
             raise ValueError("daily close later than cutoff")
-        basis = ("daily" if any(r["today"] and r["quoted"] for r in data["daily"]) else
+        calendars = {r["venue"]: r for r in data["calendar"]}
+        receipts = data.get("closeReceipts", [])
+        for row in receipts:
+            receipt_time = datetime.fromisoformat(row["available_at"])
+            if (row["venue"] not in VENUES or receipt_time > known_at or receipt_time.tzinfo is None
+                    or row["trade_date"] != (data["tradeDate"] if row["today"] else calendars[row["venue"]]["prior"])
+                    or row["today"] and cutoff < "15:00"):
+                raise ValueError("crossed closing receipt scope or visibility")
+        if len(receipts) != len({(r["venue"], r["today"]) for r in receipts}):
+            raise ValueError("duplicate closing receipt")
+        basis = ("daily" if any(r["today"] and (r["quoted"] or r["suspended"]) for r in data["daily"]) else
                  "minute" if data["latest"] else "unpublished")
         return {"tradeDate": data["tradeDate"], "knownAt": data["knownAt"], "dataVersion": data["dataVersion"],
                 "availableAt": data["availableAt"], "source": "共享行情服务", "basis": basis,
                 "indices": index_views(data), "venues": [venue_view(data, v, basis) for v in ("ALL", *VENUES)],
+                "closeReceipts": receipts,
                 "notes": ["统计范围为共享库的沪深北在市 A 股及有行情的个股。覆盖率按本地在市目录计算；观察样本缺少上市登记时分母未知。",
-                          "成交量为手，成交额为人民币元。量额仅汇总已报价样本。沪深北合计优先展示已发布日线，分市场注明各自口径。",
+                          "成交量为手，成交额为人民币元。日线采用常规交易时段的 vol 和 amount，不含盘后固定价格交易。部分覆盖时量额仅汇总已报价样本。",
                           "盘中累计仅加总已发布分钟；可比较的两天须在相同市场从开盘起都有连续时段数据。覆盖股票可以不同。",
                           "涨跌家数按有昨收参考价的已报价股票统计，停牌单列。涨跌停家数要求全部已报价股票均有对应限制价。"]}
     except (ValueError, KeyError, TypeError) as exc:

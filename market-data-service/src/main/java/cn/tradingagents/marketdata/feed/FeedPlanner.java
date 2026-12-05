@@ -49,6 +49,7 @@ final class FeedPlanner {
             for(String ex:exchanges)if(q.open(ex,day)) scheduleMinutes(ex,now);
         }
         LocalDate end=now.toLocalTime().isBefore(DAILY_CUTOFF)?day.minusDays(1):day;
+        planMarketClose(end);
         planHistory(first,end);
         planIndexes(now,first,end);
         planIndexMinutes(now);
@@ -61,6 +62,24 @@ final class FeedPlanner {
         }
         archive();
         rollMinutes(day);
+    }
+
+    void planMarketClose(LocalDate through) {
+        if(!c.symbols().contains("*")) return;
+        // The last actually open session handles holidays and a restart before today's close.
+        LocalDate day=q.db.queryForObject("""
+            select max(last_open) from (values ('SSE'),('SZSE'),('BSE')) venues(exchange)
+            cross join lateral (
+                select max(trade_date) last_open from md.fact_head h
+                where h.dataset='trade_cal' and h.symbol=venues.exchange and h.trade_date<=?
+                  and not h.is_retracted and h.canonical->>'is_open'='1'
+            ) d
+            """,LocalDate.class,through);
+        if(day==null) return;
+        for(String dataset:MarketCloseRequests.DATASETS) {
+            if(authorized(dataset))
+                q.once("close-section:"+dataset+":"+day,()->MarketCloseRequests.plan(q,dataset,day));
+        }
     }
     private void planIndexes(LocalDateTime now,LocalDate first,LocalDate end){
         LocalDate day=now.toLocalDate();
