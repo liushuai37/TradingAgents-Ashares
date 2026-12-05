@@ -4,7 +4,8 @@ import { cycleHref } from "./cycle/cycle-data";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { MethodTable } from "./MethodReadout";
 import { PositionMonitors } from "./PositionMonitors";
-import { riskHref, type RiskCutoff } from "./risk-data";
+import type { RiskCutoff } from "./risk-data";
+import { StrategyRiskLinks } from "./StrategyRiskLinks";
 import {
   type Portfolio,
   reviewLink,
@@ -118,10 +119,10 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
             shown(h.cost),
             shown(h.averageCost),
             shown(h.realized) + " / " + shown(h.unrealized),
-            riskCutoff ? <a key="risk" href={riskHref({
+            riskCutoff ? <StrategyRiskLinks key="risk" scope={{
               mode:p.mode==="offline"?"offline":"tushare",symbol:h.symbol,strategy:h.strategy,
               ...(riskCutoff==="live"?{}:{cutoff:riskCutoff}),
-            },reviewLink("portfolio",{mode:p.mode,asOf:p.asOf,...(riskCutoff==="live"?{}:{knownAt:riskCutoff.knownAt})}))}>{riskCutoff==="live"?"查看持仓风控":"查看当时的持仓风控"}</a> : "该估值版本未留存风控截止时刻",
+            }} back={reviewLink("portfolio",{mode:p.mode,asOf:p.asOf,...(riskCutoff==="live"?{}:{knownAt:riskCutoff.knownAt})})} /> : "该估值版本未留存风控截止时刻",
           ])}
         />
       )}

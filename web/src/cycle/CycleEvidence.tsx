@@ -3,6 +3,8 @@ import { sessionHref } from "../session-data";
 import { taskHref } from "../task-data";
 import { reviewLink } from "../review-data";
 import { DisclosureEvidence } from "../PortfolioDisclosures";
+import { AnnouncementEvidence } from "../PortfolioAnnouncements";
+import { announcementCoverageLabels } from "../portfolio-announcement-data";
 import { coverageLabels, type CycleDisclosureCoverage } from "../portfolio-disclosure-data";
 import { riskMoment } from "../risk-data";
 import { type Evidence, type Metrics } from "./cycle-data";
@@ -247,33 +249,23 @@ export function CycleEvidence({ sid, evidence: e }: { sid: string; evidence: Evi
       ) : (
         e.trades.length > 0 && <p>该次复盘未留存各持仓周期的审计披露覆盖。</p>
       )}
+      {e.announcementCoverage ? (
+        <Sources label="各持仓周期的公告采集覆盖" items={e.announcementCoverage}
+          show={(item) => <CycleCoverage item={item} labels={announcementCoverageLabels} />} />
+      ) : (
+        e.trades.length > 0 && <p>该次复盘未留存各持仓周期的公告采集覆盖。</p>
+      )}
       <Sources
         label="风险提示"
         items={e.monitorAlerts}
         show={(s) => (
           <>
             {s.day} · {s.strategy && s.strategy + " · "}
-            {(s.source === "disclosure_coverage" ||
-              (s.riskEvidence && "disclosureCoverage" in s.riskEvidence)) &&
+            {(s.source === "disclosure_coverage" || s.source === "announcement_coverage" ||
+              (s.riskEvidence && ("disclosureCoverage" in s.riskEvidence || "announcementCoverage" in s.riskEvidence))) &&
               "采集覆盖提醒 · "}
             {s.message || s.kind} {s.count != null && "（" + s.count + "）"}
-            {s.riskEvidence &&
-              !("disclosureCoverage" in s.riskEvidence) &&
-              ("disclosure" in s.riskEvidence ? (
-                <details>
-                  <summary>查看当时留存的审计披露</summary>
-                  <DisclosureEvidence record={s.riskEvidence.disclosure} />
-                </details>
-              ) : (
-                <details>
-                  <summary>查看触发时规则和证据</summary>
-                  <p>
-                    核验时间 {s.firstAt} ·{" "}
-                    {s.relatedAlertId ? "关联原提醒 " + s.relatedAlertId : "提醒 " + s.alertId}
-                  </p>
-                  <pre>{JSON.stringify(s.riskEvidence, null, 2)}</pre>
-                </details>
-              ))}
+            <AlertEvidence alert={s} />
           </>
         )}
       />
@@ -281,7 +273,33 @@ export function CycleEvidence({ sid, evidence: e }: { sid: string; evidence: Evi
   );
 }
 
-function CycleCoverage({ item }: { item: CycleDisclosureCoverage }) {
+function AlertEvidence({ alert }: { alert: Evidence["monitorAlerts"][number] }) {
+  const evidence = alert.riskEvidence;
+  if (!evidence || "disclosureCoverage" in evidence) return null;
+  if ("announcementCoverage" in evidence) return (
+    <details>
+      <summary>查看当时留存的公告采集覆盖</summary>
+      <CycleCoverage item={evidence.announcementCoverage} labels={announcementCoverageLabels} />
+    </details>
+  );
+  if ("announcement" in evidence) return (
+    <details><summary>查看当时留存的公告证据</summary><AnnouncementEvidence record={evidence.announcement} /></details>
+  );
+  if ("disclosure" in evidence) return (
+    <details><summary>查看当时留存的审计披露</summary><DisclosureEvidence record={evidence.disclosure} /></details>
+  );
+  return (
+    <details>
+      <summary>查看触发时规则和证据</summary>
+      <p>核验时间 {alert.firstAt} · {alert.relatedAlertId ? "关联原提醒 " + alert.relatedAlertId : "提醒 " + alert.alertId}</p>
+      <pre>{JSON.stringify(evidence, null, 2)}</pre>
+    </details>
+  );
+}
+
+function CycleCoverage({ item, labels = coverageLabels }: {
+  item: CycleDisclosureCoverage; labels?: Record<keyof typeof coverageLabels, string>;
+}) {
   const c = item.coverage;
   const at = (value: string) => (
     <time dateTime={value} title={value}>
@@ -291,13 +309,14 @@ function CycleCoverage({ item }: { item: CycleDisclosureCoverage }) {
   return (
     <>
       <strong>
-        {item.symbol} · {item.strategy} · {coverageLabels[c.state] ?? c.state}
+        {item.symbol} · {item.strategy} · {labels[c.state] ?? c.state}
       </strong>
       <p>
         开仓 {at(item.openedAt)} · {item.closedAt ? <>清仓 {at(item.closedAt)}</> : "截至复盘时仍持仓"}
       </p>
       {c.reason && <p>{c.reason}</p>}
       {c.checkedAt && <p>最近核验 {at(c.checkedAt)}</p>}
+      {c.firstSeenAt && <p>本次来源结果首次可见 {at(c.firstSeenAt)}</p>}
       {c.linkedAt && c.linkedAt !== c.checkedAt && <p>回执关联此持仓 {at(c.linkedAt)}</p>}
       {c.from && c.to && (
         <p>
@@ -306,7 +325,7 @@ function CycleCoverage({ item }: { item: CycleDisclosureCoverage }) {
         </p>
       )}
       {c.availableAt && <p>来源归档可用时间 {at(c.availableAt)}</p>}
-      {c.lastState && <p>上次采集状态 · {coverageLabels[c.lastState] ?? c.lastState}</p>}
+      {c.lastState && <p>上次采集状态 · {labels[c.lastState] ?? c.lastState}</p>}
       <p>
         持仓周期 <code>{item.cycleId}</code> · 来源 <code>{c.source}</code>
         {c.dataVersion && (

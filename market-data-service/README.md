@@ -127,6 +127,9 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318'
 | GET `/v1/market/index-daily-bars` | `from,to`，可选 `symbols,kind`。返回指数行情和供应商量额单位 |
 | GET `/v1/market/industry-memberships` | `asOf`，可选 `symbols,indexCode,from`。默认返回当日生效记录；提供 `from` 时返回与闭区间相交的成员记录。剔除日按排他上界处理，`sourceIsNew` 为来源的最新标志。 |
 | POST / GET `/v1/market/dragon-disclosures` | `dataset=top_list`（日榜）或 `top_inst`（席位），`symbol` 和 `tradeDate`。POST 按单股票、单交易日入队，同一小时复用请求。GET 可带返回的 `requestId` 读取原回执，包含来源、实际取得时刻、行和内容摘要。 |
+| POST / GET `/v1/market/company-announcements` | `symbol,from,to`，单只 A 股，起止公告日均包含，最多 31 个自然日。POST 提交采集，同一来源、股票及区间在同一 UTC 小时复用任务。GET 可带返回的 `requestId` 读取原回执。 |
+
+公告采集需要在具有全量公告权限的账号 `apis` 中配置 `anns_d`。例如，POST 查询参数 `symbol=601398.SH&from=2026-11-06&to=2026-12-06` 可提交工商银行的公告索引。完整回执带有取得时刻 `availableAt`、内容摘要 `dataVersion` 和行数组 `rows`。行中保留公告日、股票代码、简称、标题、原始文档 URL，以及来源提供的发布时间 `rec_time`。发布时间缺失时为 null。成功空回执的行数组为空。上游返回后续页标记或达到单次 2,000 条上限时，任务以截断失败结束。采集器仅请求公告索引。[TuShare 上市公司全量公告](https://tushare.pro/document/2?doc_id=176)
 
 日期使用 `YYYY-MM-DD`，多证券用逗号分隔。分页使用 `pageSize`（1–1000）及响应中的 `nextCursor`。跨品种或四表对账时，后续请求带上首个响应的 `dataVersion`。过期分钟返回 HTTP 410，回应中带有交易日与补数入口。请求繁忙或数据库暂不可用时返回 HTTP 503 和 `Retry-After`。
 

@@ -1,6 +1,7 @@
 import { isCalendarDate } from "../../../src/contracts/dates";
 import { shanghaiToday } from "../dataset-query";
 import type { DisclosureRecord } from "../portfolio-disclosure-data";
+import type { AnnouncementData, AnnouncementRecord } from "../portfolio-announcement-data";
 
 export type AccountMode = "offline" | "tushare";
 type MaybeNumber = number | null;
@@ -116,6 +117,8 @@ export type CockpitPortfolio = {
   alerts: {
     symbol: string; strategy?: string; revision?: string; kind: string; message: string; at: string | null;
     disclosure?: DisclosureRecord;
+    announcement?: AnnouncementRecord;
+    coverage?: AnnouncementData["coverage"];
   }[];
   events: {
     kind: string;

@@ -180,6 +180,7 @@ function StockWorkspace({ symbol }: { symbol: string }) {
           <a href={historyLocation({ symbol, status: "", page: 1 })}>研究记录</a>
           <a href={sessionHref({ symbol })}>该股研究会话</a>
           <a href={riskHref({mode:currentMode(),symbol,strategy:""},stockHref(symbol))}>该股持仓风控</a>
+          <a href={riskHref({mode:currentMode(),symbol,strategy:""},stockHref(symbol),"announcements")}>持仓重大公告</a>
         </nav>
       </section>
       <StockFrameworkInstances symbol={symbol} />

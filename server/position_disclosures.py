@@ -1,4 +1,4 @@
-"""Point-in-time audit opinion monitoring for stocks actually held in the Tushare account."""
+"""Point-in-time held-stock disclosure ledger and the audit opinion source."""
 
 import asyncio
 import contextlib
@@ -15,14 +15,6 @@ from urllib.request import Request, build_opener
 from uuid import uuid4
 
 from sqlalchemy import (
-    JSON,
-    Column,
-    ForeignKey,
-    Index,
-    Integer,
-    String,
-    Table,
-    UniqueConstraint,
     and_,
     case,
     func,
@@ -36,10 +28,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from market_research.tushare import _NoRedirect
 
 from . import position_risk as risk
+from .held_disclosure_tables import DisclosureSource, ledger_tables
 from .market_collection import SHANGHAI
 from .portfolio import fills, ledger_query
 from .portfolio_sessions import trade_links
-from .store import schema
 
 log = logging.getLogger(__name__)
 SOURCE = "fina_audit"
@@ -58,68 +50,6 @@ REASONS = {
     "observed": "已核对公告日窗口内返回的审计意见。",
     "stale": "最近一次披露轮询超过两小时，当前覆盖待核实。",
 }
-work = Table(
-    "research_disclosure_work",
-    schema,
-    Column("symbol", String(12), primary_key=True),
-    Column("state", JSON, nullable=False),
-)
-polls = Table(
-    "research_disclosure_polls",
-    schema,
-    Column("seq", Integer, primary_key=True),
-    Column("id", String(36), unique=True, nullable=False),
-    Column("symbol", String(12), nullable=False),
-    Column("recorded", String(32), nullable=False),
-    Column("coverage", JSON, nullable=False),
-    Column("rows", JSON, nullable=False),
-)
-Index("disclosures_poll_scope", polls.c.symbol, polls.c.recorded)
-links = Table(
-    "research_disclosure_coverage",
-    schema,
-    Column("seq", Integer, primary_key=True),
-    Column("cycle", String(36), nullable=False),
-    Column("session", String(36), nullable=False),
-    Column("poll", String(36), ForeignKey(polls.c.id), nullable=False),
-    Column("recorded", String(32), nullable=False),
-    UniqueConstraint("cycle", "poll"),
-)
-Index("disclosures_coverage_cycle", links.c.cycle, links.c.recorded)
-sources = Table(
-    "research_disclosure_raw_rows",
-    schema,
-    Column("symbol", String(12), primary_key=True),
-    Column("digest", String(64), primary_key=True),
-    Column("first_seen", String(32), nullable=False),
-    Column("raw", JSON, nullable=False),
-)
-versions = Table(
-    "research_disclosure_versions",
-    schema,
-    Column("symbol", String(12), primary_key=True),
-    Column("version", String(64), primary_key=True),
-    Column("first_seen", String(32), nullable=False),
-)
-records = Table(
-    "research_position_disclosures",
-    schema,
-    Column("seq", Integer, primary_key=True),
-    Column("id", String(36), unique=True, nullable=False),
-    Column("symbol", String(12), nullable=False),
-    Column("strategy", String(80), nullable=False),
-    Column("cycle", String(36), nullable=False),
-    Column("session", String(36), nullable=False),
-    Column("document", String(22), nullable=False),
-    Column("ann", String(10), nullable=False),
-    Column("recorded", String(32), nullable=False),
-    Column("poll", String(36), ForeignKey(polls.c.id), nullable=False),
-    Column("payload", JSON, nullable=False),
-    UniqueConstraint("cycle", "document", "poll"),
-)
-Index("disclosures_event_scope", records.c.symbol, records.c.strategy, records.c.recorded)
-Index("disclosures_event_cycle", records.c.cycle, records.c.document, records.c.seq)
-Index("disclosures_event_session", records.c.session, records.c.recorded)
 
 
 def classify(opinion):
@@ -169,7 +99,7 @@ def _scope(conn, symbol, at):
     }
 
 
-def _read(method, symbol, start, end, request_id=None):
+def _read(method, symbol, start, end, request_id=None, *, endpoint="audit-disclosures"):
     base = os.getenv("MARKET_DATA_URL", "http://127.0.0.1:8091").rstrip("/")
     parts = urlsplit(base)
     if (
@@ -188,7 +118,7 @@ def _read(method, symbol, start, end, request_id=None):
     if token := os.getenv("MARKET_READ_TOKEN", "").strip():
         headers["Authorization"] = "Bearer " + token
     req = Request(
-        base + "/v1/market/audit-disclosures?" + urlencode(params), method=method, headers=headers
+        base + f"/v1/market/{endpoint}?" + urlencode(params), method=method, headers=headers
     )
     try:
         with build_opener(_NoRedirect()).open(req, timeout=10) as response:
@@ -204,62 +134,21 @@ def _read(method, symbol, start, end, request_id=None):
         return {"state": "blocked" if reason == "permission" else "unavailable", "reason": reason}
 
 
-def _normalize(packet, symbol, start, end, at):
-    state = packet["state"]
-    rid = packet.get("requestId")
-    if rid is not None and (not isinstance(rid, str) or not rid or len(rid) > 160):
-        raise ValueError("invalid upstream request")
-    cov = {
-        "source": SOURCE,
-        "sourceName": packet.get("source"),
-        "requestId": rid,
-        "from": start,
-        "to": end,
-        "checkedAt": risk._stamp(at),
-        "firstSeenAt": None,
-        "availableAt": None,
-        "dataVersion": None,
-        "count": None,
+def _audit_document(raw):
+    return _day(raw["ann_date"]) + "/" + _day(raw["end_date"])
+
+
+def _audit_fields(raw):
+    return {
+        "endDate": _day(raw["end_date"]),
+        "opinion": raw["audit_result"],
+        "classification": classify(raw["audit_result"]),
     }
-    if state != "complete":
-        why = packet.get("reason")
-        if why in ("permission", "forbidden", "unauthorized", "no_authorized_account", "token"):
-            status = "unauthorized"
-        elif why in ("feed_disabled", "no_account", "not_configured"):
-            status = "unconfigured"
-        elif state in ("not_requested", "queued", "running"):
-            status = "waiting"
-        else:
-            status = "failed"
-        return {
-            **cov,
-            "state": status,
-            "reason": REASONS[status],
-            "upstreamState": state,
-            "upstreamReason": why
-            if isinstance(why, str) and re.fullmatch(r"[a-z_]{1,50}", why)
-            else None,
-        }, []
-    available = risk._instant(packet.get("availableAt"))
-    version = packet.get("dataVersion")
-    if (
-        not rid
-        or not available
-        or available > at
-        or packet.get("symbol") != symbol
-        or (packet.get("from"), packet.get("to")) != (start, end)
-        or packet.get("dataset") != SOURCE
-        or not isinstance(packet.get("source"), str)
-        or not packet["source"].strip()
-        or not isinstance(version, str)
-        or not re.fullmatch(r"[a-f0-9]{64}", version)
-        or "nextCursor" not in packet
-        or packet["nextCursor"] is not None
-        or not isinstance(packet.get("rows"), list)
-    ):
-        raise ValueError("invalid archive coverage")
+
+
+def _audit_rows(raw_rows, symbol, start, end, available):
     unique = {}
-    for row in packet["rows"]:
+    for row in raw_rows:
         if (
             not isinstance(row, dict)
             or any(
@@ -286,14 +175,99 @@ def _normalize(packet, symbol, start, end, at):
         if key in unique and risk._hash(unique[key]) != risk._hash(row):
             raise ValueError("conflicting audit rows")
         unique[key] = row
-    rows = [unique[key] for key in sorted(unique)]
+    return [unique[key] for key in sorted(unique)]
+
+
+def _message(value):
+    if value["status"] == "missing":
+        return f"{value['annDate']} 公告本次来源未返回，前次重大意见“{value['opinion']}”待核实。"
+    if value["status"] == "withdrawn":
+        return f"{value['annDate']} 公告的审计意见来源已订正或撤回。"
+    prefix = "持仓首次核验" if value["status"] == "baseline" else "审计意见"
+    return f"{value['annDate']} 公告，{value['endDate']} 报告期，{prefix}：{value['opinion']}。"
+
+
+AUDIT = DisclosureSource(
+    topic="disclosure",
+    dataset=SOURCE,
+    window=WINDOW,
+    reasons=REASONS,
+    tables=ledger_tables("disclosure", 22),
+    normalize_rows=_audit_rows,
+    document_key=_audit_document,
+    project=_audit_fields,
+    material_classes=frozenset({"adverse", "disclaimer"}),
+    message=_message,
+    read=_read,
+    receipt_missing="此持仓周期没有留存在当时的审计意见采集回执。",
+)
+
+
+def _normalize(packet, symbol, start, end, at, *, feed=AUDIT):
+    state = packet["state"]
+    scope = {"symbol": symbol, "from": start, "to": end, "dataset": feed.dataset}
+    if any(key in packet and packet[key] != value for key, value in scope.items()):
+        raise ValueError("mismatched disclosure receipt scope")
+    rid = packet.get("requestId")
+    if rid is not None and (not isinstance(rid, str) or not rid or len(rid) > 160):
+        raise ValueError("invalid upstream request")
+    cov = {
+        "source": feed.dataset,
+        "sourceName": packet.get("source"),
+        "requestId": rid,
+        "from": start,
+        "to": end,
+        "checkedAt": risk._stamp(at),
+        "firstSeenAt": None,
+        "availableAt": None,
+        "dataVersion": None,
+        "count": None,
+    }
+    if state != "complete":
+        why = packet.get("reason")
+        if why in ("permission", "forbidden", "unauthorized", "no_authorized_account", "token"):
+            status = "unauthorized"
+        elif why in ("feed_disabled", "no_account", "not_configured"):
+            status = "unconfigured"
+        elif state in ("not_requested", "queued", "running"):
+            status = "waiting"
+        else:
+            status = "failed"
+        return {
+            **cov,
+            "state": status,
+            "reason": feed.reasons[status],
+            "upstreamState": state,
+            "upstreamReason": why
+            if isinstance(why, str) and re.fullmatch(r"[a-z_]{1,50}", why)
+            else None,
+        }, []
+    available = risk._instant(packet.get("availableAt"))
+    version = packet.get("dataVersion")
+    if (
+        not rid
+        or not available
+        or available > at
+        or packet.get("symbol") != symbol
+        or (packet.get("from"), packet.get("to")) != (start, end)
+        or packet.get("dataset") != feed.dataset
+        or not isinstance(packet.get("source"), str)
+        or not packet["source"].strip()
+        or not isinstance(version, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", version)
+        or "nextCursor" not in packet
+        or packet["nextCursor"] is not None
+        or not isinstance(packet.get("rows"), list)
+    ):
+        raise ValueError("invalid archive coverage")
+    rows = feed.normalize_rows(packet["rows"], symbol, start, end, available)
     if risk._hash(rows) != version:
-        raise ValueError("audit packet did not match the immutable Java version")
+        raise ValueError("packet did not match the immutable Java version")
     status = "observed" if rows else "empty"
     return {
         **cov,
         "state": status,
-        "reason": REASONS[status],
+        "reason": feed.reasons[status],
         "upstreamState": state,
         "availableAt": risk._stamp(available),
         "count": len(rows),
@@ -302,7 +276,8 @@ def _normalize(packet, symbol, start, end, at):
     }, rows
 
 
-def _row_times(conn, rows, seen):
+def _row_times(conn, rows, seen, *, feed=AUDIT):
+    sources = feed.tables.sources
     if not rows:
         return {}
     symbol = rows[0]["ts_code"]
@@ -325,7 +300,8 @@ def _row_times(conn, rows, seen):
     return known
 
 
-def _link(conn, poll, coverage, raw_rows, positions, at, firsts=None):
+def _link(conn, poll, coverage, raw_rows, positions, at, firsts=None, *, feed=AUDIT):
+    links = feed.tables.links
     if not positions:
         return
     stamp = risk._stamp(at)
@@ -339,25 +315,32 @@ def _link(conn, poll, coverage, raw_rows, positions, at, firsts=None):
         return
     success = coverage["state"] in OK
     if success and firsts is None:
-        firsts = _row_times(conn, raw_rows, coverage["firstSeenAt"])
+        firsts = _row_times(conn, raw_rows, coverage["firstSeenAt"], feed=feed)
     for cycle, (strategy, p) in positions.items():
         conn.execute(
             insert(links).values(cycle=cycle, session=p["session"], poll=poll, recorded=stamp)
         )
         if success:
-            _record_rows(conn, poll, coverage, raw_rows, firsts, cycle, strategy, p, stamp)
+            _record_rows(
+                conn, poll, coverage, raw_rows, firsts, cycle, strategy, p, stamp, feed=feed
+            )
 
 
-def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
+def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *, feed=AUDIT):
+    links = feed.tables.links
+    polls = feed.tables.polls
+    records = feed.tables.records
+    current = {feed.document_key(raw): raw for raw in raw_rows}
     previous = (
-        select(func.max(records.c.seq))
-        .where(records.c.cycle == cycle, records.c.ann.between(cov["from"], cov["to"]))
-        .group_by(records.c.document)
+        select(func.max(records.c.seq)).where(records.c.cycle == cycle).group_by(records.c.document)
     )
     old = {
         r.document: r.payload
         for r in conn.execute(
-            select(records.c.document, records.c.payload).where(records.c.seq.in_(previous))
+            select(records.c.document, records.c.payload).where(
+                records.c.seq.in_(previous),
+                records.c.ann.between(cov["from"], cov["to"]) | records.c.document.in_(current),
+            )
         )
     }
     opening = conn.execute(
@@ -378,7 +361,6 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
         )
         is not None
     )
-    current = {_day(raw["ann_date"]) + "/" + _day(raw["end_date"]): raw for raw in raw_rows}
     for key in sorted(old.keys() | current.keys()):
         raw, prior = current.get(key), old.get(key)
         absent = raw is None
@@ -390,24 +372,28 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
             continue
         if absent:
             raw = prior["raw"]
-        ann, period = key.split("/")
+        ann = _day(raw["ann_date"])
+        fields = feed.project(raw)
         old_severity = prior.get("classification") if prior else None
-        severity = old_severity if absent else classify(raw["audit_result"])
+        severity = fields["classification"]
+        old_material = old_severity in feed.material_classes
+        material = severity in feed.material_classes
         related = (prior.get("alertId") or prior.get("relatedAlertId")) if prior else None
-        known_before_open = not absent and risk._instant(firsts[risk._hash(raw)]) <= risk._instant(
-            opening.recorded_at
-        )
+        first_seen = prior["firstSeenAt"] if absent else firsts[risk._hash(raw)]
+        known_before_open = risk._instant(first_seen) <= risk._instant(opening.recorded_at)
         opened_before = not known_before_open and ann > opening.date
+        new_evidence = ann >= opening.date and first_seen == stamp
         if absent:
             status = "missing"
-        elif old_severity and not severity:
+        elif old_material and not material:
             status = "withdrawn"
         elif prior and prior["absent"] and raw == prior["raw"]:
             status = "restored"
         elif (
-            severity
+            material
             and severity != old_severity
             and (had_cover or opened_before)
+            and (not feed.new_evidence_alerts_only or new_evidence)
             and (prior or not known_before_open)
         ):
             status = "alert"
@@ -424,17 +410,15 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
             "cycleId": cycle,
             "sessionId": p["session"],
             "quantity": p["quantity"],
-            "source": SOURCE,
+            "source": feed.dataset,
             "sourceName": cov["sourceName"],
             "requestId": cov["requestId"],
             "dataVersion": cov["dataVersion"],
             "availableAt": cov["availableAt"],
             "annDate": ann,
             "annPrecision": "day",
-            "endDate": period,
+            **fields,
             "raw": raw,
-            "opinion": raw["audit_result"],
-            "classification": severity,
             "priorClassification": old_severity,
             "status": status,
             "absent": absent,
@@ -445,11 +429,11 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
             if ann > opening.date
             else "same_day",
             "riskSince": (prior["riskSince"] if prior and old_severity == severity else stamp)
-            if severity
+            if material
             else None,
             "rawDataVersion": prior["rawDataVersion"] if absent else cov["dataVersion"],
             "rawAvailableAt": prior["rawAvailableAt"] if absent else cov["availableAt"],
-            "firstSeenAt": prior["firstSeenAt"] if absent else firsts[risk._hash(raw)],
+            "firstSeenAt": first_seen,
             "recordedAt": stamp,
             "priorId": prior["id"] if prior else None,
             "alertId": ident if status == "alert" else None,
@@ -471,13 +455,15 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp):
         )
 
 
-def _window(day):
-    return (day - timedelta(days=WINDOW - 1)).isoformat(), day.isoformat()
+def _window(day, *, feed=AUDIT):
+    return (day - timedelta(days=feed.window - 1)).isoformat(), day.isoformat()
 
 
-def _claim(store, symbol, at):
+def _claim(store, symbol, at, *, feed=AUDIT):
+    polls = feed.tables.polls
+    work = feed.tables.work
     day = at.astimezone(SHANGHAI).date()
-    start, end = _window(day)
+    start, end = _window(day, feed=feed)
     hour = at.astimezone(UTC).strftime("%Y-%m-%dT%H")
     with store._write() as conn:
         active = _scope(conn, symbol, at)
@@ -506,7 +492,7 @@ def _claim(store, symbol, at):
                 .first()
             )
             if cached:
-                _link(conn, cached["id"], cached["coverage"], cached["rows"], active, at)
+                _link(conn, cached["id"], cached["coverage"], cached["rows"], active, at, feed=feed)
             return None
         if old.get("checkedAt") and risk._instant(old["checkedAt"]) > at:
             return None
@@ -537,13 +523,18 @@ def _claim(store, symbol, at):
         }
 
 
-def _failure(start, end, at):
-    cov, _ = _normalize({"state": "failed", "reason": "invalid_response"}, "", start, end, at)
+def _failure(start, end, at, *, feed=AUDIT):
+    cov, _ = _normalize(
+        {"state": "failed", "reason": "invalid_response"}, "", start, end, at, feed=feed
+    )
     return cov, []
 
 
-def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare"):
+def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare", feed=AUDIT):
     """Reserve a stock once across workers, perform no network I/O inside the write transaction."""
+    polls = feed.tables.polls
+    versions = feed.tables.versions
+    work = feed.tables.work
     if (
         mode != "tushare"
         or at is not None
@@ -554,12 +545,12 @@ def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare"):
     started = risk._instant(at or risk._now())
     if not started or started > risk._now():
         return None
-    claim = _claim(store, symbol, started)
+    claim = _claim(store, symbol, started, feed=feed)
     if not claim:
         return None
     start, end = claim["from"], claim["to"]
     try:
-        packet = (read or _read)(
+        packet = (read or feed.read)(
             "GET" if claim["requestId"] else "POST", symbol, start, end, claim["requestId"]
         )
     except (TransportError, OSError, ValueError, TypeError):
@@ -572,7 +563,7 @@ def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare"):
         try:
             if claim["requestId"] and packet.get("requestId") not in (claim["requestId"], None):
                 raise ValueError("mismatched request")
-            coverage, rows = _normalize(packet, symbol, start, end, received)
+            coverage, rows = _normalize(packet, symbol, start, end, received, feed=feed)
             if coverage["state"] in OK:
                 prior = (
                     conn.execute(
@@ -595,7 +586,7 @@ def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare"):
                         )
                     )
         except (ValueError, TypeError, KeyError, AttributeError):
-            coverage, rows = _failure(start, end, received)
+            coverage, rows = _failure(start, end, received, feed=feed)
         ident = str(uuid4())
         conn.execute(
             insert(polls).values(
@@ -611,8 +602,8 @@ def poll_symbol(store, symbol, *, at=None, read=None, mode="tushare"):
             for cycle, position in _scope(conn, symbol, received).items()
             if cycle in claim["cycles"]
         }
-        firsts = _row_times(conn, rows, risk._stamp(received))
-        _link(conn, ident, coverage, rows, eligible, received, firsts)
+        firsts = _row_times(conn, rows, risk._stamp(received), feed=feed)
+        _link(conn, ident, coverage, rows, eligible, received, firsts, feed=feed)
         pending = coverage["state"] == "waiting" or coverage.get("upstreamReason") == "transport"
         next_time = (
             received + timedelta(minutes=1)
@@ -687,20 +678,22 @@ def held_symbols(store, at):
         )
 
 
-async def run_disclosures(store, stop):
+async def run_disclosures(store, stop, *, feed=AUDIT):
     while not stop.is_set():
         try:
             for symbol in await asyncio.to_thread(held_symbols, store, risk._now()):
                 if stop.is_set():
                     return
-                await asyncio.to_thread(poll_symbol, store, symbol)
+                await asyncio.to_thread(poll_symbol, store, symbol, feed=feed)
         except SQLAlchemyError:
             log.exception("持仓披露监控暂时无法读写数据库")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=60)
 
 
-def _latest_coverage(conn, cycles, at):
+def _latest_coverage(conn, cycles, at, *, feed=AUDIT):
+    links = feed.tables.links
+    polls = feed.tables.polls
     if not cycles:
         return {}
     latest = (
@@ -718,15 +711,15 @@ def _latest_coverage(conn, cycles, at):
     }
 
 
-def _coverage(mode, p, value, day, at):
+def _coverage(mode, p, value, day, at, *, feed=AUDIT):
     status = (
         "offline" if mode != "tushare" else "no_position" if not p or not p["cycle"] else "waiting"
     )
-    start, end = _window(day)
+    start, end = _window(day, feed=feed)
     base = {
         "state": status,
-        "reason": REASONS[status],
-        "source": SOURCE,
+        "reason": feed.reasons[status],
+        "source": feed.dataset,
         "sourceName": None,
         "requestId": None,
         "from": start if status == "waiting" else None,
@@ -743,20 +736,41 @@ def _coverage(mode, p, value, day, at):
     if not value or status != "waiting":
         return base
     if at - risk._instant(value["checkedAt"]) > FRESH:
-        return {**value, "state": "stale", "reason": REASONS["stale"], "lastState": value["state"]}
+        return {
+            **value,
+            "state": "stale",
+            "reason": feed.reasons["stale"],
+            "lastState": value["state"],
+        }
     return value
 
 
 def read_disclosures(
-    conn, mode, symbol, strategy, *, as_of=None, known_at=None, offset=0, limit=20, session_id=None
+    conn,
+    mode,
+    symbol,
+    strategy,
+    *,
+    as_of=None,
+    known_at=None,
+    offset=0,
+    limit=20,
+    session_id=None,
+    feed=AUDIT,
 ):
+    records = feed.tables.records
     day, at = risk._boundary(as_of, known_at)
     p = risk._load_positions(conn, mode, [symbol], day, at).get((symbol, strategy))
     if session_id and (not p or not p["verified"] or p["session"] != session_id):
         p = None
     cycle = p["cycle"] if p and p["verified"] else None
     coverage = _coverage(
-        mode, p, _latest_coverage(conn, [cycle], at).get(cycle) if cycle else None, day, at
+        mode,
+        p,
+        _latest_coverage(conn, [cycle], at, feed=feed).get(cycle) if cycle else None,
+        day,
+        at,
+        feed=feed,
     )
     values = []
     if mode == "tushare" and (not session_id or cycle):
@@ -793,16 +807,8 @@ def read_disclosures(
     }
 
 
-def _message(value):
-    if value["status"] == "missing":
-        return f"{value['annDate']} 公告本次来源未返回，前次重大意见“{value['opinion']}”待核实。"
-    if value["status"] == "withdrawn":
-        return f"{value['annDate']} 公告的审计意见来源已订正或撤回。"
-    prefix = "持仓首次核验" if value["status"] == "baseline" else "审计意见"
-    return f"{value['annDate']} 公告，{value['endDate']} 报告期，{prefix}：{value['opinion']}。"
-
-
-def disclosure_overview(conn, mode, day, at, strategy_positions):
+def disclosure_overview(conn, mode, day, at, strategy_positions, *, feed=AUDIT):
+    records = feed.tables.records
     if mode != "tushare":
         return []
     keys = {
@@ -819,7 +825,7 @@ def disclosure_overview(conn, mode, day, at, strategy_positions):
     }
     if not cycles:
         return []
-    covers = _latest_coverage(conn, cycles, at)
+    covers = _latest_coverage(conn, cycles, at, feed=feed)
     newest = (
         select(func.max(records.c.seq))
         .where(
@@ -833,26 +839,30 @@ def disclosure_overview(conn, mode, day, at, strategy_positions):
     for v in conn.scalars(
         select(records.c.payload).where(records.c.seq.in_(newest)).order_by(records.c.seq.desc())
     ):
-        if v["classification"]:
-            outside = v["annDate"] < _window(day)[0]
+        if v["classification"] in feed.material_classes:
+            outside = v["annDate"] < _window(day, feed=feed)[0]
+            if feed.new_evidence_alerts_only and (
+                outside or not (v["alertId"] or v["relatedAlertId"])
+            ):
+                continue
             items.append(
                 {
                     "symbol": v["symbol"],
                     "strategy": v["strategy"],
                     "sessionId": v["sessionId"],
                     "cycleId": v["cycleId"],
-                    "kind": "disclosure_missing"
+                    "kind": feed.topic + "_missing"
                     if v["absent"] or outside
-                    else "disclosure_" + v["classification"],
-                    "message": _message(v)
+                    else feed.topic + "_" + v["classification"],
+                    "message": feed.message(v)
                     + (" 当前公告日窗口已不再覆盖此记录。" if outside else ""),
                     "at": v["riskSince"],
                     "alertId": v["alertId"] or v["relatedAlertId"],
-                    "disclosure": v,
+                    feed.topic: v,
                 }
             )
     for cycle, ((symbol, strategy), p) in sorted(cycles.items()):
-        cov = _coverage(mode, p, covers.get(cycle), day, at)
+        cov = _coverage(mode, p, covers.get(cycle), day, at, feed=feed)
         if cov["state"] not in OK:
             items.append(
                 {
@@ -860,7 +870,7 @@ def disclosure_overview(conn, mode, day, at, strategy_positions):
                     "strategy": strategy,
                     "cycleId": cycle,
                     "sessionId": p["session"],
-                    "kind": "disclosure_" + cov["state"],
+                    "kind": feed.topic + "_" + cov["state"],
                     "message": cov["reason"],
                     "at": cov["checkedAt"] or risk._stamp(p["lastTrade"]),
                     "alertId": None,
@@ -924,7 +934,9 @@ def _in_intervals(cycles, until, cycle_col, stamp_col):
     )
 
 
-def session_disclosure_coverage(conn, session, rows, as_of, now):
+def session_disclosure_coverage(conn, session, rows, as_of, now, *, feed=AUDIT):
+    links = feed.tables.links
+    polls = feed.tables.polls
     cycles, until = _intervals(session, rows, as_of, now)
     if not cycles:
         return []
@@ -946,8 +958,8 @@ def session_disclosure_coverage(conn, session, rows, as_of, now):
     }
     missing = {
         "state": "unverified",
-        "reason": "此持仓周期没有留存在当时的审计意见采集回执。",
-        "source": SOURCE,
+        "reason": feed.receipt_missing,
+        "source": feed.dataset,
         "checkedAt": None,
         "linkedAt": None,
         "dataVersion": None,
@@ -962,7 +974,8 @@ def session_disclosure_coverage(conn, session, rows, as_of, now):
     return [{**p, "coverage": found.get(c, missing)} for c, p in cycles.items()]
 
 
-def session_disclosures(conn, session, rows, as_of, now, *, coverage=None):
+def session_disclosures(conn, session, rows, as_of, now, *, coverage=None, feed=AUDIT):
+    records = feed.tables.records
     cycles, until = _intervals(session, rows, as_of, now)
     if not cycles:
         return []
@@ -978,32 +991,33 @@ def session_disclosures(conn, session, rows, as_of, now, *, coverage=None):
     )
     items = [
         {
-            "source": "disclosure",
-            "kind": "disclosure_missing"
+            "source": feed.topic,
+            "kind": feed.topic + "_missing"
             if v["absent"]
-            else "disclosure_" + (v["classification"] or "withdrawn"),
+            else feed.topic + "_" + (v["classification"] or "withdrawn"),
             "day": risk._instant(v["recordedAt"]).astimezone(SHANGHAI).date().isoformat(),
-            "message": _message(v),
+            "message": feed.message(v),
             "strategy": v["strategy"],
             "firstAt": v["recordedAt"],
             "lastAt": v["recordedAt"],
             "alertId": v["alertId"],
             "relatedAlertId": v["relatedAlertId"],
-            "riskEvidence": {"disclosure": v},
+            "riskEvidence": {feed.topic: v},
         }
         for v in conn.scalars(q)
-        if v["classification"] or v["priorClassification"]
+        if v["classification"] in feed.material_classes
+        or v["priorClassification"] in feed.material_classes
     ]
     if coverage is None:
-        coverage = session_disclosure_coverage(conn, session, rows, as_of, now)
+        coverage = session_disclosure_coverage(conn, session, rows, as_of, now, feed=feed)
     for p in coverage:
         cov = p["coverage"]
         if cov["state"] in ("unconfigured", "unauthorized", "failed"):
             linked = cov["linkedAt"]
             items.append(
                 {
-                    "source": "disclosure_coverage",
-                    "kind": "disclosure_" + cov["state"],
+                    "source": feed.topic + "_coverage",
+                    "kind": feed.topic + "_" + cov["state"],
                     "message": cov["reason"],
                     "day": risk._instant(linked).astimezone(SHANGHAI).date().isoformat(),
                     "strategy": p["strategy"],
@@ -1011,7 +1025,7 @@ def session_disclosures(conn, session, rows, as_of, now, *, coverage=None):
                     "lastAt": linked,
                     "alertId": None,
                     "relatedAlertId": None,
-                    "riskEvidence": {"disclosureCoverage": p},
+                    "riskEvidence": {feed.topic + "Coverage": p},
                 }
             )
     return sorted(items, key=lambda item: item["firstAt"])

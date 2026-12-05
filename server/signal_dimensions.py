@@ -1,5 +1,5 @@
 """Collect attributable stock evidence that had actually reached the desk by the trigger time."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 
@@ -163,6 +163,11 @@ def dimensions_at(conn, mode, symbol, day, known_at, *, captures=()):
                 entries.append(((as_of, stamp, run, snap["evidence"]), ref))
                 entries.sort(key=lambda pair: pair[0], reverse=True)
                 del entries[3:]
+    if mode == "tushare":
+        notices = sources["announcements"]
+        notices.extend(_public_notices(conn, symbol, cutoff, boundary, known_at))
+        notices.sort(key=lambda pair: pair[0], reverse=True)
+        del notices[3:]
     for instance, observation, _, header in captures:
         if header.get("frameworkId") != "dragon-tiger" or header.get("symbol") != symbol:
             continue
@@ -186,3 +191,34 @@ def dimensions_at(conn, mode, symbol, day, known_at, *, captures=()):
             break
     return [{"dimension": key, "label": label, "status": "captured" if sources[key] else "missing",
              "sources": [ref for _, ref in sources[key]]} for key, label in DIMENSIONS.items()]
+
+
+def _public_notices(conn, symbol, day, boundary, at):
+    from .position_announcements import ANNOUNCEMENTS
+    from .position_risk import _hash
+
+    polls = ANNOUNCEMENTS.tables.polls
+    earliest = (date.fromisoformat(day) - timedelta(days=ANNOUNCEMENTS.window - 1)).isoformat()
+    # A successful empty or corrected packet supersedes older packets for this window.
+    poll = conn.execute(select(polls.c.recorded, polls.c.coverage, polls.c.rows).where(
+        polls.c.symbol == symbol, polls.c.recorded <= boundary,
+        polls.c.coverage["state"].as_string().in_(("empty", "observed")),
+        polls.c.coverage["from"].as_string() <= day, polls.c.coverage["to"].as_string() >= earliest,
+    ).order_by(polls.c.recorded.desc(), polls.c.seq.desc()).limit(1)).first()
+    if not poll:
+        return
+    available = _instant(poll.coverage.get("availableAt"))
+    checked = _instant(poll.recorded)
+    if not available or not checked or not available <= checked <= at:
+        return
+    for raw in poll.rows:
+        fact = _table_reading("anns_d", raw, symbol, day, at)
+        if not fact or fact[1] < earliest:
+            continue
+        _, ann, summary = fact
+        digest = _hash(raw)
+        ref = {"sourceKind": "announcement", "evidence": digest, "asOf": ann,
+               "summary": summary[:320], "source": poll.coverage["sourceName"] + " · anns_d",
+               "notice": {"raw": raw, "availableAt": poll.coverage["availableAt"],
+                          "checkedAt": poll.recorded, "dataVersion": poll.coverage["dataVersion"]}}
+        yield (ann, checked, "anns_d", digest), ref

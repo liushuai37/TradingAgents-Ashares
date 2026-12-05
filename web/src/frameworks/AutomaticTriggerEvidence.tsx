@@ -2,6 +2,7 @@ import { useState } from "react";
 import { frameworkName } from "./framework-route";
 import { momentText, type AccountMode } from "../cockpit/cockpit-data";
 import { sessionsApi } from "../session-data";
+import { announcementHref } from "../portfolio-announcement-data";
 import { taskHref } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { signalLabels } from "./automatic-signal-labels";
@@ -10,6 +11,10 @@ import "./automatic-evidence.css";
 type Source = {
   runId?: string;
   sourceKind?: string;
+  notice?: {
+    raw: { title: string; url: string; ts_code: string; ann_date: string; name: string | null; rec_time: string | null };
+    availableAt: string; checkedAt: string; dataVersion: string;
+  };
   instanceId?: string;
   observationId?: string;
   evidence: string;
@@ -101,13 +106,20 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
     <dl className="trigger-dimensions">{t.dimensions.map(d => <div key={d.dimension}>
       <dt>{d.label}</dt>
       <dd>{d.status === "captured" && d.sources.length ? <ul>{d.sources.map(src =>
-        <li key={(src.runId ?? src.instanceId) + "/" + src.evidence}>
+        <li key={(src.runId ?? src.instanceId ?? src.sourceKind) + "/" + src.evidence}>
           {src.summary}<small>{src.source}　{src.asOf}　{src.sourceKind === "framework" ?
             (src.observationId && src.observationId === t.sourceObservationId ?
               <a href={sessionsApi+"/"+encodeURIComponent(identity.sessionId)+"/runs/"+encodeURIComponent(identity.runId)+"/trigger-observation"}>查看触发时的披露</a> :
               src.instanceId && src.observationId && t.frameworks.some(f=>f.instanceId===src.instanceId && f.observationId===src.observationId) ?
                 <a href={sessionsApi+"/"+encodeURIComponent(identity.sessionId)+"/runs/"+encodeURIComponent(identity.runId)+"/frameworks/"+encodeURIComponent(src.instanceId)}>查看本轮留存的披露</a> : "缺少可定位的冻结观察") :
             src.runId && <a href={taskHref(src.runId, "report") + "&" + new URLSearchParams({evidence:src.evidence})}>原始证据 {src.evidence}</a>}</small>
+          {src.sourceKind === "announcement" && src.notice && <details>
+            <summary>查看触发时留存的公告</summary>
+            <p>行情归档 {momentText(src.notice.availableAt)} · 研究库采集 {momentText(src.notice.checkedAt)}</p>
+            <p>采集版本 <code>{src.notice.dataVersion}</code></p>
+            <pre>{JSON.stringify(src.notice.raw, null, 2)}</pre>
+            {announcementHref(src.notice.raw.url) && <a href={announcementHref(src.notice.raw.url)} target="_blank" rel="noopener noreferrer">打开公告原文</a>}
+          </details>}
         </li>)}</ul> : "当时缺少可引用资料"}</dd>
     </div>)}</dl>
   </div>;

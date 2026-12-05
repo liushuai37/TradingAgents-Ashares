@@ -11,6 +11,7 @@ import { priceMethodSchema } from "./mcp-method.js";
 import { riskReader } from "./position-risk.js";
 import { dynamicExitTools } from "./dynamic-exit.js";
 import { disclosureReader } from "./position-disclosures.js";
+import { announcementReader } from "./position-announcements.js";
 import { historyTools, renderHistoryRead, renderHistorySearch, type HistoryScope } from "./history-retrieval.js";
 import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
@@ -83,9 +84,9 @@ function adapt(client: Client, descriptor: McpTool, binding: SessionBinding): To
           provenance: { source: binding.source, subject: `${page.symbol} · ${page.runId}`, as_of: page.date },
         };
       }
-      if (binding.remote === "query_position_disclosures") {
-        const page = disclosureReader.output.parse(payload);
-        return { payload:page, provenance:{source:binding.source,subject:`${page.symbol} · ${page.strategy}`,as_of:page.asOf} };
+      if (binding.remote === "query_position_disclosures" || binding.remote === "query_position_announcements") {
+        const page = z.object({ symbol: z.string(), strategy: z.string(), asOf: z.string() }).parse(payload);
+        return { payload, provenance:{source:binding.source,subject:`${page.symbol} · ${page.strategy}`,as_of:page.asOf} };
       }
       return { payload, provenance: { source: binding.source, subject: binding.description } };
     },
@@ -246,6 +247,8 @@ export function openSessionMcp(
       bindings.push({name,remote:name,...reader,source:"MCP:position-exit-archive"});
     if (stock) bindings.push({name:"query_position_disclosures",remote:"query_position_disclosures",
       ...disclosureReader,source:"MCP:position-disclosures-archive"});
+    if (stock) bindings.push({name:"query_position_announcements",remote:"query_position_announcements",
+      ...announcementReader,source:"MCP:position-announcements-archive"});
     bindings.push({name:"update_skill_text", remote:"update_skill_text", description:editMaterialDescription,
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {

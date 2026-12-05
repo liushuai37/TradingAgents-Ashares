@@ -73,6 +73,18 @@ class FeedPostgresTest {
                             items.add(fields.stream().map(row::get).toList());
                             if (api.equals("top_inst")) items.add(fields.stream().map(row::get).toList());
                         }
+                    }else if(api.equals(CompanyAnnouncements.API)){
+                        if (!params.path("start_date").asText().equals("20261101") ||
+                                !params.path("end_date").asText().equals("20261130"))
+                            throw new IllegalArgumentException("Unexpected announcement range");
+                        fields = List.of("ann_date","ts_code","name","title","url");
+                        if (symbol.equals("601398.SH")) {
+                            items.add(List.of("20261130",symbol,"工商银行","样例公告","https://example.com/notice/1"));
+                        }
+                        if (symbol.equals("600001.SH")) {
+                            var truncated = Map.of("code",0,"data",Map.of("fields",fields,"items",items,"has_more",true));
+                            return res.sendString(Mono.just(mapper.writeValueAsString(truncated))).then();
+                        }
                     }else if(api.equals("fina_audit")){
                         if(symbol.equals("601398.SH")){
                             Map<String,Object> row=Map.of("ts_code",symbol,"ann_date","20261020","end_date","20260630",
@@ -158,6 +170,35 @@ class FeedPostgresTest {
             assertEquals("complete",result.get("state"));
             assertEquals(0,((JsonNode)result.get("rows")).size());
             assertNotNull(result.get("availableAt"));
+        }
+    }
+
+    @Test void companyAnnouncementsPinCompleteResponsesAndRefuseTruncatedPages(){
+        try(var f=fixture(10)){
+            Instant now=D.atTime(18,20).atZone(FeedTask.SHANGHAI).toInstant();
+            LocalDate first=D.withDayOfMonth(1);
+            var archive=new DisclosureReceipts(f.queue,mapper,CompanyAnnouncements.API);
+            for (String symbol:List.of("601398.SH","000001.SZ","600001.SH")) {
+                var pending=archive.request(symbol,first,D,now);
+                String id=(String) pending.get("requestId");
+                assertEquals("anns-20261130T10",id);
+                assertEquals("queued",pending.get("state"));
+                assertEquals(pending, archive.request(symbol,first,D,now.plusSeconds(60)));
+                f.scheduler.processOne(false,D.atTime(18,25),f.client);
+                var receipt=f.scheduler.companyAnnouncements(symbol,first,D,id);
+                if (symbol.equals("600001.SH")) {
+                    assertEquals("failed",receipt.get("state"));
+                    assertFalse(receipt.containsKey("dataVersion"));
+                    assertFalse(receipt.containsKey("rows"));
+                } else {
+                    assertEquals("complete",receipt.get("state"));
+                    assertNotNull(receipt.get("availableAt"));
+                    JsonNode rows=(JsonNode)receipt.get("rows");
+                    assertEquals(symbol.equals("601398.SH")?1:0,rows.size());
+                    if (!rows.isEmpty()) assertTrue(rows.get(0).get("rec_time").isNull());
+                    assertEquals(receipt,archive.request(symbol,first,D,now));
+                }
+            }
         }
     }
 

@@ -7,6 +7,7 @@ import { registerHistory } from "./history-retrieval.js";
 import { registerRiskReader, riskDraftInput } from "./position-risk.js";
 import { registerExitReaders, exitDraftInput } from "./dynamic-exit.js";
 import { registerDisclosureReader } from "./position-disclosures.js";
+import { registerAnnouncementReader } from "./position-announcements.js";
 import {
   archiveDay,
   archiveId,
@@ -205,8 +206,9 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   registerRiskReader(server, origin, scope, lease, boundedJson);
   registerExitReaders(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
     ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, boundedJson);
-  registerDisclosureReader(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
-    ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, response => boundedJson(response, 256 * 1024));
+  const positionScope = { ...scope, ...(historyMode ? {mode:historyMode}:{}), ...(historySymbol ? {symbol:historySymbol}:{}) };
+  for (const register of [registerDisclosureReader, registerAnnouncementReader])
+    register(server, origin, positionScope, lease, response => boundedJson(response, 256 * 1024));
   server.registerTool("update_skill_text", {
     description:editMaterialDescription, outputSchema:editMaterialReceipt,
     inputSchema:z.strictObject({materialId,

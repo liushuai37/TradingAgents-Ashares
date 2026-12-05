@@ -63,6 +63,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#chanlun-window">18. 工行结构图与计算版本校勘</a></li>
 <li><a href="#dragon-disclosures">19. 龙虎榜回执、席位与研究可见时间</a></li>
 <li><a href="#sector-rotation">20. 个股行业归属、排名与轮动归档</a></li>
+<li><a href="#position-announcements">21. 持仓股公告与自动研究证据</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -797,6 +798,20 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <h3>工商银行 601398.SH 实测</h3>
 <p>2026-11-18 至 2026-12-02 共 11 个开市日。隔离采集器使用已有的行情账号，经普通 Java 调度取得 341 条申万一级日线、11 条沪深 300 日线和一条覆盖窗口的工行行业记录。核对原始批次摘要后，将缺失的 31 条目录、1 条成员、341 条行业行情和 9 条基准行情发布到本机行情库。此前已归档的 2 条基准行情经核对一致。</p>
 <p>正式控制台在发布水位 32 同步了全部 11 天。12 月 2 日工行属于银行行业（801780.SI），行业当日下跌 0.44%，排名第 26，沪深 300 下跌约 0.1513%，行业相对收益为 −0.2887 个百分点。窗口内银行行业在 11 月 19 日、25 日进入前五，在 11 月 23 日、26 日退出。研究库首次可见于上海时间 2026-12-06 03:08:52.113078。回看此前的研究不会看到这次历史补录。<a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=sector-rotation&amp;symbol=601398.SH&amp;state=5559a8394a7ee9d3772a909445bae2851a440deecfe6b45609b487fd1520cbb1&amp;asOf=2026-12-02">打开本机已验证的工行归档</a></p>
+</section>
+<a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="position-announcements"><h2 id="position-announcements">21. 持仓股公告与自动研究证据</h2>
+<p>「个股驾驶舱 → 持仓重大公告」按策略展示公告标题、来源链接、公告日、采集覆盖及修订记录。同一只股票的多个持仓共用一次上游查询。持仓会话和复盘保留各自开仓、减仓和清仓期间可见的版本。</p>
+<div class="table-wrap"><table><thead><tr><th>环节</th><th>存储与执行口径</th></tr></thead><tbody>
+<tr><th scope="row">定时采集</th><td>研究服务每分钟检查正式账户中仍有持仓的股票。每股每小时查询一次，以北京时间当天为截止，向前覆盖 31 个自然日。进行中的请求使用原编号复查。Java 队列选择配置了 <code>anns_d</code> 权限的账号。缺权、采集失败、完整空表、超过两小时未更新在页面上分别显示。</td></tr>
+<tr><th scope="row">行情库</th><td>Netty 端点 <code>/v1/market/company-announcements</code> 接收 POST，GET 按同一标的、起止日及请求编号读取结果。保留公开的证券、名称、公告日、标题、URL 和可选的来源记录时间。规范化行集计算 SHA-256，存入 PostgreSQL <code>md.company_announcement_packet</code> 的 128 个股票分表。成功回执关联原包、任务与采集尝试。响应截断或同包同链接内容冲突会使查询失败。</td></tr>
+<tr><th scope="row">持仓提醒</th><td>标题明确涉及发行人立案、股票实施风险警示、终止上市或进入退市整理期时，提示人工核对原文。可能、申请、否定、撤销、进展和其他主体的表述分别保留。修订同一链接时记录前后版本，曾见的标题暂时缺行时保留上次证据。不同链接分别保存，是否指向同一监管事项需核对原文。</td></tr>
+<tr><th scope="row">研究时点</th><td>研究库保存股票级的原行、首次接收时间和查询回执，再关联到策略、开仓周期和会话。受托人工个股研究可通过 <code>query_position_announcements</code> 查阅所属持仓当时可见的证据。每个获准触发的自动信号建立独立会话，只冻结该股当时已入库的公开公告，最多三条，包含原行及采集版本。失败重试沿用原信号的证据。</td></tr>
+</tbody></table></div>
+<h3>工商银行验收</h3>
+<p>2026-12-06 通过已配置的兼容网关采集 <code>601398.SH</code> 在 2026-11-06 至 2026-12-06 的公告。网关收到请求后返回业务码 504，Java 保存 <code>failed / transient</code>。同一账号的审计接口对照成功。该窗口的真实公告条数仍未知。正常标题、风险提醒、修订及成功零行另用隔离数据验证。</p>
+<p>在临时账本中，通过成交入口为两个策略分别模拟买入工行 100 股和 200 股，回放上述真实回执。连续两次触发轮询只产生一次股票级请求。持仓页与驾驶舱都显示两个策略采集失败，数量未知。回看成交已录入、回执尚未到达的时点，两处都显示等待采集。</p>
+<p><a href="http://127.0.0.1:8000/#view=portfolio&amp;panel=risk&amp;section=announcements&amp;mode=tushare&amp;symbol=601398.SH">打开工行持仓重大公告</a> · <a href="https://tushare.pro/document/2?doc_id=176">TuShare 公告字段和授权</a></p>
 </section>
 </main></div>
 </body>

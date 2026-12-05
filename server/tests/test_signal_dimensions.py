@@ -88,6 +88,29 @@ class SignalDimensionsTest(unittest.TestCase):
                 conn.execute(update(tasks).where(tasks.c.id == run).values(status="failed"))
             self.assertTrue(all(d["status"] == "missing" for d in self.view(conn).values()))
 
+    def test_public_announcement_freeze_has_no_strategy_context_and_respects_revisions(self):
+        from server.position_announcements import ANNOUNCEMENTS
+        from server.position_risk import _hash
+
+        table = ANNOUNCEMENTS.tables.polls
+        raw = {"ts_code": self.symbol, "ann_date": "20261202", "name": None, "title": "测试会议公告",
+               "url": "https://example.test/meeting.pdf", "rec_time": None}
+        later = {**raw, "url": "https://example.test/other.pdf", "rec_time": "2026-12-02 23:59:00"}
+        with self.store._write() as conn:
+            def packet(key, stamp, rows):
+                conn.execute(insert(table).values(id=key, recorded=stamp, symbol=self.symbol, rows=rows,
+                    coverage={"sourceName": "受控来源", "state": "observed" if rows else "empty",
+                              "from": "2026-11-03", "to": "2026-12-02", "availableAt": stamp, "dataVersion": _hash(rows)}))
+            packet("first", self.early, [raw, later])
+            packet("later", self.late, [])
+            ref, = self.view(conn)["announcements"]["sources"]
+            self.assertEqual(ref["notice"]["raw"], raw)
+            self.assertEqual((ref["evidence"], ref["sourceKind"]), (_hash(raw), "announcement"))
+            self.assertFalse({"cycleId", "sessionId", "strategy", "runId"}.intersection(ref))
+            for mode, known in (("offline", self.at), ("tushare", datetime.fromisoformat(self.late))):
+                dim = next(d for d in dimensions_at(conn, mode, self.symbol, self.day, known) if d["dimension"] == "announcements")
+                self.assertEqual(dim["sources"], [])
+
     def test_stock_disclosures_and_three_source_limit(self):
         with self.store._write() as conn:
             self.run_row(conn)

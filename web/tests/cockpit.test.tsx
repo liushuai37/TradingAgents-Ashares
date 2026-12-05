@@ -165,6 +165,23 @@ test("a frozen audit warning opens the matching strategy disclosure at the cockp
     asOf: portfolio.asOf, knownAt: portfolio.knownAt,
   });
 });
+test("a frozen announcement coverage warning opens its strategy and shows the real cutoff and failed source", () => {
+  const alert = {
+    symbol: stock.symbol, strategy: "甲 & 乙", kind: "announcement_failed", message: "公司公告查询失败",
+    at: portfolio.knownAt, coverage: {
+      source: "anns_d", state: "failed" as const, reason: "来源查询失败", from: "2026-11-02", to: portfolio.asOf,
+      checkedAt: portfolio.knownAt, firstSeenAt: null, dataVersion: null, count: null,
+    },
+  };
+  const html = renderToStaticMarkup(<PortfolioPanels data={{ ...portfolio, alerts: [alert] }} editable={false} onChange={() => {}} />);
+  const href = html.match(/href="([^"]+)">查看甲 &amp; 乙持仓公告<\/a>/)?.[1];
+  expect(href).toBeTruthy();
+  const p = new URLSearchParams(href!.slice(1).replaceAll("&amp;", "&"));
+  expect(Object.fromEntries(p)).toMatchObject({ section: "announcements", strategy: alert.strategy, mode: portfolio.mode,
+    symbol: stock.symbol, asOf: portfolio.asOf, knownAt: portfolio.knownAt });
+  for (const text of ["公告采集覆盖","anns_d",alert.coverage.reason]) expect(html).toContain(text);
+  expect(html).not.toContain("区间内未返回公告");
+});
 test("frozen portfolio discloses missing cash and sees other holdings' risks before rotating", () => {
   const html = renderToStaticMarkup(
     <PortfolioPanels data={portfolio} editable={false} onChange={() => {}} />,

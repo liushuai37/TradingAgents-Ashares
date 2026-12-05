@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shanghaiToday } from "./dataset-query";
 import { DynamicExit } from "./DynamicExit";
 import { PortfolioDisclosures } from "./PortfolioDisclosures";
+import { PortfolioAnnouncements } from "./PortfolioAnnouncements";
 import type { Portfolio } from "./review-data";
 import { sessionHref } from "./session-data";
 import { HttpError, request, taskHref } from "./task-data";
@@ -23,6 +24,7 @@ import {
   type RiskLog,
   type RiskQuote,
   type RiskScope,
+  type RiskSection,
 } from "./risk-data";
 import "./position-risk.css";
 
@@ -429,7 +431,7 @@ function RiskDetail({ scope }: { scope: RiskScope }) {
     </>
   );
 }
-function RiskStrategies({ scope, back, section }: { scope: RiskScope; back: string; section?: "disclosures" }) {
+function RiskStrategies({ scope, back, section }: { scope: RiskScope; back: string; section?: RiskSection }) {
   const data = useMonitorSnapshot<Portfolio>(
     scope.cutoff
       ? null
@@ -470,7 +472,8 @@ function RiskStrategies({ scope, back, section }: { scope: RiskScope; back: stri
 export default function PositionRisk({ hash }: { hash: string }) {
   const params = new URLSearchParams(hash.slice(1)),
     scope = parseRisk(params),
-    section = params.get("section") === "disclosures" ? "disclosures" : undefined,
+    selected = params.get("section") ?? params.get("focus"),
+    section = selected === "disclosures" || selected === "announcements" ? selected : undefined,
     back = allowedBack(params.get("back")) || "#view=portfolio";
   return (
     <div className="risk-desk">
@@ -493,11 +496,15 @@ export default function PositionRisk({ hash }: { hash: string }) {
                 <a href={riskHref(scope, back)} aria-current={!section ? "page" : undefined}>
                   止盈止损与动态退出
                 </a>
-                <a href={riskHref(scope, back, "disclosures")} aria-current={section ? "page" : undefined}>
+                <a href={riskHref(scope, back, "disclosures")} aria-current={section === "disclosures" ? "page" : undefined}>
                   重大风险披露
                 </a>
+                <a href={riskHref(scope, back, "announcements")} aria-current={section === "announcements" ? "page" : undefined}>
+                  持仓重大公告
+                </a>
               </nav>
-              {section ? <PortfolioDisclosures scope={scope} /> : (
+              {section === "announcements" ? <PortfolioAnnouncements scope={scope} /> :
+                section === "disclosures" ? <PortfolioDisclosures scope={scope} /> : (
                 <>
                   <RiskDetail scope={scope} />
                   <DynamicExit scope={scope} />

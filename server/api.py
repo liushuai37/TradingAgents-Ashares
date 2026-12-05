@@ -44,6 +44,7 @@ from .portfolio import router as portfolio_router
 from .portfolio_cash import router as portfolio_cash_router
 from .position_monitor import run_monitor
 from .position_disclosures import run_disclosures
+from .position_announcements import run_announcements
 from .position_risk import router as position_risk_router
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
@@ -146,6 +147,7 @@ async def lifespan(app):
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
         position_watch = asyncio.create_task(run_monitor(store, stop))
         disclosure_watch = asyncio.create_task(run_disclosures(store, stop))
+        announcement_watch = asyncio.create_task(run_announcements(store, stop))
         minute_watch = asyncio.create_task(monitor_minutes(store, stop))
         daily_watch = asyncio.create_task(monitor_daily_frameworks(store, stop))
         dragon_watch = asyncio.create_task(monitor_dragon(store, stop))
@@ -161,7 +163,8 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch, disclosure_watch, minute_watch, daily_watch, dragon_watch, sector_watch, automatic_watch, notifications)
+            await asyncio.gather(reaper, watch_task, position_watch, disclosure_watch, announcement_watch,
+                                 minute_watch, daily_watch, dragon_watch, sector_watch, automatic_watch, notifications)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()

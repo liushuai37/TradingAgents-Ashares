@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { defineTool } from "./tool.js";
 import { describeTurtleEvent, turtleEvent, turtleKinds } from "./turtle-observation.js";
 import { describeDragonEvent, dragonEvent } from "./dragon-observation.js";
@@ -6,6 +7,13 @@ import { describeSectorEvent, sectorEvent, sectorKinds } from "./sector-observat
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.iso.datetime({ offset: true });
+const archivedNotice = z.object({
+  raw: z.strictObject({
+    ts_code: z.string(), ann_date: z.string().regex(/^\d{8}$/),
+    title: z.string().min(1), name: z.string().nullable(), url: z.httpUrl(), rec_time: z.string().nullable(),
+  }),
+  availableAt: instant, checkedAt: instant, dataVersion: digest,
+});
 const dimensions = ["news", "announcements", "policy", "sentiment", "fundamentals", "funds"] as const;
 const kinds = {
   fractals: "分型",
@@ -87,7 +95,8 @@ export const AUTOMATIC_TRIGGER = z.object({
           .array(
             z.object({
               runId: z.string().min(1).optional(),
-              sourceKind: z.literal("framework").optional(),
+              sourceKind: z.enum(["framework", "announcement"]).optional(),
+              notice: archivedNotice.optional(),
               observationId: digest.optional(),
               instanceId: digest.optional(),
               evidence: z.string().min(1),
@@ -112,6 +121,15 @@ function nanos(value: string) {
 
 export function afterTrigger(value: string, knownAt: string) {
   return nanos(value) > nanos(knownAt);
+}
+
+function validNotice(source: AutomaticTrigger["dimensions"][number]["sources"][number], trigger: AutomaticTrigger) {
+  const notice = source.notice;
+  if (!notice || trigger.mode !== "tushare" || notice.raw.ts_code !== trigger.signal.symbol ||
+      notice.raw.ann_date !== source.asOf.replaceAll("-", "") ||
+      afterTrigger(notice.availableAt, notice.checkedAt) || afterTrigger(notice.checkedAt, trigger.signal.knownAt)) return false;
+  const canonical = JSON.stringify(notice.raw, Object.keys(notice.raw).sort());
+  return createHash("sha256").update(canonical).digest("hex") === source.evidence;
 }
 
 export function validateTrigger(trigger: AutomaticTrigger) {
@@ -145,11 +163,13 @@ export function validateTrigger(trigger: AutomaticTrigger) {
       (d) =>
         (d.status === "captured") !== Boolean(d.sources.length) ||
         d.sources.some((s) => s.asOf > signal.tradeDate ||
-          (s.sourceKind === "framework"
+          (s.sourceKind === "announcement"
+            ? d.dimension !== "announcements" || !validNotice(s, trigger)
+            : s.notice !== undefined || (s.sourceKind === "framework"
             ? !s.observationId || !s.instanceId || s.evidence !== s.observationId ||
               !(s.observationId === trigger.sourceObservationId && s.instanceId === signal.instanceId ||
                 frameworks.some((f) => f.instanceId === s.instanceId && f.observationId === s.observationId))
-            : !s.runId)),
+            : !s.runId))),
     ) ||
     new Set(frameworks.map((f) => f.instanceId)).size !== frameworks.length ||
     frameworks.some(
@@ -174,7 +194,7 @@ export function describeTrigger(t: AutomaticTrigger) {
   const evidence = t.dimensions.map((d) => {
     const facts = d.sources.map(
       (item) =>
-        `${item.asOf} ${item.source}，${item.summary}（${item.sourceKind === "framework" ? "冻结观察 " + item.observationId : "原研究 " + item.runId + "，原证据 " + item.evidence}）`,
+        `${item.asOf} ${item.source}，${item.summary}（${item.sourceKind === "announcement" ? "冻结公告 " + item.evidence : item.sourceKind === "framework" ? "冻结观察 " + item.observationId : "原研究 " + item.runId + "，原证据 " + item.evidence}）`,
     );
     return `${dimensionLabels[d.dimension]} · ${facts.length ? facts.join("。") : "触发时缺少已留存证据"}。`;
   });

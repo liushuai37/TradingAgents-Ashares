@@ -93,7 +93,8 @@ export function allowedBack(value: string | null) {
     ? value
     : "";
 }
-export function riskHref(scope: RiskScope, back?: string, section?: "disclosures") {
+export type RiskSection = "disclosures" | "announcements";
+export function riskHref(scope: RiskScope, back?: string, section?: RiskSection) {
   const p = new URLSearchParams({ view: "portfolio", panel: "risk", mode: scope.mode, symbol: scope.symbol });
   if (section) p.set("section", section);
   if (scope.strategy) p.set("strategy", scope.strategy);
@@ -107,7 +108,7 @@ export function riskHref(scope: RiskScope, back?: string, section?: "disclosures
 export function riskPath(
   scope: RiskScope,
   offset = 0,
-  resource: "risk" | "exit-condition" | "exit-condition/sources" | "disclosures" = "risk",
+  resource: "risk" | "exit-condition" | "exit-condition/sources" | RiskSection = "risk",
 ) {
   const q = new URLSearchParams({ mode: scope.mode, symbol: scope.symbol, strategy: scope.strategy });
   if (scope.cutoff) {

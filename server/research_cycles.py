@@ -18,6 +18,7 @@ from .market_collection import SHANGHAI
 from .portfolio import check_day, fills, ledger_query, public_fill
 from .portfolio_sessions import balance, monitor_samples, trade_links
 from .position_disclosures import session_disclosure_coverage, session_disclosures
+from .position_announcements import session_announcement_coverage, session_announcements
 from .reviews import evaluations
 from .store import (ACTIVE, Store, comparison_evidence, dataset_tables, extension_evidence, market_evidence,
                     price_series, request_hash, research_sessions, schema, session_archives, session_runs, tasks)
@@ -221,13 +222,16 @@ def _evidence(conn, session, runs, rows, day, now):
     selected = {r["runId"]: r for r in runs if r["date"] and r["date"] <= day}
     ids = tuple(selected)
     disclosure_coverage = session_disclosure_coverage(conn, session, rows, day, now)
+    announcement_coverage = session_announcement_coverage(conn, session, rows, day, now)
     evidence = {"asOf": day, "knownAt": now.isoformat(), "runs": list(selected.values()),
                 "trades": [public_fill(r) for r in rows], "signals": [], "frameworks": [],
                 "materials": [], "observations": [], "cockpits": [], "evaluations": [],
                 "disclosureCoverage": disclosure_coverage,
+                "announcementCoverage": announcement_coverage,
                 "monitorAlerts": (_risk_samples(conn, session, rows, day, now)
                                   + position_alerts(conn, session, rows, day, now)
-                                  + session_disclosures(conn, session, rows, day, now, coverage=disclosure_coverage))}
+                                  + session_disclosures(conn, session, rows, day, now, coverage=disclosure_coverage)
+                                  + session_announcements(conn, session, rows, day, now, coverage=announcement_coverage))}
     evidence["coverage"] = {"reports": "captured" if any(r["reportAvailable"] for r in selected.values()) else "unrecorded",
                             "initialSignal": "unrecorded"}
     if not ids:

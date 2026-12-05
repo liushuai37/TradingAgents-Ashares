@@ -24,11 +24,16 @@ final class DisclosureReceipts {
         this.dataset = dataset;
         this.tablePrefix = switch (dataset) {
             case AuditDisclosures.API -> "md.audit_disclosure";
+            case CompanyAnnouncements.API -> "md.company_announcement";
             case DragonDisclosures.LIST, DragonDisclosures.SEATS -> "md.dragon_disclosure";
             default -> throw new IllegalArgumentException("Unknown disclosure dataset");
         };
         this.queue = queue;
         this.mapper = mapper;
+    }
+
+    static boolean supports(String api) {
+        return AuditDisclosures.API.equals(api) || CompanyAnnouncements.API.equals(api) || DragonDisclosures.supports(api);
     }
 
     Map<String,Object> request(String symbol, LocalDate from, LocalDate to, Instant now) {
@@ -39,7 +44,12 @@ final class DisclosureReceipts {
             throw new IllegalArgumentException("Expected a single completed post-close disclosure session");
         String reason = unavailable();
         if (reason != null) return Map.of("state","unavailable","reason",reason);
-        String requestId = (dataset.equals(AuditDisclosures.API) ? "audit-" : "dragon-") + HOUR.format(now);
+        String prefix = switch (dataset) {
+            case AuditDisclosures.API -> "audit-";
+            case CompanyAnnouncements.API -> "anns-";
+            default -> "dragon-";
+        };
+        String requestId = prefix + HOUR.format(now);
         return queue.tx.execute(status -> {
             queue.add(new FeedTask(queue.config.source(), dataset, symbol, from, to, "", requestId, 40));
             return read(symbol, from, to, requestId);

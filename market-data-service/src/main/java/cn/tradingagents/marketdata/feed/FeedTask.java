@@ -12,6 +12,7 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
     static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss",Locale.ROOT);
     static final String INDEX_BAR="ts_code,trade_date,open,high,low,close,vol,amount";
     static final Map<String,String> FIELDS = Map.ofEntries(
+            Map.entry(CompanyAnnouncements.API,"ann_date,ts_code,name,title,url,rec_time"),
             Map.entry("top_list","trade_date,ts_code,reason,close,pct_change,turnover_rate,l_buy,l_sell,net_amount,amount"),
             Map.entry("top_inst","trade_date,ts_code,exalter,side,reason,buy,sell,net_buy"),
             Map.entry("fina_audit","ts_code,ann_date,end_date,audit_result,audit_fees,audit_agency"),
@@ -64,11 +65,11 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
     }
     int rowCap() {
         return switch(api){case "top_list","top_inst" -> 10000; case "fina_audit" -> 100; case "rt_min","rt_idx_min","rt_idx_min_daily" -> 1000; case "stk_mins","idx_mins","index_basic" -> 8000;
-            case "index_member_all" -> 2000; case "sw_daily" -> 4000; case "suspend_d" -> 5000; default -> 6000;};
+            case "index_member_all",CompanyAnnouncements.API -> 2000; case "sw_daily" -> 4000; case "suspend_d" -> 5000; default -> 6000;};
     }
     List<FeedTask> split() {
-        // An audit receipt certifies one complete upstream response. A truncated packet cannot certify absence.
-        if (api.equals("fina_audit") || DragonDisclosures.supports(api)) return List.of();
+        // Disclosure receipts certify one complete upstream response.
+        if (DisclosureReceipts.supports(api)) return List.of();
         if (scope.contains(",")) {
             var ids=scope.split(",");int n=ids.length/2;
             return List.of(with(String.join(",",Arrays.copyOfRange(ids,0,n)),from,to),
@@ -87,6 +88,7 @@ record FeedTask(String source,String api,String scope,LocalDate from,LocalDate t
         return switch(symbol.substring(symbol.length()-2)) {case "SH" -> "SSE";case "SZ" -> "SZSE";case "BJ" -> "BSE";default->throw new IllegalArgumentException("unknown exchange");};
     }
     List<Map<String,String>> normalize(List<Map<String,String>> input,String label,LocalDateTime observed) {
+        if (api.equals(CompanyAnnouncements.API)) return CompanyAnnouncements.normalize(this, input);
         if (DragonDisclosures.supports(api)) return DragonDisclosures.normalize(this, input);
         if (api.equals("fina_audit")) return AuditDisclosures.normalize(this, input);
         var permitted=Set.of(scope.split(","));

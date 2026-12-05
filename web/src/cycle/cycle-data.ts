@@ -1,6 +1,7 @@
 import { sessionHref, sessionsApi } from "../session-data";
 import type { TaskStatus } from "../task-data";
 import type { CycleDisclosureCoverage, DisclosureRecord } from "../portfolio-disclosure-data";
+import type { AnnouncementRecord, CycleAnnouncementCoverage } from "../portfolio-announcement-data";
 
 export const cycleHref = (sid: string) => sessionHref({ session: sid }) + "&panel=cycle";
 export const cycleApi = (sid: string) => sessionsApi + "/" + encodeURIComponent(sid) + "/cycle";
@@ -100,6 +101,7 @@ export type Evidence = {
   }[];
   cockpits: { snapshotId: string; runId?: string }[];
   disclosureCoverage?: CycleDisclosureCoverage[];
+  announcementCoverage?: CycleAnnouncementCoverage[];
   monitorAlerts: {
     kind: string;
     source?: string;
@@ -113,7 +115,9 @@ export type Evidence = {
     riskEvidence?:
       | { rule: Record<string, unknown>; evaluation: Record<string, unknown> }
       | { disclosure: DisclosureRecord }
-      | { disclosureCoverage: CycleDisclosureCoverage };
+      | { disclosureCoverage: CycleDisclosureCoverage }
+      | { announcement: AnnouncementRecord }
+      | { announcementCoverage: CycleAnnouncementCoverage };
   }[];
 };
 export type Review = {

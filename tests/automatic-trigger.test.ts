@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { type AutomaticTrigger } from "../src/tools/automatic-trigger.js";
+import { validateTrigger, type AutomaticTrigger } from "../src/tools/automatic-trigger.js";
 import { runResearch, type ResearchInput } from "../src/web/research.js";
 import { turtleEntry, turtleObservation } from "./fixtures/turtle-observation.js";
 import { FRAMEWORK_SNAPSHOTS } from "../src/tools/framework-snapshots.js";
@@ -101,6 +101,26 @@ function fixture(mode: "offline" | "tushare") {
     frameworkSnapshots: [row],
   } satisfies ResearchInput;
 }
+
+test("frozen public announcements belong to the trigger stock and preserve original content and acquisition time", () => {
+  const t = fixture("tushare").automaticTrigger;
+  const announcements = t.dimensions.find(d => d.dimension === "announcements")!;
+  const raw = { ts_code: symbol, ann_date: "20261202", name: null, rec_time: null,
+    url: "https://example.test/disclosures/1", title: "受控会议公告" };
+  const digest = createHash("sha256").update(JSON.stringify(raw, Object.keys(raw).sort())).digest("hex");
+  const notice = { raw, dataVersion: observationId, availableAt: knownAt, checkedAt: knownAt };
+  const src = { sourceKind: "announcement" as const, notice, source: "受控 anns_d", evidence: digest, asOf: day, summary: raw.title };
+  announcements.sources = [src];
+  announcements.status = "captured";
+  validateTrigger(t);
+  for (const override of [{ raw: { ...raw, title: "其后订正" } }, { raw: { ...raw, ts_code: "600000.SH" } },
+    { checkedAt: day + "T02:00:01.000013Z" }]) {
+    announcements.sources = [{ ...src, notice: { ...notice, ...override } }];
+    assert.throws(() => validateTrigger(t));
+  }
+  announcements.sources = [src];
+  assert.throws(() => validateTrigger({ ...t, mode: "offline" }));
+});
 
 test("Turtle triggers use the frozen source method and preserve trade transitions without holdings", async () => {
   const task = fixture("offline");

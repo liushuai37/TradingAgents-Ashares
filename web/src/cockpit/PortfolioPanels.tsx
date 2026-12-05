@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { frameworkName } from "../frameworks/framework-route";
 import { InstrumentPicker } from "../InstrumentPicker";
 import { DisclosureEvidence } from "../PortfolioDisclosures";
+import { AnnouncementCoverage, AnnouncementEvidence } from "../PortfolioAnnouncements";
+import { StrategyRiskLinks } from "../StrategyRiskLinks";
 import { sessionHref } from "../session-data";
 import { riskHref, type RiskCutoff } from "../risk-data";
 import { request, statusText, taskHref } from "../task-data";
@@ -256,7 +258,7 @@ export function StockCarousel({
                         <td>{numberText(s.quantity)}</td>
                         <td>{numberText(s.cost)}</td>
                         <td>{numberText(s.sellableQuantity)}</td>
-                        {riskLinks && <td><a href={riskHref({mode,symbol:stock.symbol,strategy:s.strategy,cutoff:riskLinks.cutoff},riskLinks.back)}>{riskLinks.cutoff?"查看当时的风控":"查看持仓风控"}</a></td>}
+                        {riskLinks && <td><StrategyRiskLinks scope={{mode,symbol:stock.symbol,strategy:s.strategy,cutoff:riskLinks.cutoff}} back={riskLinks.back} /></td>}
                       </tr>
                     ))}
                   </tbody>
@@ -349,22 +351,28 @@ export function PortfolioPanels({
         </div>
         {data.alerts.length ? (
           <ul className="cp-alerts">
-            {data.alerts.map((r, i) => (
+            {data.alerts.map((r, i) => {
+              const section = r.kind.startsWith("announcement_") ? "announcements" : r.kind.startsWith("disclosure_") ? "disclosures" : undefined;
+              const label = section === "announcements" ? "持仓公告" : section === "disclosures" ? "审计披露" : "规则与报价";
+              return (
               <li key={[r.symbol, r.kind, r.at, i].join("-")}>
                 <a href={researchHref(r.symbol, data.mode)}>{r.symbol}</a>　{r.message}{" "}
                 {r.at && <small>{momentText(r.at)}</small>}
                 {r.strategy && <> · <a href={riskHref(
                   {mode:data.mode,symbol:r.symbol,strategy:r.strategy,cutoff:riskLinks.cutoff},
-                  riskLinks.back, r.kind.startsWith("disclosure_") ? "disclosures" : undefined,
-                )}>{r.kind.startsWith("disclosure_") ? `查看${r.strategy}审计披露` : `查看${r.strategy}规则与报价`}</a></>}
+                  riskLinks.back, section,
+                )}>查看{r.strategy}{label}</a></>}
                 {r.disclosure && (
                   <details>
                     <summary>查看本条提醒的审计证据</summary>
                     <DisclosureEvidence record={r.disclosure} />
                   </details>
                 )}
+                {r.announcement && <details><summary>查看本条提醒的公告证据</summary><AnnouncementEvidence record={r.announcement} /></details>}
+                {section === "announcements" && r.coverage && <details><summary>查看公告采集覆盖</summary><AnnouncementCoverage coverage={r.coverage} /></details>}
               </li>
-            ))}
+              );
+            })}
           </ul>
         ) : (
           <p className="cp-empty">此时点暂无已记录的提醒。</p>

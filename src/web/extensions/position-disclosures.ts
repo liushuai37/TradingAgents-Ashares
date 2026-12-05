@@ -20,7 +20,7 @@ const state = z.enum([
   "observed",
   "stale",
 ]);
-const pageInput = z.strictObject({
+export const disclosurePageInput = z.strictObject({
   strategy,
   asOf: day.optional(),
   offset: z.int().nonnegative().optional(),
@@ -99,10 +99,11 @@ export const disclosureReader = {
     nextOffset: z.int().nonnegative().nullable(),
   }),
 };
-type Scope = { sessionId: string; anchor: string; asOf: string; symbol?: string; mode?: string };
+export type DisclosureScope = { sessionId: string; anchor: string; asOf: string; symbol?: string; mode?: string };
 type Page = z.infer<typeof disclosureReader.output>;
-
-export function validateDisclosures(page: Page, scope: Scope, requestedStrategy: string, asOf: string) {
+type SharedPage = Pick<Page,"sessionId"|"anchorRunId"|"asOf"|"strategy"|"symbol"|"mode"|"knownAt"|"cycleId"|"nextOffset"|"state"|"positionVerified"> &
+  {records: readonly unknown[]; coverage: Omit<Page["coverage"], "source">};
+export function validateDisclosureScope(page: SharedPage, scope: DisclosureScope, requestedStrategy: string, asOf: string) {
   if (
     page.sessionId !== scope.sessionId ||
     page.anchorRunId !== scope.anchor ||
@@ -130,6 +131,10 @@ export function validateDisclosures(page: Page, scope: Scope, requestedStrategy:
       (cov.count !== null && cov.count > 0))
   )
     throw new Error("该会话没有此披露所对应的有效持仓数据。");
+}
+
+export function validateDisclosures(page: Page, scope: DisclosureScope, requestedStrategy: string, asOf: string) {
+  validateDisclosureScope(page, scope, requestedStrategy, asOf);
   for (const r of page.records) {
     if (
       r.cycleId !== page.cycleId ||
@@ -156,44 +161,48 @@ export function validateDisclosures(page: Page, scope: Scope, requestedStrategy:
   }
 }
 
-export function registerDisclosureReader(
-  server: McpServer,
+export async function fetchDisclosurePage(
+  resource: "disclosures" | "announcements",
+  args: z.infer<typeof disclosurePageInput>,
   origin: URL,
-  scope: Scope,
+  scope: DisclosureScope,
   lease: string,
+  signal: AbortSignal,
+  readJson: (response: Response) => Promise<unknown>,
+) {
+  const asOf = args.asOf ?? scope.asOf;
+  if (asOf > scope.asOf) throw new Error("披露观察日不能晚于研究截止日。");
+  const url = new URL(`/api/research/sessions/${scope.sessionId}/archive/${scope.anchor}/${resource}`, origin);
+  url.search = new URLSearchParams({
+    strategy: args.strategy, asOf, offset: String(args.offset ?? 0), limit: String(args.limit ?? 5),
+  }).toString();
+  const response = await fetch(url, {
+    headers: { Accept: "application/json", "X-Research-Run-Lease": lease },
+    redirect: "error",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`无法读取该持仓的已知披露（HTTP ${response.status}）。`);
+  }
+  return { data: await readJson(response), asOf };
+}
+
+export function registerDisclosureReader(
+  server: McpServer, origin: URL, scope: DisclosureScope, lease: string,
   readJson: (response: Response) => Promise<unknown>,
 ) {
   server.registerTool(
     "query_position_disclosures",
     {
       description: disclosureReader.description,
-      inputSchema: pageInput,
+      inputSchema: disclosurePageInput,
       outputSchema: disclosureReader.output,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args, { signal }) => {
-      const asOf = args.asOf ?? scope.asOf;
-      if (asOf > scope.asOf) throw new Error("披露观察日不能晚于研究截止日。");
-      const url = new URL(
-        `/api/research/sessions/${scope.sessionId}/archive/${scope.anchor}/disclosures`,
-        origin,
-      );
-      url.search = new URLSearchParams({
-        strategy: args.strategy,
-        asOf,
-        offset: String(args.offset ?? 0),
-        limit: String(args.limit ?? 5),
-      }).toString();
-      const response = await fetch(url, {
-        headers: { Accept: "application/json", "X-Research-Run-Lease": lease },
-        redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`无法读取该持仓的已知披露（HTTP ${response.status}）。`);
-      }
-      const page = disclosureReader.output.parse(await readJson(response));
+      const { data, asOf } = await fetchDisclosurePage("disclosures", args, origin, scope, lease, signal, readJson);
+      const page = disclosureReader.output.parse(data);
       validateDisclosures(page, scope, args.strategy, asOf);
       return { structuredContent: page, content: [{ type: "text", text: JSON.stringify(page) }] };
     },

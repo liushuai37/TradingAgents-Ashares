@@ -136,6 +136,7 @@ class Store:
         from . import position_risk  # Register immutable per-cycle price limits and evaluations.
         from . import position_exit  # Register strategy exit rules and archived event evaluations.
         from . import position_disclosures  # Register point-in-time audit disclosure coverage and records.
+        from . import position_announcements  # Register retained company notices and their position links.
         from . import dragon_disclosures  # Register frozen stock-level lists and seat disclosures.
         from . import dragon_research_import, dragon_sync  # Register source import and collection progress.
         from . import sector_rotation_sync  # Include stock industry observations and their sync queue.

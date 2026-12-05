@@ -125,7 +125,7 @@ public final class FeedScheduler implements SmartLifecycle {
                 throw new TuShareFeed.Fault(TuShareFeed.Failure.TRANSIENT);
             Runnable guard=()->queue.complete(lease,()->{if(t.minutes()) updateGaps(t,rows);});
             span.addEvent("publication.started");
-            if(t.api().equals(AuditDisclosures.API) || DragonDisclosures.supports(t.api())){
+            if(DisclosureReceipts.supports(t.api())){
                 var receipts = new DisclosureReceipts(queue, mapper, t.api());
                 queue.tx.executeWithoutResult(s -> queue.complete(lease, () -> receipts.save(lease, rows)));
             }else if(t.api().equals("stk_mins")){
@@ -183,6 +183,12 @@ public final class FeedScheduler implements SmartLifecycle {
     }
     public Map<String,Object> minuteRecovery(String symbol,LocalDate day){
         return new MinuteRecovery(queue,mapper).read(symbol,day);
+    }
+    public Map<String,Object> requestCompanyAnnouncements(String symbol, LocalDate from, LocalDate to) {
+        return new DisclosureReceipts(queue, mapper, CompanyAnnouncements.API).request(symbol, from, to, Instant.now());
+    }
+    public Map<String,Object> companyAnnouncements(String symbol, LocalDate from, LocalDate to, String requestId) {
+        return new DisclosureReceipts(queue, mapper, CompanyAnnouncements.API).read(symbol, from, to, requestId);
     }
     public Map<String,Object> requestAuditDisclosures(String symbol, LocalDate from, LocalDate to) {
         return new DisclosureReceipts(queue, mapper, AuditDisclosures.API).request(symbol, from, to, Instant.now());

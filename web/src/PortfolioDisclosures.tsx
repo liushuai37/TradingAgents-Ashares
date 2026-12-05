@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { coverageLabels, type DisclosureData, type DisclosureRecord } from "./portfolio-disclosure-data";
-import { accountName, inRiskScope, riskMoment, riskPath, type RiskCutoff, type RiskScope } from "./risk-data";
+import { accountName, type RiskScope } from "./risk-data";
+import { PagedRiskSection, RiskTime as Stamp } from "./PagedRiskSection";
 import { sessionHref } from "./session-data";
-import { useMonitorSnapshot } from "./useMonitorSnapshot";
 import "./portfolio-disclosures.css";
 
 const recordLabels = {
@@ -13,14 +12,6 @@ const recordLabels = {
   missing: "本次来源未返回，待核实",
   restored: "来源重新返回原意见",
 } as const;
-
-function Stamp({ at }: { at: string }) {
-  return (
-    <time dateTime={at} title={at}>
-      {riskMoment(at)}
-    </time>
-  );
-}
 
 export function DisclosureEvidence({ record: r }: { record: DisclosureRecord }) {
   const missing = r.absent || r.status === "missing";
@@ -185,50 +176,10 @@ export function DisclosureReading({ data }: { data: DisclosureData }) {
 }
 
 export function PortfolioDisclosures({ scope }: { scope: RiskScope }) {
-  const [page, setPage] = useState<{ offset: number; cutoff: RiskCutoff }>();
-  const frozen = page ? { ...scope, cutoff: page.cutoff } : scope;
-  const offset = page?.offset ?? 0;
-  const read = useMonitorSnapshot<DisclosureData>(riskPath(frozen, offset, "disclosures"), !frozen.cutoff);
-  const data = read.data;
-  if (data && !inRiskScope(data, frozen))
-    return <p role="alert">审计披露与所选账户、股票、策略或截止时点不符。</p>;
-  const cutoff = frozen.cutoff ?? (data && { asOf: data.asOf, knownAt: data.knownAt });
   return (
-    <section className="paper risk-panel disclosure-panel">
-      <h2>重大风险披露</h2>
-      <p>监控审计报告中的否定意见和无法表示意见。公告日与系统首次可见时间分别记录。</p>
-      {read.error && (
-        <p role="alert">
-          读取审计披露失败。{read.error}{" "}
-          <button type="button" onClick={read.refresh}>
-            重新读取
-          </button>
-        </p>
-      )}
-      {!data && !read.error && <p role="status">正在核对审计披露…</p>}
-      {data && <DisclosureReading data={data} />}
-      {(offset > 0 || data?.nextOffset != null) && cutoff && (
-        <nav className="risk-actions" aria-label="审计记录分页">
-          {offset > 0 && (
-            <button type="button" onClick={() => setPage({ offset: Math.max(0, offset - 20), cutoff })}>
-              上一页
-            </button>
-          )}
-          <span>
-            第 {Math.floor(offset / 20) + 1} 页 · 截止 <Stamp at={cutoff.knownAt} />
-          </span>
-          {data?.nextOffset != null && (
-            <button type="button" onClick={() => setPage({ offset: data.nextOffset!, cutoff })}>
-              下一页
-            </button>
-          )}
-        </nav>
-      )}
-      {page && !scope.cutoff && (
-        <button type="button" onClick={() => setPage(undefined)}>
-          返回最新披露
-        </button>
-      )}
-    </section>
+    <PagedRiskSection<DisclosureData> scope={scope} resource="disclosures" title="重大风险披露"
+      label="审计披露" intro="监控审计报告中的否定意见和无法表示意见。公告日与系统首次可见时间分别记录。">
+      {(data) => <DisclosureReading data={data} />}
+    </PagedRiskSection>
   );
 }
