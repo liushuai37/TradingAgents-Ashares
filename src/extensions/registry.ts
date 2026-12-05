@@ -1,5 +1,5 @@
 import type { AgentFile } from "../agents/agent-file.js";
-import type { EventEnvelope, Source } from "../contracts/index.js";
+import type { EventEnvelope, Message, Source } from "../contracts/index.js";
 import { aShareProviders } from "../data/ashares/provider.js";
 import { instrumentCodes } from "../data/ashares/symbols.js";
 import type { Providers } from "../data/router.js";
@@ -35,6 +35,7 @@ export type WorkflowContext = {
   input: ResearchInput;
   providers: Providers;
   evidence: EvidenceStore;
+  initialHistory?: Message[];
   roles: Registry<() => AgentFile>;
   signal?: AbortSignal;
 };

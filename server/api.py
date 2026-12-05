@@ -40,22 +40,16 @@ from .workflows import resolve_workflow, router as workflows_router, validate_re
 ROOT = Path(__file__).resolve().parents[1]
 logger = logging.getLogger(__name__)
 TASKS = "/api/research/tasks"
+SESSIONS = "/api/research/sessions"
 DATA_SLOTS = BoundedSemaphore(2)
 DATA_ERRORS = {"invalid": 422, "unsupported": 422, "not_configured": 503, "rejected": 403,
                "quota": 429, "rate_limited": 429, "no_data": 404, "too_large": 422}
 
 
-class ResearchInput(BaseModel):
+class RunQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    symbol: str = Field(pattern=r"^(?:A股市场|[0-9]{6}\.(SH|SZ|BJ)|T[0-9]{6}\.SH)$")
     date: Date
     question: str = Field(min_length=1, max_length=2000)
-    mode: Literal["offline", "tushare"]
-    modelProfile: str | None = Field(None, min_length=1, max_length=200)
-    depth: Literal["quick", "standard", "deep"] | None = None
-    comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
-    marketId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
-    workflowId: str | None = Field(None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
 
     @field_validator("date")
     @classmethod
@@ -63,6 +57,16 @@ class ResearchInput(BaseModel):
         if value > datetime.now(timezone(timedelta(hours=8))).date():
             raise ValueError("研究日期不能晚于上海当地日期")
         return value
+
+
+class ResearchInput(RunQuestion):
+    symbol: str = Field(pattern=r"^(?:A股市场|[0-9]{6}\.(SH|SZ|BJ)|T[0-9]{6}\.SH)$")
+    mode: Literal["offline", "tushare"]
+    modelProfile: str | None = Field(None, min_length=1, max_length=200)
+    depth: Literal["quick", "standard", "deep"] | None = None
+    comparisonId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    marketId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    workflowId: str | None = Field(None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
 
 
 def instrument_cache_dir(database):
@@ -249,6 +253,45 @@ def start(data: ResearchInput, request: Request, idempotency_key: str | None = H
 @app.post(TASKS + "/{task_id}/cancel")
 def cancel_task(task_id: str):
     return app.state.store.cancel(task_id)
+
+
+@app.get(SESSIONS)
+def list_sessions(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                  symbol: str | None = Query(None, pattern=r"(?i)^(?:A股市场|[0-9]{6}(?:\.(?:SH|SZ|BJ))?|T[0-9]{6}\.SH)$")):
+    return {"sessions": app.state.store.sessions(limit, offset, symbol.upper() if symbol else None)}
+
+
+@app.get(SESSIONS + "/{session_id}")
+def get_session(session_id: str):
+    session = app.state.store.session(session_id)
+    if session is None:
+        raise HTTPException(404, "研究会话不存在")
+    return session
+
+
+@app.get(SESSIONS + "/{session_id}/history")
+def session_history(session_id: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    return {"runs": app.state.store.session_history(session_id, limit, offset)}
+
+
+@app.post(SESSIONS + "/{session_id}/runs", status_code=202)
+def continue_session(session_id: str, data: RunQuestion, request: Request,
+                     idempotency_key: str | None = Header(None, min_length=1, max_length=160)):
+    store = app.state.store
+    previous = store.session_history(session_id, limit=1)[0]
+    # An attachment is pinned to its original observation date. A follow-up starts with fresh evidence.
+    fields = ("symbol", "mode", "workflowId", "modelProfile", "depth")
+    inherited = {k: previous["input"][k] for k in fields if k in previous["input"]}
+    if not inherited.get("symbol") or not inherited.get("mode"):
+        raise HTTPException(409, "原任务缺少研究对象或数据来源，请发起新的研究。")
+    payload = {**inherited, **data.model_dump(mode="json")}
+    job = store.existing_request(payload, idempotency_key, session_id=session_id)
+    if job is None:
+        validate_retry(payload, previous["config"])
+        config = previous["config"] or resolve_task_config(store, payload, resolve_workflow(payload))
+        job = store.enqueue(payload, config, idempotency_key, session_id=session_id)
+    request.state.log_task_id = job["id"]
+    return job
 
 
 @app.post(TASKS + "/{task_id}/retry", status_code=202)

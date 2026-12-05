@@ -55,6 +55,8 @@ export type EngineOptions = {
   skills?: readonly Skill[];
   /** Where an earlier run of this session left off, when it is resumed. */
   restore?: RestoredState;
+  /** Conversation supplied to a new engine, with fresh turn counters and evidence. */
+  initialHistory?: Message[];
   /** Sampling for writing a summary of earlier turns (no thinking needed). */
   summarySampling?: Sampling;
   /** Notes, decisions and lessons kept across sessions; none unless given. */
@@ -155,6 +157,8 @@ export class Engine {
       this.turns = restore.turns;
       this.nudged = restore.nudged ?? false;
       this.started = restore.started ?? false;
+    } else if (options.initialHistory) {
+      this.history = options.initialHistory;
     }
   }
 

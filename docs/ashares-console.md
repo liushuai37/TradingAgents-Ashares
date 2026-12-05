@@ -22,6 +22,16 @@
 
 装入工行基准实验后，运行 `python -m unittest discover -s server/tests -p test_icbc_market_monitor.py -v`。验收用例按原报告的数据摘要匹配实验库，核对五组期末结果、上市首日可见行情和末日回放。回放页可通过“当前证据链接”重新打开同一实验、观察日和结构对象。
 
+## 研究框架与连续研究
+
+在侧栏打开「研究框架」，或从个股驾驶舱进入该股的框架视图。选择缠论和实验起点 T0 后，可以查看该状态已发布的观察日 T1、规则版本、数据版本与结构图。工行 A 组支持逐日回放，B 至 E 组保留期末快照。[工商银行研究框架](http://127.0.0.1:8000/#view=frameworks&framework=chanlun&symbol=601398.SH)
+
+框架 HTTP 目录为 `GET /api/research/frameworks`。本地 MCP 客户端可从仓库根目录用 `bun --no-env-file src/web/extensions/mcp-framework-server.ts` 启动只读工具。它默认连接 `http://127.0.0.1:8000`，其他地址通过 `RESEARCH_CONSOLE_URL` 配置。先用 `list_framework_states` 取得状态编号，再用 `query_framework_state` 或 `query_framework_events` 指定观察日读取同一份数据。
+
+从 `POST /api/research/tasks` 新建研究后，响应携带 `sessionId` 和 `runNumber`。后续调用 `POST /api/research/sessions/{sessionId}/runs`，传入研究日期 `date` 和问题 `question`，即可在原会话追加一轮。客户端重发同一提交时复用 `Idempotency-Key`。每轮独立保存报告与证据，`GET /api/research/sessions/{sessionId}/history` 按时间顺序从新到旧列出各轮运行，原有任务报告地址继续可用。
+
+续问继承会话的证券、数据来源和工作流配置。服务端从同一会话读取至多三轮已成功且研究日期符合本轮截止日的历史问答，每轮原问题和报告正文各取至多 2,000 字。本轮证据由当前研究重新采集，早期报告仍可按原任务编号查阅。
+
 ## 本地启动
 
 ### 一键启动全部服务

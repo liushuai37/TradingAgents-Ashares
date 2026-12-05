@@ -6,7 +6,7 @@ import { type EventEnvelope, type ModelChunk, type ModelClient, VERSION } from "
 import type { ComparisonResult } from "../data/ashares/comparison.js";
 import { COMPARISON } from "../data/ashares/comparison-contract.js";
 import { MARKET, type MarketStudy, marketObservation } from "../data/ashares/market.js";
-import { type Providers, route } from "../data/router.js";
+import { route } from "../data/router.js";
 import { Engine } from "../engine/engine.js";
 import type { RemoteReview } from "../extensions/ordered-workflow.js";
 import { priceReview } from "../extensions/price-review.js";
@@ -44,6 +44,7 @@ import {
 } from "./evidence.js";
 import { relativeCloses } from "./relative-closes.js";
 import { routeBindings } from "./runtime-settings.js";
+import { type ResearchSessionContext, sessionHistory } from "./session-context.js";
 
 export type ResearchInput = {
   symbol: string;
@@ -56,10 +57,11 @@ export type ResearchInput = {
   comparison?: ComparisonResult;
   marketId?: string;
   market?: MarketStudy;
+  sessionContext?: ResearchSessionContext;
 };
 
 /** The offline model exercises the same research tools and evidence stream as a model-backed task. */
-function offlineEngine(input: ResearchInput, providers: Providers, evidence: EvidenceStore): Engine {
+function offlineEngine({ input, providers, evidence, initialHistory }: WorkflowContext): Engine {
   const { symbol, date } = input;
   const performance = comparisonTool(input);
   const market = marketTool(input);
@@ -134,6 +136,7 @@ function offlineEngine(input: ResearchInput, providers: Providers, evidence: Evi
   return new Engine({
     client,
     evidence,
+    ...(initialHistory ? { initialHistory } : {}),
     version: VERSION,
     signUpNudge: false,
     registry: new ToolRegistry([history, performance, market]),
@@ -186,7 +189,13 @@ async function liveSettings(input: ResearchInput) {
   return { model, settings, options, paths, context };
 }
 
-async function liveEngine({ providers, input, evidence, roles }: WorkflowContext): Promise<Engine> {
+async function liveEngine({
+  providers,
+  input,
+  evidence,
+  roles,
+  initialHistory,
+}: WorkflowContext): Promise<Engine> {
   const { model, settings, options, paths, context } = await liveSettings(input);
   const { createEngine } = await import("../engine/factory.js");
   const { symbol, date } = input;
@@ -198,6 +207,7 @@ async function liveEngine({ providers, input, evidence, roles }: WorkflowContext
   return createEngine({
     model,
     evidence,
+    ...(initialHistory ? { initialHistory } : {}),
     providers,
     sourceTools: [dataset, performance, market],
     catalog,
@@ -305,10 +315,7 @@ export function researchExtensions() {
         descriptor,
         hooks: (input) => [generalHook(input)],
         prepare: async (ctx) => ({
-          engine:
-            ctx.input.mode === "offline"
-              ? offlineEngine(ctx.input, ctx.providers, ctx.evidence)
-              : await liveEngine(ctx),
+          engine: ctx.input.mode === "offline" ? offlineEngine(ctx) : await liveEngine(ctx),
         }),
       });
     else throw new Error(`缺少工作流工厂：${descriptor.id}`);
@@ -330,9 +337,11 @@ export async function runResearch(
   let execution: WorkflowExecution | undefined;
   try {
     for (const hook of hooks) hook.before?.(input, workflow.descriptor);
+    const initialHistory = sessionHistory(input.sessionContext, input.date);
     const ctx = {
       input,
       evidence: new EvidenceStore(),
+      ...(initialHistory.length ? { initialHistory } : {}),
       providers: extensions.providersFor(input.mode, input.date, workflow.descriptor.id),
       roles: extensions.roles,
       ...(signal ? { signal } : {}),

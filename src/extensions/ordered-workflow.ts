@@ -118,6 +118,7 @@ export function orderedWorkflow(
     client: orderedClient(steps, offlineReport, remote?.client),
     registry,
     evidence: ctx.evidence,
+    ...(ctx.initialHistory ? { initialHistory: ctx.initialHistory } : {}),
     version: VERSION,
     signUpNudge: false,
     limits: remote?.limits ?? { ...DEFAULT_LIMITS, question: { steps: role.steps } },

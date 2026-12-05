@@ -12,6 +12,7 @@ import { mainPrompt } from "../agents/prompts.js";
 import {
   APP_NAME,
   type Clock,
+  type Message,
   type ModelRoute,
   message,
   printable,
@@ -66,6 +67,7 @@ type EngineSettings = {
   /** The session to continue, and where it left off. */
   session?: string;
   restore?: RestoredState;
+  initialHistory?: Message[];
   /** The session's recorded results; the engine keeps its own in memory when unset. */
   evidence?: EvidenceStore;
   /** The agents and skills to offer; the built-in ones when unset. */
@@ -258,6 +260,7 @@ export function createEngine(settings: EngineSettings): Engine {
       : {}),
     ...(settings.session ? { session: settings.session } : {}),
     ...(settings.restore ? { restore: settings.restore } : {}),
+    ...(settings.initialHistory ? { initialHistory: settings.initialHistory } : {}),
     ...(settings.evidence ? { evidence: settings.evidence } : {}),
   });
 }

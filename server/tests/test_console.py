@@ -537,6 +537,33 @@ class ConsoleTest(unittest.TestCase):
         resumed = self.request(path + "/events", headers={"Last-Event-ID": str(events[2]["seq"])})
         self.assertEqual(resumed, [("progress", e) for e in events[3:]] + [frames[-1]])
 
+    def test_session_followup_after_restart_keeps_both_reports(self):
+        first = self.request("", SAMPLE)
+        self.assertEqual(self.request("/" + first["id"] + "/events")[-1][1]["status"], "succeeded")
+        original = self.request("/" + first["id"] + "/report")
+        self.stop()
+        self.launch()
+        tasks_url = self.url
+        self.url = tasks_url.removesuffix("tasks") + "sessions"
+        path = "/" + first["sessionId"]
+        self.assertEqual(self.request("?symbol=600519")["sessions"][0]["id"], first["sessionId"])
+        followup = {"date": SAMPLE["date"], "question": "根据上轮研究复核区间收盘价"}
+        headers = {"Idempotency-Key": "followup-restart"}
+        second = self.request(path + "/runs", followup, headers)
+        self.assertEqual(second["runNumber"], 2)
+        self.assertEqual(second["sessionId"], first["sessionId"])
+        self.assertEqual(self.request(path + "/runs", followup, headers)["id"], second["id"])
+        with self.assertRaises(HTTPError) as invalid:
+            self.request(path + "/runs", {**followup, "sessionContext": {"runs": []}})
+        self.assertEqual(invalid.exception.code, 422)
+        self.url = tasks_url
+        self.assertEqual(self.request("/" + second["id"] + "/events")[-1][1]["status"], "succeeded")
+        self.assertEqual(self.request("/" + first["id"] + "/report"), original)
+        self.assertIn("parts", self.request("/" + second["id"] + "/report"))
+        self.url = tasks_url.removesuffix("tasks") + "sessions"
+        self.assertEqual(self.request(path)["runCount"], 2)
+        self.assertEqual([r["id"] for r in self.request(path + "/history")["runs"]], [second["id"], first["id"]])
+
     def test_instrument_directory_validates_pages_and_searches_one_gateway_snapshot(self):
         base = self.url.split("/api/research")[0] + "/api/data/tushare/instruments?"
         raw = {"kind": "stock", "source": "Tushare", "warnings": ["测试目录覆盖提示"],

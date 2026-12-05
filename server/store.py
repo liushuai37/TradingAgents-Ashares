@@ -8,10 +8,11 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import (
     JSON, BigInteger, Column, ForeignKey, Integer, MetaData, String, Table, Text,
-    create_engine, func, inspect, insert, select, update,
+    UniqueConstraint, create_engine, func, inspect, insert, select, update,
 )
 
 from .snapshots import retain_snapshot
+from .research_sessions import report_excerpt
 
 schema = MetaData()
 tasks = Table(
@@ -32,6 +33,19 @@ events = Table(
     Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
     Column("seq", Integer, primary_key=True),
     Column("envelope", JSON, nullable=False),
+)
+research_sessions = Table(
+    "research_sessions", schema,
+    Column("id", String(36), primary_key=True),
+    Column("symbol", String(32)), Column("mode", String(16)),
+    Column("source", String(24), nullable=False), Column("created_at", String(32)),
+)
+session_runs = Table(
+    "research_session_runs", schema,
+    Column("task", String(36), ForeignKey("research_tasks.id"), primary_key=True),
+    Column("session_id", String(36), ForeignKey("research_sessions.id"), nullable=False),
+    Column("number", Integer, nullable=False),
+    UniqueConstraint("session_id", "number"),
 )
 price_series = Table(
     "research_price_series", schema,
@@ -84,8 +98,10 @@ TERMINAL = ("succeeded", "failed", "cancelled")
 LEASE_SECONDS = 20
 
 
-def request_hash(data, retry_of):
-    body = json.dumps([retry_of, data], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+def request_hash(data, retry_of, session_id=None):
+    # Keep pre-session request keys replayable, and scope each continuation to its session.
+    identity = [retry_of, data] if session_id is None else ["continue", session_id, data]
+    body = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -105,7 +121,44 @@ class Store:
             conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS research_request_key ON research_tasks(request_key)")
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_queue ON research_tasks(status,created_at,id)")
             conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS research_retries ON research_tasks(retry_of)")
+            self._backfill_sessions(conn)
             self._expire(conn, self._now(conn))
+
+    def _backfill_sessions(self, conn):
+        pending = self.summaries().where(session_runs.c.task.is_(None))
+        created = pending.selected_columns.createdAt
+        # Old rows can have tied or missing timestamps. Always link ancestors before their retries.
+        rows = conn.execute(pending.order_by(created.asc().nulls_first(), tasks.c.id)).mappings().all()
+        waiting = {row["id"]: row for row in rows}
+        for candidate in rows:
+            chain = []
+            next_id = candidate["id"]
+            while next_id in waiting:
+                row = waiting.pop(next_id)
+                chain.append(row)
+                next_id = row["retryOf"] or row["rootId"]
+            for row in reversed(chain):
+                data = row["input"]
+                parent_id = row["retryOf"] or row["rootId"]
+                parent = self._task(conn, parent_id) if parent_id != row["id"] else None
+                if (parent and parent["sessionId"] and all(
+                        parent["input"].get(k) == data.get(k) for k in ("symbol", "mode"))):
+                    session_id = parent["sessionId"]
+                else:
+                    session_id = self._create_session(conn, data, row["createdAt"])
+                self._link_run(conn, session_id, row["id"])
+
+    @staticmethod
+    def _create_session(conn, data, created):
+        session_id = str(uuid4())
+        conn.execute(insert(research_sessions).values(id=session_id, symbol=data.get("symbol"),
+                     mode=data.get("mode"), source="MANUAL", created_at=created))
+        return session_id
+
+    @staticmethod
+    def _link_run(conn, session_id, task_id):
+        last = conn.scalar(select(func.max(session_runs.c.number)).where(session_runs.c.session_id == session_id))
+        conn.execute(insert(session_runs).values(task=task_id, session_id=session_id, number=(last or 0) + 1))
 
     @contextmanager
     def _write(self):
@@ -141,14 +194,16 @@ class Store:
             raise HTTPException(409, "该幂等键已经用于其他研究请求。")
         return self._task(conn, row.id) if row else None
 
-    def existing_request(self, data, key, retry_of=None):
+    def existing_request(self, data, key, retry_of=None, *, session_id=None):
         if not key:
             return None
         with self.db.connect() as conn:
-            return self._duplicate(conn, key, request_hash(data, retry_of))
+            return self._duplicate(conn, key, request_hash(data, retry_of, session_id))
 
-    def enqueue(self, data, config, key=None, retry_of=None):
-        fingerprint = request_hash(data, retry_of)
+    def enqueue(self, data, config, key=None, retry_of=None, *, session_id=None):
+        if session_id and retry_of:
+            raise HTTPException(422, "重试任务的会话由原任务确定。")
+        fingerprint = request_hash(data, retry_of, session_id)
         with self._write() as conn:
             existing = self._duplicate(conn, key, fingerprint)
             if existing:
@@ -161,13 +216,34 @@ class Store:
                     raise HTTPException(404, "研究任务不存在")
                 if original["status"] not in ("failed", "cancelled"):
                     raise HTTPException(409, "仅失败或已取消的任务可以重试。")
+                if data != original["input"]:
+                    raise HTTPException(409, "重试必须复用原任务输入。")
+                session_id = original["sessionId"]
                 root_id = original["rootId"]
                 if original["config"] is not None:
                     config = original["config"]
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            if session_id:
+                previous = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
+                                        .order_by(session_runs.c.number.desc()).limit(1)).mappings().first()
+                if previous is None:
+                    raise HTTPException(404, "研究会话不存在")
+                if any(not data.get(k) or previous["input"].get(k) != data[k] for k in ("symbol", "mode")):
+                    raise HTTPException(409, "研究对象和数据来源须与原会话一致。")
+                self._expire(conn, self._now(conn))
+                active = conn.scalar(select(session_runs.c.task).select_from(session_runs.join(tasks))
+                                     .where(session_runs.c.session_id == session_id,
+                                            tasks.c.status.in_(("queued", *ACTIVE))).limit(1))
+                if active:
+                    raise HTTPException(409, "该会话已有待执行或执行中的任务。")
+                if not retry_of and previous["config"] is not None:
+                    config = previous["config"]
+            else:
+                session_id = self._create_session(conn, data, created)
             conn.execute(insert(tasks).values(id=job_id, status="queued", input=data, config=config,
                          created_at=created, root_id=root_id, retry_of=retry_of, request_key=key,
                          request_hash=fingerprint))
+            self._link_run(conn, session_id, job_id)
             return self._task(conn, job_id)
 
     def claim(self):
@@ -265,8 +341,83 @@ class Store:
         # Old jobs have no submission date. Their first real event dates them when available.
         created = func.coalesce(tasks.c.created_at, events.c.envelope["ts"].as_string()).label("createdAt")
         return (select(tasks.c.id, tasks.c.input, tasks.c.status, tasks.c.error, created, tasks.c.config,
+                       session_runs.c.session_id.label("sessionId"), session_runs.c.number.label("runNumber"),
                        tasks.c.retry_of.label("retryOf"), func.coalesce(tasks.c.root_id, tasks.c.id).label("rootId"))
-                .select_from(tasks.outerjoin(events, (tasks.c.id == events.c.task) & (events.c.seq == 0))))
+                .select_from(tasks.outerjoin(events, (tasks.c.id == events.c.task) & (events.c.seq == 0))
+                             .outerjoin(session_runs, session_runs.c.task == tasks.c.id)))
+
+    @staticmethod
+    def _sessions():
+        latest = (select(session_runs.c.session_id, func.max(session_runs.c.number).label("last"))
+                  .group_by(session_runs.c.session_id).subquery())
+        joined = (research_sessions.join(latest, latest.c.session_id == research_sessions.c.id)
+                  .join(session_runs, (session_runs.c.session_id == latest.c.session_id) &
+                        (session_runs.c.number == latest.c.last)).join(tasks, session_runs.c.task == tasks.c.id))
+        return select(research_sessions.c.id, research_sessions.c.symbol, research_sessions.c.mode,
+                      research_sessions.c.source, research_sessions.c.created_at.label("createdAt"),
+                      latest.c.last.label("runCount"), tasks.c.id.label("lastRunId"),
+                      tasks.c.status.label("lastRunStatus")).select_from(joined)
+
+    @staticmethod
+    def _session_info(row):
+        state = {"queued": "created", "running": "running", "cancelling": "running", "failed": "failed",
+                 "succeeded": "suspended", "cancelled": "suspended"}
+        return {**row, "status": state[row["lastRunStatus"]]}
+
+    def session(self, session_id):
+        with self.db.connect() as conn:
+            row = conn.execute(self._sessions().where(research_sessions.c.id == session_id)).mappings().first()
+            return self._session_info(row) if row else None
+
+    def sessions(self, limit=50, offset=0, symbol=None):
+        query = self._sessions()
+        if symbol:
+            code = research_sessions.c.symbol
+            query = query.where(code.in_([symbol + suffix for suffix in (".SH", ".SZ", ".BJ")])
+                                if symbol.isdigit() else code == symbol)
+        with self.db.connect() as conn:
+            rows = conn.execute(query.order_by(tasks.c.created_at.desc().nulls_last(), research_sessions.c.id)
+                                .limit(limit).offset(offset)).mappings()
+            return [self._session_info(row) for row in rows]
+
+    def session_history(self, session_id, limit=50, offset=0):
+        with self.db.connect() as conn:
+            if not conn.scalar(select(research_sessions.c.id).where(research_sessions.c.id == session_id)):
+                raise HTTPException(404, "研究会话不存在")
+            rows = conn.execute(self.summaries().where(session_runs.c.session_id == session_id)
+                                .order_by(session_runs.c.number.desc()).limit(limit).offset(offset)).mappings()
+            return [dict(row) for row in rows]
+
+    def session_context(self, task_id):
+        with self.db.connect() as conn:
+            task = self._task(conn, task_id)
+            if not task or not task["sessionId"]:
+                raise HTTPException(404, "研究任务不存在或未关联会话。")
+            session_id = task["sessionId"]
+            boundary = task["runNumber"]
+            if task["retryOf"]:
+                first = self._task(conn, task["rootId"])
+                if first and first["sessionId"] == session_id:
+                    boundary = first["runNumber"]
+            inputs = task["input"]
+            if any(not inputs.get(k) for k in ("date", "symbol", "mode")):
+                return {"sessionId": session_id, "runs": []}
+            query = (select(tasks.c.id, tasks.c.input, tasks.c.report).select_from(session_runs.join(tasks))
+                     .where(session_runs.c.session_id == session_id, session_runs.c.number < boundary,
+                            tasks.c.status == "succeeded", tasks.c.input["date"].as_string() <= inputs["date"],
+                            tasks.c.input["symbol"].as_string() == inputs["symbol"],
+                            tasks.c.input["mode"].as_string() == inputs["mode"])
+                     .order_by(session_runs.c.number.desc()))
+            runs = []
+            for row in conn.execute(query):
+                answer = report_excerpt(row.report)
+                question = row.input.get("question")
+                if answer and isinstance(question, str) and question.strip():
+                    runs.append({"runId": row.id, "date": row.input["date"], "question": question[:2000],
+                                 "answer": answer})
+                    if len(runs) == 3:
+                        break
+            return {"sessionId": session_id, "runs": list(reversed(runs))}
 
     def history(self, limit, offset, status=None, symbol=None):
         query = self.summaries()

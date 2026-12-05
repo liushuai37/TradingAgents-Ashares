@@ -168,6 +168,8 @@ class Workers:
             if self.closing.is_set() or self.store.heartbeat(job["id"], job["lease"]) != "running":
                 raise RuntimeError("研究执行已停止。")
             payload = {**job["input"], "config": job["config"]}
+            if job.get("runNumber", 1) > 1:
+                payload["sessionContext"] = self.store.session_context(job["id"])
             if comparison_id := payload.get("comparisonId"):
                 payload["comparison"] = load_comparison(self.store, comparison_id)
             if market_id := payload.get("marketId"):

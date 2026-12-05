@@ -8,6 +8,22 @@ import type { ResearchConfigSnapshot } from "../src/web/config-contract.js";
 import type { PriceSeries } from "../src/web/evidence.js";
 import { closeObservation, runResearch } from "../src/web/research.js";
 import { runtimeSettings } from "../src/web/runtime-settings.js";
+import { sessionHistory } from "../src/web/session-context.js";
+
+test("session history keeps the last three eligible turns and removes old citation numbers", () => {
+  const runs = ["2020-10-01", "2020-10-03", "2020-10-04", "2020-10-05", "2020-10-07", "2020-02-31"].map(
+    (date, i) => ({ runId: String(i), date, question: `Q${i}`, answer: "Result [e1-e3; e7] [1, 2]." }),
+  );
+  const messages = sessionHistory({ sessionId: "s", runs }, "2020-10-05");
+  assert.deepEqual(
+    messages.map((message) => message.role),
+    ["user", "assistant", "user", "assistant", "user", "assistant"],
+  );
+  const text = JSON.stringify(messages);
+  assert.match(text, /Q1.*Q2.*Q3/);
+  assert.doesNotMatch(text, /Q0|Q4|Q5|\[e1|\[1, 2\]/);
+  assert.deepEqual(sessionHistory(undefined, "2020-10-05"), []);
+});
 
 test("close observation uses available endpoints and explains why a return may be unknown", () => {
   const dates = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
@@ -67,6 +83,21 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
       if (expectedModel !== model) assert.equal(body.max_tokens ?? body.max_completion_tokens, 1200);
       const askTool = ++modelCalls === 1;
       if (askTool) {
+        const conversation = body.messages.filter(
+          (message: { role: string }) => message.role !== "system" && message.role !== "developer",
+        );
+        if (expectedModel === model) {
+          assert.equal(conversation.length, 1);
+        } else {
+          assert.deepEqual(
+            conversation.map((message: { role: string }) => message.role),
+            ["user", "assistant", "user"],
+          );
+          assert.match(JSON.stringify(conversation[0].content), /历史会话问题.*Show the closes\./);
+          assert.match(JSON.stringify(conversation[1].content), /历史报告节选.*Close 20.5 CNY/);
+          assert.match(JSON.stringify(conversation[2].content), /Verify the adjusted closes\./);
+          assert.doesNotMatch(JSON.stringify(conversation), /future-only|e99|\[77\]|tool_call_id/);
+        }
         const offered = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
         assert.ok(offered.includes("tushare_dataset"));
         assert.ok(!offered.includes("statements"));
@@ -133,7 +164,20 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
         output: { stepTokens: 1200, finalTokens: 1200 },
       },
     };
-    const input = { mode: "tushare", symbol, date, question: "Show the closes.", config } as const;
+    const input = {
+      mode: "tushare",
+      symbol,
+      date,
+      question: "Verify the adjusted closes.",
+      config,
+      sessionContext: {
+        sessionId: "s",
+        runs: [
+          { runId: "previous", date, question: "Show the closes.", answer: "Close 20.5 CNY [77] [e99]." },
+          { runId: "later", date: "2020-11-21", question: "future-only", answer: "future-only" },
+        ],
+      },
+    } as const;
     const alternateSeries: PriceSeries[] = [];
     const alternate = await runResearch(input, (_event, snapshot) => {
       if (snapshot) alternateSeries.push(snapshot);
@@ -141,6 +185,10 @@ test("a historical Tushare turn uses its cutoff when the model omits end, and ci
     assert.deepEqual(dataMethods, ["daily", "adj_factor", "daily", "adj_factor"]);
     assert.deepEqual(alternateSeries[0]?.bars, [{ ...series[0]!.bars[0], adjFactor: 2.5 }]);
     assert.equal(alternate.model, expectedModel);
+    assert.equal(alternateSeries[0]?.evidence, "e1");
+    assert.equal(alternate.title, "Test report");
+    assert.match(alternate.question, /^Verify the adjusted closes\./);
+    assert.doesNotMatch(alternate.question, /历史会话|Show the closes/);
     const before = urls.length;
     await assert.rejects(
       () => runResearch({ ...input, config: { ...config, modelBinding: "retired-route" } }, () => {}),
