@@ -2,6 +2,9 @@ import { useState, type ReactNode } from "react";
 import { sessionHref } from "../session-data";
 import { taskHref } from "../task-data";
 import { reviewLink } from "../review-data";
+import { DisclosureEvidence } from "../PortfolioDisclosures";
+import { coverageLabels, type CycleDisclosureCoverage } from "../portfolio-disclosure-data";
+import { riskMoment } from "../risk-data";
 import { type Evidence, type Metrics } from "./cycle-data";
 
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
@@ -235,26 +238,84 @@ export function CycleEvidence({ sid, evidence: e }: { sid: string; evidence: Evi
           </>
         )}
       />
+      {e.disclosureCoverage ? (
+        <Sources
+          label="各持仓周期的审计披露覆盖"
+          items={e.disclosureCoverage}
+          show={(item) => <CycleCoverage item={item} />}
+        />
+      ) : (
+        e.trades.length > 0 && <p>该次复盘未留存各持仓周期的审计披露覆盖。</p>
+      )}
       <Sources
         label="风险提示"
         items={e.monitorAlerts}
         show={(s) => (
           <>
             {s.day} · {s.strategy && s.strategy + " · "}
+            {(s.source === "disclosure_coverage" ||
+              (s.riskEvidence && "disclosureCoverage" in s.riskEvidence)) &&
+              "采集覆盖提醒 · "}
             {s.message || s.kind} {s.count != null && "（" + s.count + "）"}
-            {s.riskEvidence && (
-              <details>
-                <summary>查看触发时规则和证据</summary>
-                <p>
-                  核验时间 {s.firstAt} ·{" "}
-                  {s.relatedAlertId ? "关联原提醒 " + s.relatedAlertId : "提醒 " + s.alertId}
-                </p>
-                <pre>{JSON.stringify(s.riskEvidence, null, 2)}</pre>
-              </details>
-            )}
+            {s.riskEvidence &&
+              !("disclosureCoverage" in s.riskEvidence) &&
+              ("disclosure" in s.riskEvidence ? (
+                <details>
+                  <summary>查看当时留存的审计披露</summary>
+                  <DisclosureEvidence record={s.riskEvidence.disclosure} />
+                </details>
+              ) : (
+                <details>
+                  <summary>查看触发时规则和证据</summary>
+                  <p>
+                    核验时间 {s.firstAt} ·{" "}
+                    {s.relatedAlertId ? "关联原提醒 " + s.relatedAlertId : "提醒 " + s.alertId}
+                  </p>
+                  <pre>{JSON.stringify(s.riskEvidence, null, 2)}</pre>
+                </details>
+              ))}
           </>
         )}
       />
     </div>
+  );
+}
+
+function CycleCoverage({ item }: { item: CycleDisclosureCoverage }) {
+  const c = item.coverage;
+  const at = (value: string) => (
+    <time dateTime={value} title={value}>
+      {/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : riskMoment(value)}
+    </time>
+  );
+  return (
+    <>
+      <strong>
+        {item.symbol} · {item.strategy} · {coverageLabels[c.state] ?? c.state}
+      </strong>
+      <p>
+        开仓 {at(item.openedAt)} · {item.closedAt ? <>清仓 {at(item.closedAt)}</> : "截至复盘时仍持仓"}
+      </p>
+      {c.reason && <p>{c.reason}</p>}
+      {c.checkedAt && <p>最近核验 {at(c.checkedAt)}</p>}
+      {c.linkedAt && c.linkedAt !== c.checkedAt && <p>回执关联此持仓 {at(c.linkedAt)}</p>}
+      {c.from && c.to && (
+        <p>
+          查询公告日 {c.from} 至 {c.to}
+          {c.count != null && ` · 返回 ${c.count} 行`}
+        </p>
+      )}
+      {c.availableAt && <p>来源归档可用时间 {at(c.availableAt)}</p>}
+      {c.lastState && <p>上次采集状态 · {coverageLabels[c.lastState] ?? c.lastState}</p>}
+      <p>
+        持仓周期 <code>{item.cycleId}</code> · 来源 <code>{c.source}</code>
+        {c.dataVersion && (
+          <>
+            {" "}
+            · 数据版本 <code>{c.dataVersion}</code>
+          </>
+        )}
+      </p>
+    </>
   );
 }

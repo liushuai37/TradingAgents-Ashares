@@ -1,0 +1,8 @@
+.disclosure-record {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.disclosure-record pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

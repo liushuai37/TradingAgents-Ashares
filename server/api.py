@@ -34,6 +34,7 @@ from .instruments import InstrumentDirectory
 from .framework_instances import router as framework_instance_router
 from .session_risk import router as session_risk_router
 from .session_exit import router as session_exit_router
+from .session_disclosures import router as session_disclosures_router
 from .minute_frameworks import monitor_minutes, router as minute_framework_router
 from .log_capture import capture_logging
 from .market_collection import router as market_collection_router
@@ -41,6 +42,7 @@ from .market_experiments import router as market_experiment_router
 from .portfolio import router as portfolio_router
 from .portfolio_cash import router as portfolio_cash_router
 from .position_monitor import run_monitor
+from .position_disclosures import run_disclosures
 from .position_risk import router as position_risk_router
 from .process_logs import process_stderr
 from .research_frameworks import router as research_frameworks_router
@@ -141,6 +143,7 @@ async def lifespan(app):
         stop = asyncio.Event()
         reaper = asyncio.create_task(expire_abandoned_jobs(store, stop))
         position_watch = asyncio.create_task(run_monitor(store, stop))
+        disclosure_watch = asyncio.create_task(run_disclosures(store, stop))
         minute_watch = asyncio.create_task(monitor_minutes(store, stop))
         daily_watch = asyncio.create_task(monitor_daily_frameworks(store, stop))
         automatic_watch = asyncio.create_task(monitor_automatic(store, stop))
@@ -154,7 +157,7 @@ async def lifespan(app):
         finally:
             stop.set()
             watch.stop()
-            await asyncio.gather(reaper, watch_task, position_watch, minute_watch, daily_watch, automatic_watch, notifications)
+            await asyncio.gather(reaper, watch_task, position_watch, disclosure_watch, minute_watch, daily_watch, automatic_watch, notifications)
             app.state.instruments.close()
             if app.state.workers is not None:
                 app.state.workers.close()
@@ -183,6 +186,7 @@ app.include_router(session_archive_router)
 app.include_router(session_portfolio_router)
 app.include_router(session_risk_router)
 app.include_router(session_exit_router)
+app.include_router(session_disclosures_router)
 app.include_router(session_proposals_router)
 app.include_router(material_router)
 app.include_router(material_proposal_router)

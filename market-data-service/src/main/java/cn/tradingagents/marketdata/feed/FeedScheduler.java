@@ -125,7 +125,10 @@ public final class FeedScheduler implements SmartLifecycle {
                 throw new TuShareFeed.Fault(TuShareFeed.Failure.TRANSIENT);
             Runnable guard=()->queue.complete(lease,()->{if(t.minutes()) updateGaps(t,rows);});
             span.addEvent("publication.started");
-            if(t.api().equals("stk_mins")){
+            if(t.api().equals("fina_audit")){
+                var audits = new AuditDisclosures(queue, mapper);
+                queue.tx.executeWithoutResult(s -> queue.complete(lease, () -> audits.save(lease, rows)));
+            }else if(t.api().equals("stk_mins")){
                 // Historical snapshots have an independent temporary lifetime, including after the live epoch expired.
                 var packet=new MinuteRecovery(queue,mapper);
                 queue.tx.executeWithoutResult(s->queue.complete(lease,()->packet.save(lease,rows)));
@@ -180,6 +183,12 @@ public final class FeedScheduler implements SmartLifecycle {
     }
     public Map<String,Object> minuteRecovery(String symbol,LocalDate day){
         return new MinuteRecovery(queue,mapper).read(symbol,day);
+    }
+    public Map<String,Object> requestAuditDisclosures(String symbol, LocalDate from, LocalDate to) {
+        return new AuditDisclosures(queue, mapper).request(symbol, from, to, Instant.now());
+    }
+    public Map<String,Object> auditDisclosures(String symbol, LocalDate from, LocalDate to, String requestId) {
+        return new AuditDisclosures(queue, mapper).read(symbol, from, to, requestId);
     }
     @Override public boolean isRunning(){return running;}
     @Override public int getPhase(){return Integer.MAX_VALUE-10;}

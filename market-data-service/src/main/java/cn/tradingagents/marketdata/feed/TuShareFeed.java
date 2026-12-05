@@ -151,6 +151,7 @@ final class TuShareFeed implements AutoCloseable {
         if(more||items.size()>=task.rowCap())throw new Fault(Failure.TRUNCATED);
         if(!sawItems || fields.isEmpty() || new HashSet<>(fields).size()!=fields.size())throw new Fault(Failure.INVALID);
         Set<String> keys=switch(task.api()){
+            case "fina_audit"->Set.of("ts_code","ann_date","end_date","audit_result");
             case "trade_cal"->Set.of("exchange","cal_date","is_open");
             case "stock_basic"->Set.of("ts_code","exchange","list_status");
             case "index_classify"->Set.of("index_code","level","industry_name");

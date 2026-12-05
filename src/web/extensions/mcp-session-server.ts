@@ -6,6 +6,7 @@ import { afterTrigger, validateTrigger } from "../../tools/automatic-trigger.js"
 import { registerHistory } from "./history-retrieval.js";
 import { registerRiskReader, riskDraftInput } from "./position-risk.js";
 import { registerExitReaders, exitDraftInput } from "./dynamic-exit.js";
+import { registerDisclosureReader } from "./position-disclosures.js";
 import {
   archiveDay,
   archiveId,
@@ -204,6 +205,8 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   registerRiskReader(server, origin, scope, lease, boundedJson);
   registerExitReaders(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
     ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, boundedJson);
+  registerDisclosureReader(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
+    ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, response => boundedJson(response, 256 * 1024));
   server.registerTool("update_skill_text", {
     description:editMaterialDescription, outputSchema:editMaterialReceipt,
     inputSchema:z.strictObject({materialId,

@@ -72,6 +72,10 @@ java -jar market-data-service/target/market-data-service-0.1.0.jar --spring.conf
 
 如果实时、当日回补和历史分钟的时间标签不同，可在 `market.feed.minute-labels` 中分别设置 `rt_min`、`rt_min_daily`、`stk_mins`。对接兼容服务时，请为该来源单独设置 `endpoint`、`source` 和对应的账号引用。
 
+## 持仓审计披露
+
+需要此来源时，在已授权账号的 `apis` 中加入 `fina_audit`。研究服务按真实持仓提交单股查询。通过 `POST /v1/market/audit-disclosures?symbol=601398.SH&from=2025-11-02&to=2026-12-06` 可提交同类任务。日期按公告日，单次最多 730 个自然日，同股同范围在同一 UTC 小时内幂等。通过同参数的 GET 读取最近一次请求，指定返回的 `requestId` 可读取原回执。查询成功时有 `availableAt`、完整行数组及内容摘要；成功空表、缺少授权与失败会分别呈现。正式轮询使用 400 日窗口。[存储与工行实测](../docs/market-data-service-architecture.html#audit-disclosures)
+
 ## 日终增量任务
 
 北京时间 16:05 起，调度器按交易日历为目标股票分别安排日线（`daily`）、复权因子（`adj_factor`）、停复牌（`suspend_d`）任务。日终任务的 `round='eod'`，起止日期均为该交易日。首次接入时，较早日期按段回补。服务重启后根据数据库中的排期游标续排，失败重试复用同一任务。

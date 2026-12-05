@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shanghaiToday } from "./dataset-query";
 import { DynamicExit } from "./DynamicExit";
+import { PortfolioDisclosures } from "./PortfolioDisclosures";
 import type { Portfolio } from "./review-data";
 import { sessionHref } from "./session-data";
 import { HttpError, request, taskHref } from "./task-data";
@@ -428,7 +429,7 @@ function RiskDetail({ scope }: { scope: RiskScope }) {
     </>
   );
 }
-function RiskStrategies({ scope, back }: { scope: RiskScope; back: string }) {
+function RiskStrategies({ scope, back, section }: { scope: RiskScope; back: string; section?: "disclosures" }) {
   const data = useMonitorSnapshot<Portfolio>(
     scope.cutoff
       ? null
@@ -455,7 +456,7 @@ function RiskStrategies({ scope, back }: { scope: RiskScope; back: string }) {
           <ul>
             {all.map((s) => (
               <li key={s.strategy}>
-                <a href={riskHref({ ...scope, strategy: s.strategy }, back)}>{s.strategy}</a> ·{" "}
+                <a href={riskHref({ ...scope, strategy: s.strategy }, back, section)}>{s.strategy}</a> ·{" "}
                 {s.quantity == null ? "数量待核实" : s.quantity + " 股"}
               </li>
             ))}
@@ -469,12 +470,13 @@ function RiskStrategies({ scope, back }: { scope: RiskScope; back: string }) {
 export default function PositionRisk({ hash }: { hash: string }) {
   const params = new URLSearchParams(hash.slice(1)),
     scope = parseRisk(params),
+    section = params.get("section") === "disclosures" ? "disclosures" : undefined,
     back = allowedBack(params.get("back")) || "#view=portfolio";
   return (
     <div className="risk-desk">
       <a href={back}>返回{back.includes("view=monitor") ? "驾驶舱" : "交易复盘与组合"}</a>
       <header className="page-title">
-        <h1>持仓止盈止损</h1>
+        <h1>持仓风险监控</h1>
       </header>
       {!scope ? (
         <p role="alert">风控链接缺少有效的账户、证券或历史截止时刻。</p>
@@ -487,11 +489,23 @@ export default function PositionRisk({ hash }: { hash: string }) {
           )}
           {scope.strategy ? (
             <div className="risk-desk" key={riskPath(scope)}>
-              <RiskDetail scope={scope} />
-              <DynamicExit scope={scope} />
+              <nav className="risk-sections" aria-label="策略风险监控">
+                <a href={riskHref(scope, back)} aria-current={!section ? "page" : undefined}>
+                  止盈止损与动态退出
+                </a>
+                <a href={riskHref(scope, back, "disclosures")} aria-current={section ? "page" : undefined}>
+                  重大风险披露
+                </a>
+              </nav>
+              {section ? <PortfolioDisclosures scope={scope} /> : (
+                <>
+                  <RiskDetail scope={scope} />
+                  <DynamicExit scope={scope} />
+                </>
+              )}
             </div>
           ) : (
-            <RiskStrategies scope={scope} back={back} />
+            <RiskStrategies scope={scope} back={back} section={section} />
           )}
         </>
       )}

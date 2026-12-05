@@ -121,7 +121,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff }: { snapshot: Portfol
             riskCutoff ? <a key="risk" href={riskHref({
               mode:p.mode==="offline"?"offline":"tushare",symbol:h.symbol,strategy:h.strategy,
               ...(riskCutoff==="live"?{}:{cutoff:riskCutoff}),
-            },reviewLink("portfolio",{mode:p.mode,asOf:p.asOf,...(riskCutoff==="live"?{}:{knownAt:riskCutoff.knownAt})}))}>{riskCutoff==="live"?"止盈止损":"当时的止盈止损"}</a> : "该估值版本未留存风控截止时刻",
+            },reviewLink("portfolio",{mode:p.mode,asOf:p.asOf,...(riskCutoff==="live"?{}:{knownAt:riskCutoff.knownAt})}))}>{riskCutoff==="live"?"查看持仓风控":"查看当时的持仓风控"}</a> : "该估值版本未留存风控截止时刻",
           ])}
         />
       )}

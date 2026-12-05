@@ -65,6 +65,13 @@ class FeedPostgresTest {
                             Map<String,Object> v=Map.of("exchange",params.get("exchange").asText(),"cal_date",d.format(FeedTask.BASIC),"is_open","0");
                             items.add(fields.stream().map(v::get).toList());
                         }
+                    }else if(api.equals("fina_audit")){
+                        if(symbol.equals("601398.SH")){
+                            Map<String,Object> row=Map.of("ts_code",symbol,"ann_date","20261020","end_date","20260630",
+                                    "audit_result","无法表示意见","audit_agency","测试事务所");
+                            items.add(fields.stream().map(row::get).toList());
+                            items.add(fields.stream().map(row::get).toList());
+                        }
                     }else if(!api.equals("stock_basic")&&!api.equals("suspend_d")){
                         Map<String,Object> values=Map.of("ts_code",symbol,"trade_date","20261130","trade_time","2026-11-30 09:31:00",
                                 "open",3,"high",4,"low",2,"close",3,"vol",10,"amount",30);
@@ -102,6 +109,38 @@ class FeedPostgresTest {
                         io.opentelemetry.api.OpenTelemetry.noop()),
                 config,new TuShareFeed(config,mapper));
     }
+    @Test void auditReceiptsRetainEmptyResultsAndPinIndependentHourlyRequests() {
+        try(var f=fixture(10)){
+            var audits = new AuditDisclosures(f.queue, mapper);
+            LocalDate first = D.minusMonths(3);
+            Instant initial = D.atTime(14,5).atZone(FeedTask.SHANGHAI).toInstant();
+            String symbol = "601398.SH";
+            assertEquals("not_requested", audits.read(symbol,first,D,null).get("state"));
+            var pending = audits.request(symbol,first,D,initial);
+            String key = (String)pending.get("requestId");
+            assertEquals("queued",pending.get("state"));
+            assertEquals(pending,audits.request(symbol,first,D,initial.plusSeconds(120)));
+            f.scheduler.processOne(false,D.atTime(14,15),f.client);
+            var received=audits.read(symbol,first,D,key);
+            assertEquals("complete",received.get("state"));
+            JsonNode rows=(JsonNode)received.get("rows");
+            assertEquals(1,rows.size());
+            assertTrue(rows.get(0).get("audit_fees").isNull());
+            assertEquals("无法表示意见",rows.get(0).get("audit_result").asText());
+            var second=audits.request(symbol,first,D,initial.plusSeconds(3600));
+            assertNotEquals(key,second.get("requestId"));
+            assertEquals(received,audits.read(symbol,first,D,key));
+            f.scheduler.processOne(false,D.atTime(15,15),f.client);
+            assertEquals(received.get("dataVersion"),audits.read(symbol,first,D,null).get("dataVersion"));
+            var empty=audits.request("000001.SZ",first,D,initial);
+            f.scheduler.processOne(false,D.atTime(15,16),f.client);
+            var result=audits.read("000001.SZ",first,D,(String)empty.get("requestId"));
+            assertEquals("complete",result.get("state"));
+            assertEquals(0,((JsonNode)result.get("rows")).size());
+            assertNotNull(result.get("availableAt"));
+        }
+    }
+
     @Test void parallelAccountsPublishAtomicallyWithSharedQuota() throws Exception{
         try(var f=fixture(2)){
             var q=f.queue();

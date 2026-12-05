@@ -63,11 +63,15 @@ final class QueryParameters {
         String cursor = take("cursor");
         String version = take("dataVersion");
         String size = take("pageSize");
-        if (!remaining.isEmpty()) throw invalid("Unsupported query parameter.");
+        finish();
         try {
             return new PageRequest(cursor, version, size == null ? 500 : Integer.parseInt(size));
         } catch (NumberFormatException ex) {
             throw invalid("Invalid pageSize.");
         }
+    }
+
+    void finish() {
+        if (!remaining.isEmpty()) throw invalid("Unsupported query parameter.");
     }
 }

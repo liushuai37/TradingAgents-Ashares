@@ -152,6 +152,19 @@ const portfolio: CockpitPortfolio = {
     },
   ],
 };
+test("a frozen audit warning opens the matching strategy disclosure at the cockpit knowledge boundary", () => {
+  const alert = { symbol: stock.symbol, strategy: "甲 & 乙", kind: "disclosure_adverse", message: "否定意见", at: portfolio.knownAt };
+  const html = renderToStaticMarkup(
+    <PortfolioPanels data={{ ...portfolio, alerts: [alert] }} editable={false} onChange={() => {}} />,
+  );
+  const href = html.match(/href="([^"]+)">查看甲 &amp; 乙审计披露<\/a>/)?.[1];
+  expect(href).toBeTruthy();
+  const query = new URLSearchParams(href!.slice(1).replaceAll("&amp;", "&"));
+  expect(Object.fromEntries(query)).toMatchObject({
+    panel: "risk", section: "disclosures", symbol: stock.symbol, mode: portfolio.mode, strategy: alert.strategy,
+    asOf: portfolio.asOf, knownAt: portfolio.knownAt,
+  });
+});
 test("frozen portfolio discloses missing cash and sees other holdings' risks before rotating", () => {
   const html = renderToStaticMarkup(
     <PortfolioPanels data={portfolio} editable={false} onChange={() => {}} />,

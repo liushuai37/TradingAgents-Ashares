@@ -73,6 +73,21 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.risk-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.risk-sections a {
+  padding: 7px 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+.risk-sections a[aria-current] {
+  color: var(--green);
+  border-bottom: 2px solid currentColor;
+}
 .risk-log {
   list-style: none;
   margin: 0;

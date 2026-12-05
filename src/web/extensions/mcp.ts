@@ -10,6 +10,7 @@ import { defineTool, type Tool } from "../../tools/tool.js";
 import { priceMethodSchema } from "./mcp-method.js";
 import { riskReader } from "./position-risk.js";
 import { dynamicExitTools } from "./dynamic-exit.js";
+import { disclosureReader } from "./position-disclosures.js";
 import { historyTools, renderHistoryRead, renderHistorySearch, type HistoryScope } from "./history-retrieval.js";
 import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
@@ -81,6 +82,10 @@ function adapt(client: Client, descriptor: McpTool, binding: SessionBinding): To
           payload: page,
           provenance: { source: binding.source, subject: `${page.symbol} · ${page.runId}`, as_of: page.date },
         };
+      }
+      if (binding.remote === "query_position_disclosures") {
+        const page = disclosureReader.output.parse(payload);
+        return { payload:page, provenance:{source:binding.source,subject:`${page.symbol} · ${page.strategy}`,as_of:page.asOf} };
       }
       return { payload, provenance: { source: binding.source, subject: binding.description } };
     },
@@ -239,6 +244,8 @@ export function openSessionMcp(
       source:"MCP:position-risk-archive"});
     if (stock) for (const [name, reader] of Object.entries(dynamicExitTools))
       bindings.push({name,remote:name,...reader,source:"MCP:position-exit-archive"});
+    if (stock) bindings.push({name:"query_position_disclosures",remote:"query_position_disclosures",
+      ...disclosureReader,source:"MCP:position-disclosures-archive"});
     bindings.push({name:"update_skill_text", remote:"update_skill_text", description:editMaterialDescription,
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {
