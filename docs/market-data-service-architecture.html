@@ -61,6 +61,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#research-exits">16. 持仓的动态研究退出条件</a></li>
 <li><a href="#audit-disclosures">17. 持仓股的财务审计披露</a></li>
 <li><a href="#chanlun-window">18. 工行结构图与计算版本校勘</a></li>
+<li><a href="#dragon-disclosures">19. 龙虎榜回执、席位与研究可见时间</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -764,6 +765,25 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 </tbody></table></div>
 <p>包含 K 线和顶底分型在两套引擎共用同一计算实现。资料库规则 <code>chanlun-library-v2</code> 在递归时检查直接下级走势的方向交替、端点衔接和完成状态。旧版在 A 组将三个连续向上的 L1 走势提升为一个 L2 中枢及其候选走势。修正后保留 4 个 L1 中枢；冻结的 v1 研究报告、历史回放及起点对照仍可按原版复算。严格日线归档使用原有规则和版本。</p>
 <p><a href="http://127.0.0.1:8000/api/market-monitor/stocks/601398.SH/experiments/effa650e3a40bf2f785073be0a6341821a76587cae89dede8fe458747fe40be2/viewer/?variant=A&amp;window=custom&amp;from=2025-12-31&amp;to=2026-12-02&amp;object=center%3AL0%3Astroke%3A2025-07-30">查看该区间和中枢原始构件</a> · <a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=chanlun&amp;symbol=601398.SH&amp;state=44d55e3fec728e610b88afd441fd089b6e8ec9f0052264a2d17cf9a5889c56d2">打开工行框架快照与校勘</a></p>
+</section>
+<a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="dragon-disclosures"><h2 id="dragon-disclosures">19. 龙虎榜回执、席位与研究可见时间</h2>
+<p>启用某只股票的「龙虎榜 · 披露驱动」实例后，研究服务按上市交易所的归档日历选取最近十个开市日。上海时间 18:00 是本机调度器切换到当天采集的时间。来源只提供交易日期，实际取得和研究可见时间由两个服务分别记录。个股框架页也可提交历史截止日，查看完成天数、失败原因及已保存的版本。</p>
+<h3>从行情任务到会话证据</h3>
+<ol>
+<li>研究服务向 Java 接口 <code>/v1/market/dragon-disclosures</code> 提交股票、交易日和数据集。每个开市日先查 <code>top_list</code>，有上榜原因才查 <code>top_inst</code>。Java 端须启用 <code>market.feed.enabled</code>，在采集账号的 <code>apis</code> 中授权对应接口。暂停某股实例会停止为它安排后续自动采集；手动提交和历史归档查询使用独立入口。</li>
+<li>PostgreSQL 的 <code>md.dragon_disclosure_packet</code> 用股票编码路由到 128 个分区，用内容摘要标识原始行。<code>md.dragon_disclosure_receipt</code> 关联采集任务、成功尝试、股票、摘要和实际取得时间。成功空榜也保存回执；榜单查询失败时该日覆盖未知，已有榜单但席位权限不足时保存榜单并标出缺席位。</li>
+<li>研究库用 <code>research_dragon_sync</code> 保存任务进度，用 <code>research_dragon_disclosure_receipts</code> 冻结窗口、原文、来源和取得凭据，逐日覆盖与变更存入 <code>research_dragon_disclosure_days</code> 和 <code>research_dragon_disclosure_changes</code>。历史会话中可核验的正式研究工具原文也可凭运行号与证据号导入。研究可见时间取上游取得与本地研究入库中较晚的一项。按知识时点查询时，只有已可见的版本能进入会话。</li>
+<li>每个原因独立列出买入、卖出、净额与两侧席位。首位占比用同侧首位金额除以同原因同侧已披露席位金额合计。成功零席位或无法区分的重复席位使对应集中度保持未知。不同原因的净额分列，以免同一笔资金重复计入。</li>
+<li>自动研究规则单独启用，可分别选择触发实例和报告分析实例。每个符合规则和预算的新披露或修订信号各开一个会话，按来源版本去重。修订和撤回都关联同一交易日的披露对象并保留前后证据。撤回会使尚未排队的原信号失效，已归档报告仍指向原版。事后补录的历史上榜记录供回放。</li>
+</ol>
+<h3>工行两个实采窗口</h3>
+<p>验收使用本机归档交易日历和仅授权工行查询的隔离采集进程。以下两份实际回执均已保存到本机正式研究库。时间均为上海时间，点击窗口可打开指定版本。</p>
+<div class="table-scroll" role="region" aria-label="工商银行十开市日龙虎榜回执" tabindex="0"><table><thead><tr><th scope="col">开市日覆盖</th><th scope="col">披露结果</th><th scope="col">上游取得</th><th scope="col">本机研究可见</th></tr></thead><tbody>
+<tr><th scope="row"><a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=dragon-tiger&amp;symbol=601398.SH&amp;state=4874f3cac5c8e4bc2e32a21680846a2e2757013795c98632c43ba60424d3f370&amp;asOf=2007-01-05">2006-12-20 至 2007-01-05</a></th><td>10 日中 1 日上榜。1 月 5 日因日收盘价格跌幅偏离值达到 7% 上榜，披露买入 555,171,599.09 元、卖出 790,557,784.01 元、净额 −235,386,184.92 元。席位成功返回 0 行，首位及占比未知。</td><td>2026-12-06 02:27:45</td><td>2026-12-06 02:36:48.805527</td></tr>
+<tr><th scope="row"><a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=dragon-tiger&amp;symbol=601398.SH&amp;state=7af3a24a021cf4b48cc17d068256b164f174b52d9bdb5731f48451a0ef274b1c&amp;asOf=2026-12-02">2026-11-19 至 2026-12-02</a></th><td>10 个开市日均已核实未上榜，席位查询不适用。</td><td>2026-12-06 02:27:58</td><td>2026-12-06 02:36:49.068850</td></tr>
+</tbody></table></div>
+<p>两份回执均在所覆盖的交易日之后取得。若将研究知识时点设为 2007-01-05 或 2026-12-02 日终，相应的这次补录均尚不可见。浏览器验收同时覆盖席位为空和十日全部未上榜；按原因展开具名席位、权限缺失及修订前后对照使用独立测试回执验证。</p>
 </section>
 </main></div>
 </body>

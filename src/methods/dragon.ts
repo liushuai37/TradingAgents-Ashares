@@ -44,18 +44,25 @@ function commonAmount(rows: Known[], column: string) {
   return values.every((v) => v === values[0]) ? (values[0] ?? null) : null;
 }
 function concentration(rows: Known[], side: "0" | "1") {
+  if (rows.some(({ row }) => !["0", "1"].includes(String(row.side)))) return { leader: null, share: null };
   const entries = rows.filter((r) => String(r.row.side) === side);
+  const seen = new Set<string>();
   let sum = 0,
     largest = -1;
   let leader: string | null = null;
   for (const { row } of entries) {
+    const name = typeof row.exalter === "string" ? row.exalter.trim() : "";
+    const key = JSON.stringify([name, amount(row.buy), amount(row.sell), amount(row.net_buy)]);
+    // Identical rows may represent a repeated record or two indistinguishable seats.
+    if (seen.has(key)) return { leader: null, share: null };
+    seen.add(key);
     const value = amount(side === "0" ? row.buy : row.sell);
     if (value === null || value < 0) return { leader: null, share: null };
     sum += value;
     if (value === largest) leader = null;
     if (value > largest) {
       largest = value;
-      leader = typeof row.exalter === "string" ? row.exalter.trim() || null : null;
+      leader = name || null;
     }
   }
   return sum > 0 ? { leader, share: (100 * largest) / sum } : { leader: null, share: null };
@@ -185,7 +192,7 @@ export function analyzeDragon(input: DragonInput) {
     summary: `${input.symbol} 截至 ${input.asOf}，${status}。`,
     notes: [
       `按盘后口径读取榜单；连续计数和后续第 1、5 个观察日按${scope}计算。样本左端之前的连续次数未知，缺失端点保留空值。`,
-      "同日各上榜原因单列。集中度是同原因、同侧最大单条席位金额占该侧已披露金额的比例，无法从席位名称识别最终资金所有者。",
+      "同日各上榜原因单列。集中度是同原因、同侧最大单条席位金额占该侧已披露金额的比例。席位名称和金额完全相同、无法区分记录时，该侧集中度保留空值。",
       "后续变化是榜单日收盘至目标日收盘的价格涨跌，使用报告所示复权口径。披露方向仅表示首批可见榜单的净额方向。",
       ...(input.seats === null ? ["席位明细覆盖未知。"] : []),
       ...(missingSeatDays.length ? [`席位明细缺失日期：${missingSeatDays.join("、")}。`] : []),

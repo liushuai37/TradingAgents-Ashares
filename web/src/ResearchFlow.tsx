@@ -32,6 +32,7 @@ const toolTitles: Record<string, string> = {
   mcp_price_method: "读取复核方法（MCP）",
   price_history: "行情日线",
   quote: "收盘报价",
+  read_frozen_dragon_disclosures: "读取本轮冻结的龙虎榜与席位原文",
   run_agent: "委派研究",
 };
 const shanghai = new Intl.DateTimeFormat("zh-CN", {

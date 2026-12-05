@@ -33,7 +33,9 @@ export const DRAGON_DISCLOSURES = z.object({
   disclosures: z.array(row),
   seats: z.array(row),
   missingSeatDays: z.array(z.string()),
+  unverifiedDays: z.array(z.string()).optional(),
   notes: z.array(z.string()),
+  exchange: z.enum(["SSE", "SZSE", "BSE"]).optional(),
 });
 async function table(
   api: keyof typeof tables,
@@ -41,7 +43,7 @@ async function table(
   day: string,
   options: TushareOptions,
   signal: AbortSignal,
-): Promise<RawRow[]> {
+) {
   const stamp = day.replaceAll("-", "");
   const raw = await requestTushareTable(
     api,
@@ -53,18 +55,21 @@ async function table(
   const { records, more } = readTushareTable(raw, tables[api]);
   if (more || records.length >= 10000)
     throw new DataError("unavailable", "龙虎榜接口返回的单日结果不完整。", { source: "Tushare" });
-  return records.filter((r) => r.ts_code === symbol && r.trade_date === stamp);
+  const rows = records.filter((r) => r.ts_code === symbol && r.trade_date === stamp);
+  return { rows, verified: rows.length === records.length };
 }
 async function queryDisclosure(symbol: string, day: string, options: TushareOptions, signal: AbortSignal) {
-  const disclosures = await table("top_list", symbol, day, options, signal);
-  if (!disclosures.length) return { disclosures, seats: [] };
+  const listing = await table("top_list", symbol, day, options, signal);
+  const disclosures = listing.rows;
+  if (!disclosures.length) return { disclosures, seats: [], verified: listing.verified };
   // The daily list is usable if this account cannot read the separately permissioned seat table.
   try {
-    return { disclosures, seats: await table("top_inst", symbol, day, options, signal) };
+    const seats = await table("top_inst", symbol, day, options, signal);
+    return { disclosures, seats: seats.rows, verified: listing.verified && seats.verified };
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof DataError) || error.kind !== "rejected") throw error;
-    return { disclosures, seats: null };
+    return { disclosures, seats: null, verified: listing.verified };
   }
 }
 export function disclosureTool({ symbol, date, mode }: ResearchInput, options: TushareOptions = {}) {
@@ -77,28 +82,34 @@ export function disclosureTool({ symbol, date, mode }: ResearchInput, options: T
     output: DRAGON_DISCLOSURES,
     async run(_, { signal }) {
       const offline = mode === "offline";
+      const exchange = symbol.endsWith(".SZ") ? "SZSE" : symbol.endsWith(".BJ") ? "BSE" : "SSE";
       const recentDays = offline
         ? methodSampleBars.map((b) => b.date).filter((d) => d <= date)
-        : await marketTradingDays({ from: addDays(date, -31), asOf: date }, { ...options, signal });
+        : await marketTradingDays({ from: addDays(date, -31), asOf: date }, { ...options, signal }, exchange);
       const tradingDays = recentDays.slice(-10);
       const source = offline ? "离线合成龙虎榜样本" : "Tushare";
       const disclosures: RawRow[] = [],
         seats: RawRow[] = [],
-        missingSeatDays: string[] = [];
+        missingSeatDays: string[] = [],
+        unverifiedDays: string[] = [];
       for (const day of tradingDays) {
         signal.throwIfAborted();
         const lists = offline
-          ? exampleDisclosure(symbol, day)
+          ? { ...exampleDisclosure(symbol, day), verified: true }
           : await queryDisclosure(symbol, day, options, signal);
+        if (!lists.verified) unverifiedDays.push(day);
         disclosures.push(...lists.disclosures);
         if (lists.seats === null) missingSeatDays.push(day);
         else seats.push(...lists.seats);
       }
       const notes = [
-        "使用上交所交易日序列或标注的合成样本日历，在所列日期逐日核对上榜原因。研究截止日按收盘后处理。",
+        offline ? "使用离线样本日历逐日核对上榜原因。" : `使用 ${exchange} 交易日历逐日核对上榜原因。研究截止日按收盘后处理。`,
         ...(missingSeatDays.length ? ["部分日期无席位接口访问权限，席位集中度未知。"] : []),
+        ...(unverifiedDays.length ? ["部分日期的来源混入其他股票或日期。已筛选匹配行，这些日期的披露完整性未知。"] : []),
       ];
-      const payload = { source, symbol, asOf: date, tradingDays, disclosures, seats, missingSeatDays, notes };
+      const payload: z.infer<typeof DRAGON_DISCLOSURES> = {
+        source, symbol, asOf: date, tradingDays, disclosures, seats, missingSeatDays, unverifiedDays, notes, exchange,
+      };
       return {
         payload,
         summary: `${tradingDays.length} 个样本交易日，${disclosures.length} 条上榜原因、${seats.length} 条披露席位。`,

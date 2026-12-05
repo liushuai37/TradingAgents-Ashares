@@ -137,7 +137,7 @@ def _visible(conn, table, mode, symbol, day, boundary):
     return conn.execute(query)
 
 
-def dimensions_at(conn, mode, symbol, day, known_at):
+def dimensions_at(conn, mode, symbol, day, known_at, *, captures=()):
     day = date.fromisoformat(day) if isinstance(day, str) else day
     if known_at.tzinfo is None:
         raise ValueError("触发知识时点须含时区")
@@ -163,5 +163,26 @@ def dimensions_at(conn, mode, symbol, day, known_at):
                 entries.append(((as_of, stamp, run, snap["evidence"]), ref))
                 entries.sort(key=lambda pair: pair[0], reverse=True)
                 del entries[3:]
+    for instance, observation, _, header in captures:
+        if header.get("frameworkId") != "dragon-tiger" or header.get("symbol") != symbol:
+            continue
+        at = _instant(header.get("availableAt"))
+        last = (header.get("summary") or {}).get("lastListedObservation")
+        if not at or at > known_at or not last or not (listed := _day(last.get("date"))) or listed > cutoff:
+            continue
+        for reason in last["reasons"]:
+            facts = [f"{label} {reason[field]} 元" for field, label in (
+                ("buy", "榜单买入"), ("sell", "榜单卖出"), ("net", "榜单净买入")
+            ) if reason.get(field) is not None]
+            if not facts:
+                continue
+            ref = {"sourceKind": "framework", "observationId": observation, "instanceId": instance,
+                   "source": header.get("source") or "龙虎榜披露归档", "evidence": observation,
+                   "asOf": listed, "summary": (reason["reason"] + " · " + "，".join(facts))[:320]}
+            entries = sources["funds"]
+            entries.append(((listed, at, instance, observation), ref))
+            entries.sort(key=lambda pair: pair[0], reverse=True)
+            del entries[3:]
+            break
     return [{"dimension": key, "label": label, "status": "captured" if sources[key] else "missing",
              "sources": [ref for _, ref in sources[key]]} for key, label in DIMENSIONS.items()]

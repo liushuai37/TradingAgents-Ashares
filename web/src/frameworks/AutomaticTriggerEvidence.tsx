@@ -8,7 +8,10 @@ import { signalLabels } from "./automatic-signal-labels";
 import "./automatic-evidence.css";
 
 type Source = {
-  runId: string;
+  runId?: string;
+  sourceKind?: string;
+  instanceId?: string;
+  observationId?: string;
   evidence: string;
   source: string;
   asOf: string;
@@ -74,10 +77,10 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
     <p><strong>{t.strategy}</strong>　{s.symbol} · {t.mode === "offline" ? "离线演练" : "正式账户"}</p>
     <dl className="fact-list">
       <div><dt>框架信号</dt><dd>{signalLabels[s.kind] ?? s.kind} · {signalLabels[s.operation] ?? s.operation}</dd></div>
-      <div><dt>结构确认时间</dt><dd>{momentText(s.confirmedAt)}</dd></div>
+      <div><dt>{s.kind === "dragonListing" ? "披露信号确认时间" : "结构确认时间"}</dt><dd>{momentText(s.confirmedAt)}</dd></div>
       <div><dt>信号可知时间</dt><dd>{momentText(s.knownAt)}</dd></div>
       <div><dt>来源数据版本</dt><dd>{ref.dataVersion}</dd></div>
-      <div><dt>结构对象</dt><dd>{ref.objectId}</dd></div>
+      <div><dt>{s.kind === "dragonListing" ? "披露对象" : "结构对象"}</dt><dd>{ref.objectId}</dd></div>
       {ref.ruleVersion && <div><dt>计算规则</dt><dd>{ref.ruleVersion}</dd></div>}
       {ref.generation !== undefined && <div><dt>重建代次</dt><dd>{ref.generation}</dd></div>}
       {ref.eventSeq !== undefined && <div><dt>来源事件序号</dt><dd>{ref.eventSeq}</dd></div>}
@@ -89,7 +92,7 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
     </p>}
     <h3>本轮研究范围</h3>
     <ul>{t.frameworks.map(f => <li key={f.instanceId}>
-      {frameworkName(f.frameworkId)} · {f.period === "1d" ? "日线" : f.period === "1m" ? "1 分钟" : f.period}
+      {frameworkName(f.frameworkId)} · {f.period === "1d" ? "日线" : f.period === "1m" ? "1 分钟" : f.period === "disclosure" ? "披露驱动" : f.period}
       {" · "}{f.triggered ? "本次触发" : f.frameworkId==="price-evidence" ? "研究旁证" : "未触发"} · {f.status === "captured" ? "已冻结" : "当时缺少观察"}
       <small>实例 {f.instanceId}{f.observationId && <>　观察 {f.observationId}</>}</small>
     </li>)}</ul>
@@ -97,9 +100,13 @@ export function TriggerFacts({ data, identity }: { data: Response; identity: Ide
     <dl className="trigger-dimensions">{t.dimensions.map(d => <div key={d.dimension}>
       <dt>{d.label}</dt>
       <dd>{d.status === "captured" && d.sources.length ? <ul>{d.sources.map(src =>
-        <li key={src.runId + "/" + src.evidence}>
-          {src.summary}<small>{src.source}　{src.asOf}　<a href={taskHref(src.runId, "report") +
-              "&" + new URLSearchParams({evidence:src.evidence})}>原始证据 {src.evidence}</a></small>
+        <li key={(src.runId ?? src.instanceId) + "/" + src.evidence}>
+          {src.summary}<small>{src.source}　{src.asOf}　{src.sourceKind === "framework" ?
+            (src.observationId && src.observationId === t.sourceObservationId ?
+              <a href={sessionsApi+"/"+encodeURIComponent(identity.sessionId)+"/runs/"+encodeURIComponent(identity.runId)+"/trigger-observation"}>查看触发时的披露</a> :
+              src.instanceId && src.observationId && t.frameworks.some(f=>f.instanceId===src.instanceId && f.observationId===src.observationId) ?
+                <a href={sessionsApi+"/"+encodeURIComponent(identity.sessionId)+"/runs/"+encodeURIComponent(identity.runId)+"/frameworks/"+encodeURIComponent(src.instanceId)}>查看本轮留存的披露</a> : "缺少可定位的冻结观察") :
+            src.runId && <a href={taskHref(src.runId, "report") + "&" + new URLSearchParams({evidence:src.evidence})}>原始证据 {src.evidence}</a>}</small>
         </li>)}</ul> : "当时缺少可引用资料"}</dd>
     </div>)}</dl>
   </div>;

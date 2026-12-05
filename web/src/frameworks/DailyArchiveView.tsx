@@ -1,5 +1,6 @@
 import { type ComponentType, useState } from "react";
 import { InstrumentPicker } from "../InstrumentPicker";
+import { momentText } from "../cockpit/cockpit-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { frameworkHref, type FrameworkViewProps } from "./framework-route";
 import type { PriceIdentity } from "./PriceObservation";
@@ -16,6 +17,8 @@ type State = PriceIdentity & {
   variant?: string;
   firstObservation?: string;
   lastObservation?: string;
+  availableAt?: string;
+  source?: string;
 };
 function Selected({ item, props }: { item: State; props: DailyViewProps }) {
   const day = props.asOf || item.lastObservation || item.asOf;
@@ -106,7 +109,13 @@ export function DailyArchiveView(props: DailyViewProps) {
         </p>
       )}
       {!list.data && !list.error && <p role="status">正在读取行情状态…</p>}
-      {list.data && !list.data.states.length && <p>当前范围没有已发布的{props.subject}。</p>}
+      {list.data && !list.data.states.length && (
+        <p>
+          {props.framework.id === "dragon-tiger"
+            ? "当前范围暂无冻结的龙虎榜回执，上榜情况未知。"
+            : `当前范围没有已发布的${props.subject}。`}
+        </p>
+      )}
       {list.data && (
         <ul className="monitor-runs">
           {list.data.states.map((s) => (
@@ -116,6 +125,12 @@ export function DailyArchiveView(props: DailyViewProps) {
                 <small>
                   {s.variant && props.framework.id === "turtle" && s.variant + " 日 · "}
                   {s.t0} 至 {s.asOf} · {s.ruleVersion}
+                  {props.framework.id === "dragon-tiger" && (
+                    <>
+                      {" "}
+                      · {s.source} · 可见于 {momentText(s.availableAt)} · 版本 {s.dataVersion.slice(0, 12)}
+                    </>
+                  )}
                 </small>
               </div>
               {props.onSelect ? (
@@ -126,7 +141,7 @@ export function DailyArchiveView(props: DailyViewProps) {
                 <a
                   href={frameworkHref({
                     framework: props.framework.id,
-                    symbol: props.symbol,
+                    symbol: props.symbol || s.symbol,
                     state: s.stateId,
                   })}
                 >

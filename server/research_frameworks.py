@@ -3,7 +3,8 @@ from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Literal, TypeVar
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Request
+from pydantic import AwareDatetime
 
 from market_research.frameworks import registry
 from .chanlun.engine import RULE_VERSION as LIBRARY_RULE
@@ -31,17 +32,26 @@ def frameworks():
     return registry.catalog()
 
 
-@router.get("/{framework_id}/states")
-def states(framework_id: FrameworkId, symbol: StockFilter = None):
+def _archive_read(request, framework_id, operation, *args, **kwargs):
     framework = _read(registry.get, framework_id)
-    return _read(framework.states, symbol)
+    read = getattr(framework, operation)
+    if framework_id == "dragon-tiger":
+        with request.app.state.store.db.connect() as conn:
+            return _read(read, conn, *args, **kwargs)
+    if kwargs.pop("known_at", None) is not None:
+        raise HTTPException(422, "该框架的冻结归档未提供按资料取得时刻检索的能力。")
+    return _read(read, *args, **kwargs)
+
+
+@router.get("/{framework_id}/states")
+def states(framework_id: FrameworkId, symbol: StockFilter = None, request: Request = None, knownAt: AwareDatetime | None = None):
+    return _archive_read(request, framework_id, "states", symbol, known_at=knownAt)
 
 
 @router.get("/{framework_id}/states/{state_id}")
 def state(framework_id: FrameworkId, state_id: StateId, asOf: date,
-          projection: Literal["summary", "full"] = "summary"):
-    framework = _read(registry.get, framework_id)
-    record = _read(framework.get_snapshot, state_id, asOf.isoformat())
+          projection: Literal["summary", "full"] = "summary", request: Request = None, knownAt: AwareDatetime | None = None):
+    record = _archive_read(request, framework_id, "get_snapshot", state_id, asOf.isoformat(), known_at=knownAt)
     if projection == "full":
         return record
     # Keep agent evidence bounded; the full immutable observation remains available at this same address.
@@ -50,18 +60,17 @@ def state(framework_id: FrameworkId, state_id: StateId, asOf: date,
 
 @router.get("/{framework_id}/states/{state_id}/events")
 def state_events(framework_id: FrameworkId, state_id: StateId, asOf: date,
-                 after: date | None = None, limit: PageSize = 25):
-    framework = _read(registry.get, framework_id)
-    return _read(framework.get_events, state_id, asOf.isoformat(),
-                 after=after.isoformat() if after else None, limit=limit)
+                 after: date | None = None, limit: PageSize = 25, request: Request = None, knownAt: AwareDatetime | None = None):
+    return _archive_read(request, framework_id, "get_events", state_id, asOf.isoformat(),
+                 after=after.isoformat() if after else None, limit=limit, known_at=knownAt)
 
 
 @router.get("/{framework_id}/states/{state_id}/replay")
-def state_replay(framework_id: FrameworkId, state_id: StateId, asOf: date):
+def state_replay(framework_id: FrameworkId, state_id: StateId, asOf: date, request: Request = None, knownAt: AwareDatetime | None = None):
     framework = _read(registry.get, framework_id)
     if "replay" not in framework.get_capabilities().operations:
         raise HTTPException(422, "该框架没有已注册的逐日回放。")
-    return _read(framework.replay, state_id, asOf.isoformat())
+    return _archive_read(request, framework_id, "replay", state_id, asOf.isoformat(), known_at=knownAt)
 
 
 @router.get("/chanlun/states/{state_id}/audit")

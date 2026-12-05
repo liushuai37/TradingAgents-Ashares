@@ -4,6 +4,7 @@ import { type RemoteReview, reportStream } from "../extensions/ordered-workflow.
 import type { WorkflowContext } from "../extensions/registry.js";
 import { type AutomaticTrigger, automaticTriggerTool, describeTrigger } from "../tools/automatic-trigger.js";
 import { describeFrameworks, frameworkSnapshotsTool } from "../tools/framework-snapshots.js";
+import { frozenDisclosureTool } from "../tools/frozen-dragon-disclosures.js";
 import { ToolRegistry } from "../tools/registry.js";
 import type { Tool } from "../tools/tool.js";
 
@@ -16,12 +17,15 @@ export function automaticResearch(
 ) {
   const snapshots = ctx.input.frameworkSnapshots ?? [];
   const signalTool = automaticTriggerTool(trigger);
+  const disclosure = ctx.input.frozenDisclosure;
+  const disclosureTool = disclosure ? frozenDisclosureTool(disclosure) : undefined;
   const tools = [
     signalTool,
     ...(snapshots.length ? [frameworkSnapshotsTool(snapshots, ctx.input.symbol)] : []),
+    ...(disclosureTool ? [disclosureTool] : []),
   ];
   const names = tools.map((t) => t.name);
-  const historyNames = new Set(history.map((tool) => tool.name));
+  const optionalNames = new Set([...history, ...(disclosureTool ? [disclosureTool] : [])].map((tool) => tool.name));
   const registered = [...tools, ...history];
   let appendix: string | undefined;
   const usage = { inputTokens: 0, outputTokens: 0 };
@@ -44,15 +48,16 @@ export function automaticResearch(
         appendix = [
           describeTrigger(trigger) + " " + citations[0],
           ...(snapshots.length ? [describeFrameworks(snapshots) + " " + citations[1]] : []),
+          ...(disclosure ? [`${disclosure.asOf} 龙虎榜原始榜单与席位披露，来源 ${disclosure.raw.source}，取得时间 ${disclosure.sourceRetrievedAt}。${citations.at(-1)}`] : []),
         ].join("\n\n");
       }
       if (remote) {
-        const stream = history.length
+        const stream = optionalNames.size
           ? remote.client.stream(request, signal)
           : reportStream(remote.client, request, signal);
         for await (const chunk of stream) {
-          if (chunk.type === "tool-call" && (request.toolChoice === "none" || !historyNames.has(chunk.name)))
-            throw new Error("自动研究的可选调用仅限本轮授权的历史检索。");
+          if (chunk.type === "tool-call" && (request.toolChoice === "none" || !optionalNames.has(chunk.name)))
+            throw new Error("自动研究的可选调用仅限本轮授权的冻结披露和历史检索。");
           if (chunk.type === "finish" && chunk.reason !== "tool-calls") {
             if (chunk.reason !== "stop") throw new Error("推理服务未返回完整的自动研究报告。");
             yield { type: "text", text: "\n\n## 触发时的证据\n\n" + appendix };
@@ -81,7 +86,7 @@ export function automaticResearch(
         .filter(Boolean)
         .join("\n\n"),
       tools: registered.map((tool) => tool.name),
-      caps: { steps: history.length ? 5 : 2 },
+      caps: { steps: optionalNames.size ? 5 : 2 },
       ...(remote ? { contextWindow: remote.contextWindow } : {}),
       ...(remote?.maxOutputTokens ? { maxOutputTokens: remote.maxOutputTokens } : {}),
     },

@@ -2,12 +2,18 @@ import { useEffect, useState } from "react";
 import { request } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { DailyArchiveStart, type ArchiveReceipt } from "./DailyArchiveStart";
-import { priceFrameworkId, priceFrameworkName, turtleFrameworkId, type Framework } from "./framework-route";
+import {
+  dragonFrameworkId,
+  priceFrameworkId,
+  priceFrameworkName,
+  turtleFrameworkId,
+  type Framework,
+} from "./framework-route";
 
 export type FrameworkInstance = {
   instanceId: string;
   symbol: string;
-  samplingPeriod: "1d" | "1m";
+  samplingPeriod: "1d" | "1m" | "disclosure";
   enabled: boolean;
   frameworkId?: string;
   operations?: string[];
@@ -26,6 +32,7 @@ type State = {
 const route = (symbol: string) => "/api/research/framework-instances/" + encodeURIComponent(symbol);
 const stock = /^(?:\d{6}\.(?:SH|SZ|BJ)|T\d{6}\.SH)$/;
 export function instanceTitle(item: FrameworkInstance) {
+  if (item.frameworkId === dragonFrameworkId) return "龙虎榜 · 披露驱动";
   if (item.frameworkId === turtleFrameworkId)
     return `海龟交易 · 日线 · ${item.variant} 日通道 · T0 ${item.t0}`;
   if (item.frameworkId === priceFrameworkId) return `${priceFrameworkName} · 起点 ${item.t0}`;
@@ -125,6 +132,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [dragonAvailable, setDragonAvailable] = useState(false);
   const turtleStarts = [
     ...new Set(
       saved?.items
@@ -137,6 +145,10 @@ function InstanceEditor({ symbol }: { symbol: string }) {
     const options = { signal: controller.signal };
     request<{ frameworks: Framework[] }>("/api/research/frameworks", options)
       .then(async ({ frameworks }) => {
+        if (!controller.signal.aborted)
+          setDragonAvailable(
+            frameworks.some((f) => f.id === dragonFrameworkId && f.samplingPeriods.includes("disclosure")),
+          );
         const daily = frameworks.filter((f) =>
           f.samplingPeriods.some((p) => ["1d", "daily", "day"].includes(p)),
         );
@@ -186,11 +198,13 @@ function InstanceEditor({ symbol }: { symbol: string }) {
         ? { enabled: !item.enabled }
         : picked === "1m"
           ? { samplingPeriod: "1m" }
-          : {
-              samplingPeriod: "1d",
-              stateId: picked,
-              frameworkId: choices.find((s) => s.stateId === picked)?.frameworkId,
-            };
+          : picked === dragonFrameworkId
+            ? { frameworkId: dragonFrameworkId, samplingPeriod: "disclosure" }
+            : {
+                samplingPeriod: "1d",
+                stateId: picked,
+                frameworkId: choices.find((s) => s.stateId === picked)?.frameworkId,
+              };
       await request(route(symbol) + (item ? "/" + item.instanceId : ""), {
         method: item ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -204,7 +218,11 @@ function InstanceEditor({ symbol }: { symbol: string }) {
     }
   }
   const exists = saved?.items.some((i) =>
-    picked === "1m" ? i.samplingPeriod === "1m" : i.stateId === picked,
+    picked === "1m"
+      ? i.samplingPeriod === "1m"
+      : picked === dragonFrameworkId
+        ? i.frameworkId === dragonFrameworkId
+        : i.stateId === picked,
   );
   return (
     <details className="paper" onToggle={(e) => setExpanded(e.currentTarget.open)}>
@@ -218,6 +236,7 @@ function InstanceEditor({ symbol }: { symbol: string }) {
             </option>
           ))}
           <option value="1m">缠论 · 1 分钟 · 当日开盘起</option>
+          {dragonAvailable && <option value={dragonFrameworkId}>龙虎榜 · 披露驱动</option>}
         </select>
       </label>{" "}
       <button

@@ -186,6 +186,11 @@ class Workers:
             if payload.get("frameworkInstanceIds"):
                 from .framework_instances import run_frameworks
                 payload["frameworkSnapshots"] = run_frameworks(self.store, job["sessionId"], job["id"])["frameworks"]
+            if payload.get("automaticTrigger"):
+                from .framework_instances import frozen_disclosure
+                packet = frozen_disclosure(self.store, payload["automaticTrigger"], payload.get("frameworkSnapshots", []))
+                if packet is not None:
+                    payload["frozenDisclosure"] = packet
             if job.get("runNumber", 1) > 1:
                 payload["sessionContext"] = self.store.session_context(job["id"])
             if comparison_id := payload.get("comparisonId"):

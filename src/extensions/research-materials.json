@@ -45,6 +45,7 @@
       "label": "龙虎榜席位研究",
       "owner": "dragon-tiger",
       "sourcePath": "src/extensions/methods/dragon-tiger/SKILL.md",
+      "frameworks": ["dragon-tiger"],
       "workflows": [
         "dragon-tiger"
       ]

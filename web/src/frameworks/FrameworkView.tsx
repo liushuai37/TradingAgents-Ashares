@@ -5,6 +5,7 @@ const frameworkViews = new Map([
   ["chanlun", lazy(() => import("./chanlun/ChanlunView"))],
   ["price-evidence", lazy(() => import("./PriceEvidenceView"))],
   ["turtle", lazy(() => import("./TurtleView"))],
+  ["dragon-tiger", lazy(() => import("./DragonView"))],
 ]);
 
 export function FrameworkView(props: FrameworkViewProps) {

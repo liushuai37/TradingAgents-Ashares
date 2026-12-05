@@ -4,7 +4,7 @@ import { sessionHref } from "../session-data";
 import { request, statusText, taskHref } from "../task-data";
 import { useMonitorSnapshot } from "../useMonitorSnapshot";
 import { type FrameworkInstance, instanceTitle, canTrigger } from "./StockFrameworkInstances";
-import { defaultCondition, signalLabels, signalLayers, signalOperations, turtleLayers, type SignalCondition } from "./automatic-signal-labels";
+import { dragonLayers, signalLabels, signalLayers, signalOperations, turtleLayers, type SignalCondition } from "./automatic-signal-labels";
 
 type Settings = {
   strategy: string;
@@ -87,16 +87,17 @@ export function TriggerConditions({ ids, instances, values = {}, onChange }: {
 }) {
   if (!ids.length) return null;
   return <details>
-    <summary>按触发实例设置结构层与事件</summary>
+    <summary>设置各实例的触发事件</summary>
     {ids.map(id => {
       const item = instances.find(i => i.instanceId === id);
       const turtle = item?.frameworkId === "turtle";
-      const layers=turtle ? turtleLayers : signalLayers;
-      const condition = values[id] ?? (turtle ? {kinds:[...turtleLayers],operations:[...signalOperations]} : defaultCondition);
+      const dragon = item?.frameworkId === "dragon-tiger";
+      const layers=dragon ? dragonLayers : turtle ? turtleLayers : signalLayers;
+      const condition = values[id] ?? {kinds:[...layers],operations:[...signalOperations]};
       const set = (next: SignalCondition) => onChange({...values, [id]: next});
       return <fieldset key={id} className="automatic-condition">
         <legend>{item ? instanceTitle(item) : id}</legend>
-        <div role="group" aria-label={turtle?"海龟信号类型":"结构层"}>
+        <div role="group" aria-label={dragon?"披露事件类型":turtle?"海龟信号类型":"结构层"}>
           {layers.map(kind => <label key={kind}>
             <input type="checkbox" checked={condition.kinds.includes(kind)}
               disabled={condition.kinds.length === 1 && condition.kinds[0] === kind}
@@ -111,12 +112,12 @@ export function TriggerConditions({ ids, instances, values = {}, onChange }: {
               disabled={condition.operations.length === 1 && condition.operations[0] === operation}
               onChange={e => set({...condition,operations: e.target.checked ?
                 [...condition.operations,operation] : condition.operations.filter(op => op !== operation)})}/>
-            {operation === "confirmed" ? "新确认" : "已确认结构修订"}
+            {dragon ? (operation === "confirmed" ? "新披露" : "已披露记录修订") : (operation === "confirmed" ? "新确认" : "已确认结构修订")}
           </label>)}
         </div>
       </fieldset>;
     })}
-    <small>选中结构层的撤回事件会记入触发记录。</small>
+    <small>所选事件类型的撤回事件会记入触发记录。</small>
   </details>;
 }
 

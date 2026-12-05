@@ -14,7 +14,17 @@ const framework = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 const symbol = z.string().regex(/^(?:[0-9]{6}\.(?:SH|SZ|BJ)|T[0-9]{6}\.SH)$/);
 const stateId = z.string().regex(/^[0-9a-f]{64}$/);
 const day = z.iso.date();
-const observation = { framework, stateId, asOf: day };
+const knownAt = z.iso.datetime({offset:true}).optional();
+const observation = { framework, stateId, asOf: day, knownAt };
+function knowledge(frameworkId: string, cutoff?: string): Record<string,string> {
+  if (!cutoff) return {};
+  if (frameworkId !== "dragon-tiger") throw new Error("只有龙虎榜框架支持按披露取得时点查询。");
+  return { knownAt: cutoff };
+}
+function checkKnowledge(row: Record<string,unknown>, cutoff?: string) {
+  if (cutoff && [row.availableAt, row.sourceRetrievedAt].some(at => typeof at !== "string" || afterTrigger(at,cutoff)))
+    throw new Error("龙虎榜回执不属于所选知识时点。");
+}
 const annotations = { readOnlyHint: true, openWorldHint: false };
 const descriptor = z.looseObject({ id: framework, name: z.string(), operations: z.array(z.string()) });
 const identity = { stateId, symbol, asOf: day, t0: day, dataVersion: z.string(), ruleVersion: z.string() };
@@ -64,30 +74,42 @@ server.registerTool("list_research_frameworks", {
 
 server.registerTool("list_framework_states", {
   description: "按股票列出已发布的研究状态、T0、版本与观察范围，取得后续查询所需的 stateId。",
-  inputSchema: z.strictObject({ framework, symbol }), outputSchema: stateList, annotations,
-}, (args, { signal }) => read(stateList, `/${args.framework}/states`, { symbol: args.symbol }, signal));
-
-server.registerTool("query_framework_state", {
-  description: "使用已发布状态编号读取指定观察日的研究摘要、版本与证据入口。海龟日线摘要包含通道、ATR、假设单位和已确认事件。",
-  inputSchema: z.strictObject(observation), outputSchema: stateSummary, annotations,
+  inputSchema: z.strictObject({ framework, symbol, knownAt }), outputSchema: stateList, annotations,
 }, async (args, { signal }) => {
-  const result = await read(stateSummary, `/${args.framework}/states/${args.stateId}`, { asOf: args.asOf }, signal);
-  const state = result.structuredContent;
-  if (state.stateId !== args.stateId || state.asOf > args.asOf ||
-      (state.frameworkId !== undefined && state.frameworkId !== args.framework)) throw new Error("框架观察版本或日期超出查询范围。");
+  const result = await read(stateList, `/${args.framework}/states`, { symbol: args.symbol, ...knowledge(args.framework,args.knownAt) }, signal);
+  for (const row of result.structuredContent.states) {
+    if (row.symbol !== args.symbol || (row.frameworkId !== undefined && row.frameworkId !== args.framework))
+      throw new Error("返回的股票或框架不符合查询条件。");
+    checkKnowledge(row,args.knownAt);
+  }
   return result;
 });
 
+server.registerTool("query_framework_state", {
+  description: "按状态编号和观察日读取冻结摘要。海龟含通道、ATR、假设单位和已确认事件。龙虎榜含披露原因和席位覆盖，可用 knownAt 限定知识时点，replay 按原始披露回放该日。",
+  inputSchema: z.strictObject({ ...observation, replay: z.boolean().optional() }), outputSchema: stateSummary, annotations,
+}, async (args, { signal }) => {
+  if(args.replay && args.framework !== "dragon-tiger") throw new Error("此查询的 replay 选项用于龙虎榜披露。");
+  const path = `/${args.framework}/states/${args.stateId}` + (args.replay ? "/replay" : "");
+  const result = await read(stateSummary, path, { asOf: args.asOf, ...knowledge(args.framework,args.knownAt) }, signal);
+  const { snapshot, ...state } = result.structuredContent;
+  checkKnowledge(state,args.knownAt);
+  if (state.stateId !== args.stateId || state.asOf > args.asOf ||
+      (state.frameworkId !== undefined && state.frameworkId !== args.framework)) throw new Error("框架观察版本或日期超出查询范围。");
+  return { structuredContent: state, content: [{type: "text", text: JSON.stringify(state)}] };
+});
+
 server.registerTool("query_framework_events", {
-  description: "按交易日分页读取框架声明的历史事件，包括缠论结构变化及海龟入场、加仓、退出记录。after 为上一页末日。",
+  description: "按交易日分页读取缠论结构、海龟交易信号或龙虎榜披露的新增、修订和撤回记录。after 为上一页末日。",
   inputSchema: z.strictObject({ ...observation, after: day.optional(), limit: z.int().min(1).max(100).optional() }),
   outputSchema: eventPage, annotations,
 }, async (args, { signal }) => {
-  const params: Record<string, string> = { asOf: args.asOf };
+  const params: Record<string, string> = { asOf: args.asOf, ...knowledge(args.framework,args.knownAt) };
   if (args.after) params.after = args.after;
   if (args.limit !== undefined) params.limit = String(args.limit);
   const result = await read(eventPage, `/${args.framework}/states/${args.stateId}/events`, params, signal);
   const page = result.structuredContent;
+  checkKnowledge(page,args.knownAt);
   if (page.stateId !== args.stateId || page.asOf > args.asOf || page.events.some((e) => e.day > args.asOf)) {
     throw new Error("框架事件版本或日期超出查询范围。");
   }

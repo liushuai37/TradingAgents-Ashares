@@ -15,7 +15,7 @@ from .store import events, extension_evidence, run_checkpoints, session_runs, ta
 
 router = APIRouter(prefix="/api/research")
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
-Signal = Literal["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit"]
+Signal = Literal["B1", "B2", "B3", "S1", "S2", "S3", "turtleEntry", "turtleAdd", "turtleExit", "dragonListing"]
 Outcome = Literal["profit", "loss", "flat", "abstained"]
 Lease = Annotated[str, Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)]
 TURTLE_SIGNALS = ("turtleEntry", "turtleAdd", "turtleExit")
@@ -165,11 +165,13 @@ def _facets(runs, vis):
     """Each facet row is one immutable source or a signal within precisely that source."""
     fr, ex, auto = framework_instances.bindings, extension_evidence, automatic_research.signals
     h, r = fr.c.header, runs.c
-    header = select(r.rid, fr.c.instance, fr.c.observation, h["frameworkId"].as_string().label("framework"),
+    header = select(r.rid, r.trigger, fr.c.instance, fr.c.observation, h["frameworkId"].as_string().label("framework"),
                     h["ruleVersion"].as_string().label("rule"), func.coalesce(
                         h["morphologyVersion"].as_string(), h["summary"]["methodVersion"].as_string()).label("alt"),
                     h["asOf"].as_string().label("day"), h["dataVersion"].as_string().label("data"),
-                    h["summary"]["events"].label("turtle_events")).select_from(
+                    h["summary"]["events"].label("turtle_events"),
+                    h["summary"]["lastListedDay"].as_string().label("listing_day"),
+                    h["summary"]["coverage"].as_string().label("disclosure_coverage")).select_from(
                         runs.join(fr, fr.c.task == r.rid)).where(h["symbol"].as_string() == r.symbol,
                         h["asOf"].as_string() <= r.day, h["ruleVersion"].as_string().is_not(None),
                         h["frameworkId"].as_string().is_not(None), h["dataVersion"].as_string().is_not(None))
@@ -204,6 +206,12 @@ def _facets(runs, vis):
     fw = facet(headers, f.rid, "framework", f.framework, f.rule, alt=f.alt, instance=f.instance,
                observation=f.observation, data=f.data, day=f.day)
     method = facet(methods, m.rid, "method", m.framework, m.rule, alt=m.alt, evidence=m.evidence)
+    listing = facet(headers, f.rid, "signal", f.framework, f.rule, instance=f.instance,
+                    observation=f.observation, data=f.data, day=f.day, signal=literal("dragonListing"),
+                    status=literal("confirmed"), evidence=f.observation).where(
+                        f.framework == "dragon-tiger", f.disclosure_coverage == "listed", f.listing_day == f.day,
+                        ~select(auto.c.id).where(auto.c.id == f.trigger,
+                            auto.c.context["sourceObservationId"].as_string() == f.observation).exists())
     arr = vis.array(f.turtle_events, "turtle_event")
     item = type_coerce(arr.c.value, JSON)
     turtle = facet(headers.join(arr, true()), f.rid, "signal", f.framework, f.rule, alt=f.alt,
@@ -227,10 +235,12 @@ def _facets(runs, vis):
                       r.rid, "signal", ref["frameworkId"].as_string(), ref["ruleVersion"].as_string(),
                       signal=ctx["kind"].as_string(), status=ctx["operation"].as_string(),
                       evidence=ctx["eventId"].as_string()).where(
-        ctx["symbol"].as_string() == r.symbol, ref["frameworkId"].as_string() == "turtle",
+        ctx["symbol"].as_string() == r.symbol,
         ctx["eventId"].as_string().is_not(None), ctx["operation"].as_string().in_(("confirmed","revised","withdrawn")),
-        ctx["kind"].as_string().in_(TURTLE_SIGNALS), auto.c.day <= r.day, vis.by(auto.c.known), vis.by(auto.c.detected))
-    return union_all(fw, method, turtle, chan, triggered).cte("source_facets")
+        or_(and_(ref["frameworkId"].as_string() == "turtle", ctx["kind"].as_string().in_(TURTLE_SIGNALS)),
+            and_(ref["frameworkId"].as_string() == "dragon-tiger", ctx["kind"].as_string() == "dragonListing")),
+        auto.c.day <= r.day, vis.by(auto.c.known), vis.by(auto.c.detected))
+    return union_all(fw, method, turtle, chan, listing, triggered).cte("source_facets")
 
 
 def _reviews(runs, vis):

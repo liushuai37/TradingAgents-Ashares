@@ -65,6 +65,14 @@ class FeedPostgresTest {
                             Map<String,Object> v=Map.of("exchange",params.get("exchange").asText(),"cal_date",d.format(FeedTask.BASIC),"is_open","0");
                             items.add(fields.stream().map(v::get).toList());
                         }
+                    }else if(DragonDisclosures.supports(api)){
+                        if (!params.has("trade_date") || params.has("start_date")) throw new IllegalArgumentException("wrong day selector");
+                        if (symbol.equals("601398.SH")) {
+                            Map<String,Object> row=Map.of("ts_code",symbol,"trade_date",params.get("trade_date").asText(),
+                                    "reason","样例原因","side","0","exalter","机构专用","buy","200","net_amount","15");
+                            items.add(fields.stream().map(row::get).toList());
+                            if (api.equals("top_inst")) items.add(fields.stream().map(row::get).toList());
+                        }
                     }else if(api.equals("fina_audit")){
                         if(symbol.equals("601398.SH")){
                             Map<String,Object> row=Map.of("ts_code",symbol,"ann_date","20261020","end_date","20260630",
@@ -111,7 +119,7 @@ class FeedPostgresTest {
     }
     @Test void auditReceiptsRetainEmptyResultsAndPinIndependentHourlyRequests() {
         try(var f=fixture(10)){
-            var audits = new AuditDisclosures(f.queue, mapper);
+            var audits = new DisclosureReceipts(f.queue, mapper, AuditDisclosures.API);
             LocalDate first = D.minusMonths(3);
             Instant initial = D.atTime(14,5).atZone(FeedTask.SHANGHAI).toInstant();
             String symbol = "601398.SH";
@@ -138,6 +146,28 @@ class FeedPostgresTest {
             assertEquals("complete",result.get("state"));
             assertEquals(0,((JsonNode)result.get("rows")).size());
             assertNotNull(result.get("availableAt"));
+        }
+    }
+
+    @Test void dragonDayArchivesSeparateDatasetsAndPreservesAnonymousSeatRows(){
+        try(var f=fixture(10)){
+            var now = D.atTime(18,20).atZone(FeedTask.SHANGHAI).toInstant();
+            String symbol="601398.SH";
+            for(String dataset:List.of("top_list","top_inst")){
+                var archive=new DisclosureReceipts(f.queue,mapper,dataset);
+                assertThrows(IllegalArgumentException.class, () -> archive.request(symbol,D,D,now.minusSeconds(3600)));
+                var pending=archive.request(symbol,D,D,now);
+                String id=(String)pending.get("requestId");
+                f.scheduler.processOne(false,D.atTime(18,25),f.client);
+                var receipt=archive.read(symbol,D,D,id);
+                assertEquals("complete",receipt.get("state"));
+                assertEquals(dataset,receipt.get("dataset"));
+                assertEquals(dataset.equals("top_list")?1:2,((JsonNode)receipt.get("rows")).size());
+                assertEquals(receipt,archive.request(symbol,D,D,now));
+                var empty=archive.request("000001.SZ",D,D,now);
+                f.scheduler.processOne(false,D.atTime(18,26),f.client);
+                assertEquals(0,((JsonNode)archive.read("000001.SZ",D,D,(String)empty.get("requestId")).get("rows")).size());
+            }
         }
     }
 

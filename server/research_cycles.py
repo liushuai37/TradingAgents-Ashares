@@ -310,6 +310,10 @@ def _basis(runs, rows, did):
 
 
 def _framework_day(item, symbol):
+    if item.get("frameworkId") == "dragon-tiger" and item.get("symbol") == symbol:
+        # Only a positive listing supplies a later disclosure for the stock.
+        summary = item.get("summary") or {}
+        return summary.get("lastListedDay")
     if item.get("frameworkId") == "turtle" and item.get("symbol") == symbol:
         return (item.get("summary") or {}).get("lastQuoteDate")
     if item.get("frameworkId") == "price-evidence" and item.get("symbol") == symbol:

@@ -125,9 +125,9 @@ public final class FeedScheduler implements SmartLifecycle {
                 throw new TuShareFeed.Fault(TuShareFeed.Failure.TRANSIENT);
             Runnable guard=()->queue.complete(lease,()->{if(t.minutes()) updateGaps(t,rows);});
             span.addEvent("publication.started");
-            if(t.api().equals("fina_audit")){
-                var audits = new AuditDisclosures(queue, mapper);
-                queue.tx.executeWithoutResult(s -> queue.complete(lease, () -> audits.save(lease, rows)));
+            if(t.api().equals(AuditDisclosures.API) || DragonDisclosures.supports(t.api())){
+                var receipts = new DisclosureReceipts(queue, mapper, t.api());
+                queue.tx.executeWithoutResult(s -> queue.complete(lease, () -> receipts.save(lease, rows)));
             }else if(t.api().equals("stk_mins")){
                 // Historical snapshots have an independent temporary lifetime, including after the live epoch expired.
                 var packet=new MinuteRecovery(queue,mapper);
@@ -185,10 +185,16 @@ public final class FeedScheduler implements SmartLifecycle {
         return new MinuteRecovery(queue,mapper).read(symbol,day);
     }
     public Map<String,Object> requestAuditDisclosures(String symbol, LocalDate from, LocalDate to) {
-        return new AuditDisclosures(queue, mapper).request(symbol, from, to, Instant.now());
+        return new DisclosureReceipts(queue, mapper, AuditDisclosures.API).request(symbol, from, to, Instant.now());
     }
     public Map<String,Object> auditDisclosures(String symbol, LocalDate from, LocalDate to, String requestId) {
-        return new AuditDisclosures(queue, mapper).read(symbol, from, to, requestId);
+        return new DisclosureReceipts(queue, mapper, AuditDisclosures.API).read(symbol, from, to, requestId);
+    }
+    public Map<String,Object> requestDragonDisclosures(String dataset, String symbol, LocalDate day) {
+        return new DisclosureReceipts(queue, mapper, dataset).request(symbol, day, day, Instant.now());
+    }
+    public Map<String,Object> dragonDisclosures(String dataset, String symbol, LocalDate day, String requestId) {
+        return new DisclosureReceipts(queue, mapper, dataset).read(symbol, day, day, requestId);
     }
     @Override public boolean isRunning(){return running;}
     @Override public int getPhase(){return Integer.MAX_VALUE-10;}

@@ -21,7 +21,7 @@ const operationNames: Record<string, string> = {
   getTools: "可用工具",
   audit: "规则校勘",
 };
-const periodNames: Record<string, string> = { daily: "日线", "1d": "日线", day: "日线", "1m": "1 分钟" };
+const periodNames: Record<string, string> = { daily: "日线", "1d": "日线", day: "日线", "1m": "1 分钟", disclosure: "披露驱动" };
 
 export function FrameworkFacts({ framework }: { framework: Framework }) {
   return (

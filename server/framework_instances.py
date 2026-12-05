@@ -36,7 +36,7 @@ def canonical(value):
 
 class InstanceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    samplingPeriod: Literal["1d", "1m"]
+    samplingPeriod: Literal["1d", "1m", "disclosure"]
     frameworkId: str = Field("chanlun", pattern=r"^[a-z][a-z0-9-]{0,63}$")
     stateId: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
@@ -83,14 +83,24 @@ def stock_instances(symbol: Symbol, request: Request):
 
 @router.post("/framework-instances/{symbol}")
 def configure(symbol: Symbol, body: InstanceInput, request: Request):
-    if body.samplingPeriod == "1d":
+    if body.samplingPeriod == "disclosure":
+        from market_research.frameworks.dragon import definition as disclosure_definition
+        if body.frameworkId != "dragon-tiger" or body.stateId is not None:
+            raise HTTPException(422, "披露实例按股票跟踪龙虎榜，版本在收到回执后确定。")
+        try:
+            definition = disclosure_definition(symbol)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    elif body.samplingPeriod == "1d":
         try:
             framework = registry.get(body.frameworkId)
         except KeyError as exc:
             raise HTTPException(422, "请选择已注册的研究框架。") from exc
+        if "1d" not in framework.get_capabilities().sampling_periods:
+            raise HTTPException(422, "所选框架没有日线采样状态。")
         states = framework.states(symbol)["states"]
         state = next((s for s in states if s["stateId"] == body.stateId), None)
-        if state is None:
+        if state is None or state["samplingPeriod"] != body.samplingPeriod:
             raise HTTPException(422, "请选择该股票已发布的日线状态。")
         definition = {key: state[key] for key in ("frameworkId", "symbol", "stateId", "samplingPeriod",
                                                    "t0", "variant", "parameters", "dataVersion", "ruleVersion")}
@@ -103,7 +113,7 @@ def configure(symbol: Symbol, body: InstanceInput, request: Request):
             raise HTTPException(422, "分钟实例按交易日从共享行情读取版本。")
         definition = {"frameworkId": "chanlun", "symbol": symbol, "samplingPeriod": "1m",
                       "parameters": {"scope": "trade-date", "adjustment": "none"}}
-    instance_id = hashlib.sha256(canonical(definition)).hexdigest()
+    instance_id = hashlib.sha256(canonical({k: v for k, v in definition.items() if k != "operations"})).hexdigest()
     # Capabilities describe a publication and do not change the historical instance identity.
     definition["operations"] = state["operations"] if body.samplingPeriod == "1d" else instance_operations(definition)
     with request.app.state.store._write() as conn:
@@ -149,7 +159,7 @@ def prepare(store, data):
         if item["samplingPeriod"] == "1m":
             from .minute_frameworks import retained_minute
             value = retained_minute(store, item["symbol"], date.fromisoformat(data["date"]))
-        elif item["frameworkId"] == "turtle":
+        elif item["frameworkId"] in ("turtle", "dragon-tiger"):
             from .framework_signals import observation_at
             try:
                 value = observation_at(store, item, date.fromisoformat(data["date"]), known)
@@ -197,6 +207,25 @@ def run_frameworks(store, session_id, run_id):
         headers = [{**row.header, "instanceId": row.instance, "observationId": row.observation} for row in rows]
         return {"frameworks": headers, "coverage": "captured" if headers else "unrecorded",
                 "evidenceAsOf": job["input"].get("date")}
+
+
+def frozen_disclosure(store, trigger, headers):
+    """The worker reads the retained bytes bound to this run, including an unselected trigger origin."""
+    selected = next((h for h in headers if h["frameworkId"] == "dragon-tiger"), None)
+    if trigger and trigger["signal"]["kind"] == "dragonListing":
+        ident = trigger["sourceObservationId"]
+    elif selected:
+        ident = selected["observationId"]
+    else:
+        return None
+    with store.db.connect() as conn:
+        row = conn.execute(select(observations).where(observations.c.id == ident)).first()
+    if row is None:
+        raise ValueError("本轮引用的龙虎榜披露原文已缺失。")
+    value = decode_observation(row)
+    return {"observationId": ident, **{key: value[key] for key in
+            ("symbol", "asOf", "stateId", "dataVersion", "sourceRetrievedAt", "availableAt")},
+            "raw": value["snapshot"]["raw"]}
 
 
 @router.get("/sessions/{session_id}/runs/{run_id}/frameworks")

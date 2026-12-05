@@ -189,7 +189,8 @@ class FrameworkTests(unittest.TestCase):
         other = self.directory / "unpublished.sqlite"
         other.write_bytes(b"not a database")
         self.assertEqual(self.adapter.states(self.symbol), {"states":[]})
-        definition, prices, turtle = self.registry.catalog()["frameworks"]
+        definition, prices, turtle, dragon = self.registry.catalog()["frameworks"]
+        self.assertEqual((dragon["id"], dragon["samplingPeriods"]), ("dragon-tiger", ["disclosure"]))
         self.assertEqual((turtle["id"],turtle["operations"]),("turtle",["getSnapshot","getEvents","replay"]))
         self.assertEqual(definition["id"], "chanlun")
         self.assertEqual((prices["id"], prices["operations"]), ("price-evidence", ["getSnapshot","replay"]))

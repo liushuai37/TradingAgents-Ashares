@@ -10,10 +10,17 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
   const requests: string[] = [];
   const id = "a".repeat(64);
   const asOf = "2026-12-02";
+  const availableAt = asOf+"T10:30:00.000007Z";
+  const listing = {stateId:id,symbol:"601398.SH",t0:asOf,asOf,frameworkId:"dragon-tiger",
+    dataVersion:id,ruleVersion:"dragon-test",availableAt,sourceRetrievedAt:asOf+"T10:30:00Z"};
   const http = createServer((req, res) => {
     const url = new URL(req.url!, "http://localhost");
     requests.push(url.pathname + url.search);
-    if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}`) {
+    if (url.pathname.includes("/dragon-tiger/")) {
+      if (url.pathname.endsWith("/states")) res.end(JSON.stringify({states:[listing]}));
+      else if (url.pathname.endsWith("/events")) res.end(JSON.stringify({...listing,events:[],nextAfter:null}));
+      else res.end(JSON.stringify({...listing,summary:{coverage:"listed"},snapshot:{raw:{}}}));
+    } else if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}`) {
       res.end(JSON.stringify(turtleObservation));
     } else if (url.pathname === `/api/research/frameworks/turtle/states/${turtleObservation.stateId}/events`) {
       res.end(JSON.stringify({ stateId:turtleObservation.stateId, asOf, events:[{ day:asOf, events:[turtleEntry] }], nextAfter:null }));
@@ -88,6 +95,18 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
     const query = (knownAt:string) => client.callTool({name:"query_archive_backtest",arguments:{resultId:id,asOf,knownAt}});
     assert.equal((await query("2026-12-04T08:00:00.000020Z")).structuredContent?.resultId,id);
     assert.equal((await query("2026-12-04T08:00:00.000003Z")).isError,true);
+    for (const [name, args] of [
+      ["list_framework_states",{symbol:listing.symbol}],
+      ["query_framework_state",{stateId:id,asOf}],
+      ["query_framework_state",{stateId:id,asOf,replay:true}],
+      ["query_framework_events",{stateId:id,asOf}],
+    ] as const) {
+      const argumentsAt = {framework:"dragon-tiger",knownAt:availableAt,...args};
+      assert.equal((await client.callTool({ name,arguments:argumentsAt })).isError,undefined);
+      assert.equal(new URL(requests.at(-1)!,"http://localhost").searchParams.get("knownAt"),availableAt);
+      assert.equal((await client.callTool({name,arguments:{...argumentsAt,knownAt:asOf+"T10:30:00.000006Z"}})).isError,true);
+      assert.equal((await client.callTool({name,arguments:{...argumentsAt,framework:"turtle"}})).isError,true);
+    }
   } finally {
     await client.close();
     await new Promise<void>((resolve) => http.close(() => resolve()));

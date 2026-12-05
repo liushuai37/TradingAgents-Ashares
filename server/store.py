@@ -136,6 +136,8 @@ class Store:
         from . import position_risk  # Register immutable per-cycle price limits and evaluations.
         from . import position_exit  # Register strategy exit rules and archived event evaluations.
         from . import position_disclosures  # Register point-in-time audit disclosure coverage and records.
+        from . import dragon_disclosures  # Register frozen stock-level lists and seat disclosures.
+        from . import dragon_research_import, dragon_sync  # Register source import and collection progress.
         from . import material_proposals, research_materials  # Register run-bound text and operator decisions.
         from . import cycle_improvements, research_cycles, session_proposals  # Include review history in worker startup.
         from .portfolio import allow_unlinked_fills
@@ -356,6 +358,10 @@ class Store:
                                           (comparison_evidence, comparison), (extension_evidence, extension)):
                 if snapshot is not None:
                     conn.execute(insert(destination).values(task=task_id, seq=envelope["seq"], snapshot=snapshot))
+            if extension is not None and extension.get("tool") == "dragon_disclosures":
+                from .dragon_research_import import retain
+                args = conn.scalar(select(tasks.c.input).where(tasks.c.id == task_id))
+                retain(conn, task_id, envelope, extension, args, datetime.now(timezone.utc))
             if market is not None:
                 ref = retain_snapshot(conn, market_snapshots, market["market"])
                 conn.execute(insert(market_evidence).values(task=task_id, seq=envelope["seq"],

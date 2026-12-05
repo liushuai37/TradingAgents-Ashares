@@ -1,0 +1,75 @@
+.dragon-facts {
+  overflow-wrap: anywhere;
+}
+.dragon-facts pre {
+  max-height: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.dragon-days {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.dragon-days legend {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.dragon-days button {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.35rem 0.55rem;
+}
+.dragon-days button[aria-pressed="true"] {
+  outline: 2px solid #326653;
+  outline-offset: -2px;
+  background: #eaf2ed;
+}
+.dragon-reason {
+  margin-block: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.dragon-amounts {
+  margin: 0.5rem 0;
+  max-width: 42rem;
+}
+.dragon-amounts > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.3rem;
+}
+.dragon-amounts dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+}
+.dragon-track {
+  display: inline-flex;
+  width: 38%;
+  height: 0.48rem;
+  background: #e8ede9;
+}
+.dragon-track i {
+  background: #437268;
+}
+.dragon-amounts > div:nth-child(2) i {
+  background: #9a6345;
+}
+.dragon-concentration {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 2rem;
+}
+.dragon-concentration dd {
+  margin: 0.25rem 0;
+}

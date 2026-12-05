@@ -73,7 +73,7 @@ test("invalid ranges, SHA or knowledge time have actionable feedback before quer
   expect(searchProblem({ ...route.filters, knownAt: route.anchor })).toBe("");
   const html = renderToStaticMarkup(<RunSearchForm route={route} refresh={() => {}} />);
   for (const text of [
-    "买卖点或海龟信号",
+    "框架信号类型",
     "实际收益率",
     "知识截止时刻",
     "海龟 · 通道突破",

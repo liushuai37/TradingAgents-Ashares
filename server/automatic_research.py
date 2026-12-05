@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import Boolean, Column, ForeignKey, Index, JSON, String, Table, UniqueConstraint, func, insert, select, update
 
 from .framework_instances import Symbol, canonical, instance_changes, instance_operations, instances, observations, pack_observation, record
-from .framework_signals import KINDS as CHAN_KINDS, TURTLE_KINDS
+from .framework_signals import DRAGON_KINDS, KINDS as CHAN_KINDS, TURTLE_KINDS
 from .market_collection import SHANGHAI
 from .settings import resolve_task_config
 from .store import request_hash, schema, tasks
@@ -22,7 +22,8 @@ router = APIRouter(prefix="/api/research")
 Mode = Literal["offline", "tushare"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Kind = Literal["fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves",
-               "turtleEntry", "turtleAdd", "turtleExit"]
+               "turtleEntry", "turtleAdd", "turtleExit", "dragonListing"]
+TRIGGER_KINDS = {"chanlun": CHAN_KINDS, "turtle": TURTLE_KINDS, "dragon-tiger": DRAGON_KINDS}
 rules = Table("research_signal_rules", schema,
     Column("id", String(36), primary_key=True), Column("symbol", String(16), nullable=False),
     Column("mode", String(12), nullable=False), Column("strategy", String(80), nullable=False),
@@ -100,10 +101,10 @@ def configure(store, symbol, body):
             raise HTTPException(422, "请选择本股已启用的框架实例。")
         for ident in body.triggerInstanceIds:
             kind = found[ident]["frameworkId"]
-            if kind not in ("chanlun","turtle") or "getEvents" not in instance_operations(found[ident]):
+            if kind not in TRIGGER_KINDS or "getEvents" not in instance_operations(found[ident]):
                 raise HTTPException(422, "触发条件需要支持确认事件的框架实例。")
             condition = body.triggerConditions.get(ident)
-            if condition and set(condition.kinds).difference(TURTLE_KINDS if kind == "turtle" else CHAN_KINDS):
+            if condition and set(condition.kinds).difference(TRIGGER_KINDS[kind]):
                 raise HTTPException(422, "所选事件类别不适用于该触发框架。")
         row = conn.execute(select(rules).where(rules.c.symbol == symbol, rules.c.mode == body.mode,
                            rules.c.strategy == body.strategy)).first()
@@ -212,7 +213,8 @@ def retain(store, rule, event, choices, detected, read_capture=None):
 
     known = datetime.fromisoformat(event["knownAt"])
     day = date.fromisoformat(event["tradeDate"])
-    late_withdrawal = event["operation"] == "withdrawn" and (event.get("sourceRef") or {}).get("frameworkId") == "turtle"
+    late_withdrawal = (event["operation"] == "withdrawn"
+                       and (event.get("sourceRef") or {}).get("frameworkId") in ("turtle", "dragon-tiger"))
     if ((not event.get("triggerEligible", True) and not late_withdrawal) or known.tzinfo is None or known > detected
             or stamp(known) <= rule.since or event["symbol"] != rule.symbol
             or event["instanceId"] not in rule.config["triggerInstanceIds"]):
@@ -271,7 +273,8 @@ def retain(store, rule, event, choices, detected, read_capture=None):
                 conn.execute(insert(observations).values(id=digest, payload=packed))
         ctx = {"id": ref, "ruleId": current.id, "strategy": current.strategy, "mode": current.mode,
                "sourceObservationId": source_capture[1] if source_capture else None,
-               "signal": event, "frameworks": selected, "dimensions": dimensions_at(conn, current.mode, current.symbol, day, known)}
+               "signal": event, "frameworks": selected,
+               "dimensions": dimensions_at(conn, current.mode, current.symbol, day, known, captures=captures)}
         status, reason = "pending", None
         if not source_capture:
             status, reason = "source_missing", "在触发时点未找到对应版本的原始结构观察。"

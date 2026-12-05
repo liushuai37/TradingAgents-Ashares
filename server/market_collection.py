@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/market-monitor")
 SHANGHAI = timezone(timedelta(hours=8))
 
 
-def _read_monitor(endpoint, response, params=None):
+def _read_monitor(endpoint, response, params=None, *, method="GET"):
     base = os.getenv("MARKET_DATA_URL", "http://127.0.0.1:8091").rstrip("/")
     headers = {"Accept": "application/json"}
     if token := os.getenv("MARKET_READ_TOKEN", "").strip():
@@ -27,7 +27,7 @@ def _read_monitor(endpoint, response, params=None):
                 or parts.password or parts.query or parts.fragment):
             raise ValueError("invalid service URL")
         query = "?" + urlencode(params) if params else ""
-        request = Request(f"{base}/v1/market/{endpoint}{query}", headers=headers)
+        request = Request(f"{base}/v1/market/{endpoint}{query}", headers=headers, method=method)
         with build_opener(_NoRedirect()).open(request, timeout=10) as upstream:
             limit = 2 * 1024 * 1024
             raw = upstream.read(limit + 1)

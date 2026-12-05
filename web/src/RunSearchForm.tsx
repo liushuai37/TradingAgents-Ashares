@@ -120,9 +120,10 @@ export function RunSearchForm({ route, refresh }: { route: SearchLocation; refre
             <option value="chan-theory">缠论专项方法</option>
             <option value="price-evidence">日线行情证据复核</option>
             <option value="turtle">海龟交易</option>
+            <option value="dragon-tiger">龙虎榜披露</option>
           </datalist>
           {input("ruleVersion", "算法 / 规则版本", { placeholder: "完整版本号" })}
-          {choice("signalKind", "买卖点或海龟信号", signalKinds)}
+          {choice("signalKind", "框架信号类型", signalKinds)}
           {input("materialId", "Skill / 资料编号", {
             list: "run-search-materials",
             placeholder: "选择或输入编号",

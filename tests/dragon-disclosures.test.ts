@@ -14,10 +14,11 @@ test("dragon disclosures preserve the period, ignore foreign rows and mark denie
       if (req.api_name === "top_inst") return Response.json({ code: 2002 });
       let records: Record<string, unknown>[] = [];
       if (req.api_name === "trade_cal") {
+        expect(req.params.exchange).toBe("SZSE");
         let day = addDays(date, -31);
         while (day <= date) {
           records.push({
-            exchange: "SSE",
+            exchange: req.params.exchange,
             cal_date: day.replaceAll("-", ""),
             is_open: [0, 6].includes(new Date(day).getUTCDay()) ? 0 : 1,
           });
@@ -49,6 +50,7 @@ test("dragon disclosures preserve the period, ignore foreign rows and mark denie
   expect(payload.disclosures).toHaveLength(1);
   expect(payload.disclosures[0]?.l_buy).toBe(0);
   expect(payload.missingSeatDays).toEqual([date]);
+  expect(payload.unverifiedDays).toEqual([date]);
   expect(payload.seats).toEqual([]);
   expect(calls.filter((n) => n === "top_list")).toHaveLength(10);
   expect(calls.filter((n) => n === "top_inst")).toHaveLength(1);

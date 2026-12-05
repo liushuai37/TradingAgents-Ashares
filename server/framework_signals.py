@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from market_research import minute_structure
 from market_research.frameworks import registry
+from market_research.frameworks.dragon import KINDS as DRAGON_KINDS
 from market_research.frameworks.turtle_rules import KINDS as TURTLE_KINDS
 from .framework_instances import canonical
 from .market_collection import SHANGHAI
@@ -67,6 +68,14 @@ def scan(store, instance, day, after, through):
         raise ValueError("扫描开始时间晚于结束时间")
     if start == end or day > end.astimezone(SHANGHAI).date():
         return []
+    if instance["frameworkId"] == "dragon-tiger" and instance["samplingPeriod"] == "disclosure":
+        from .dragon_disclosures import publications_on
+        result = []
+        for known, change, ref in publications_on(store, instance, day, start, end):
+            trade_day = date.fromisoformat(change["confirmedAt"])
+            # The provider gives a trade date. Confirmation is the first system observation of this version.
+            result.append(_event(instance, trade_day, change, _instant(known), _instant(known), ref))
+        return result
     if instance["frameworkId"] == "turtle" and instance["samplingPeriod"] == "1d":
         result = []
         framework = registry.get("turtle")
@@ -109,6 +118,9 @@ def observation_at(store, instance, day, through, *, source_ref=None):
     pin = source_ref or {}
     if day > end.astimezone(SHANGHAI).date():
         raise KeyError("截止时点尚未到达研究日")
+    if instance["frameworkId"] == "dragon-tiger" and instance["samplingPeriod"] == "disclosure":
+        from .dragon_disclosures import observation_at as disclosure_at
+        return disclosure_at(store, instance, day, end, source_ref=source_ref)
     if instance["frameworkId"] == "turtle" and instance["samplingPeriod"] == "1d":
         cutoff = day if end >= _close(day) else day - timedelta(days=1)
         value = registry.get("turtle").known_observation(instance["stateId"],cutoff.isoformat(),end,pin)

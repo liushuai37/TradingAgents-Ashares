@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineTool } from "./tool.js";
 import { describeTurtle, turtleSummary } from "./turtle-observation.js";
+import { describeDragon, dragonSummary } from "./dragon-observation.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const counts = z.record(z.string(), z.number().int().nonnegative());
@@ -52,6 +53,7 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
           hasInternalGaps: z.boolean().nullable().optional(),
           summary: z.union([
             turtleSummary,
+            dragonSummary,
             priceSummary,
             z.object({
               counts,
@@ -62,6 +64,12 @@ export const FRAMEWORK_SNAPSHOTS = z.object({
         })
         .refine((row) => {
           const summary = row.summary;
+          if ("lastListedDay" in summary) {
+            return row.frameworkId === "dragon-tiger" && row.samplingPeriod === "disclosure"
+              && (!summary.lastListedDay || summary.lastListedDay <= row.asOf)
+              && (summary.coverage === "listed") === (summary.lastListedDay === row.asOf);
+          }
+          if (row.frameworkId === "dragon-tiger") return false;
           if ("units" in summary) {
             return row.frameworkId === "turtle" && row.samplingPeriod === "1d"
               && summary.tradeDate === row.asOf && (!summary.lastQuoteDate || summary.lastQuoteDate <= row.asOf)
@@ -87,6 +95,9 @@ export type FrameworkSnapshot = z.infer<typeof FRAMEWORK_SNAPSHOTS>["frameworks"
 export function describeFrameworks(rows: readonly FrameworkSnapshot[]) {
   return rows
     .map((r) => {
+      if ("lastListedDay" in r.summary) {
+        return `${r.symbol} · 龙虎榜披露 · ${r.asOf} · 规则 ${r.ruleVersion}。` + describeDragon(r.summary);
+      }
       if ("units" in r.summary) {
         return `${r.symbol} · 海龟日线 ${r.variant ?? ""} · ${r.asOf} · 规则 ${r.ruleVersion}。` + describeTurtle(r.summary);
       }

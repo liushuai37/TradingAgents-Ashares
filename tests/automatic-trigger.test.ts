@@ -199,6 +199,83 @@ test("automatic research pins the event and only acquired observations, includin
   );
 });
 
+test("a disclosure signal and its funds dimension cite the frozen stock observation and per-reason yuan amounts", async () => {
+  const task = fixture("offline");
+  const when = day + "T08:01:00.100005Z";
+  const reason = { reason: "例示交易原因", buy: "120.00", sell: "20.00", net: "100.00",
+    buyLeader: "示例席位", sellLeader: null, seatBuyPct: 75, seatSellPct: null };
+  const listing = { id: "list-" + day, date: day, kind: "dragonListing", direction: "bullish",
+    reasons: [reason], seatCoverage: "available" } as const;
+  const row = { ...task.frameworkSnapshots[0]!, frameworkId: "dragon-tiger", samplingPeriod: "disclosure",
+    availableAt: when, sourceRetrievedAt: day + "T08:00:00Z", ruleVersion: "dragon-tiger-disclosure/1",
+    summary: { coverage: "listed", sessionCount: 1, listedDays: 1, lastListedDay: day,
+      lastListedObservation: { ...listing, reasonCount: 1, streak: null, streakAtLeast: 1 } } };
+  const trigger = { ...task.automaticTrigger, sourceObservationId: observationId,
+    frameworks: [{ instanceId, frameworkId: row.frameworkId, period: "disclosure", triggered: true,
+      status: "captured", observationId }],
+    signal: { ...task.automaticTrigger.signal, kind: "dragonListing", after: listing, knownAt: when,
+      confirmedAt: when, sourceRef: { stateId, dataVersion: row.dataVersion, objectId: listing.id,
+        frameworkId: row.frameworkId, sourceRetrievedAt: row.sourceRetrievedAt } },
+    dimensions: task.automaticTrigger.dimensions.map((d) => d.dimension !== "funds" ? d : { ...d,
+      sources: [{ sourceKind: "framework", observationId, instanceId, evidence: observationId,
+        source: "龙虎榜披露归档", asOf: day, summary: "榜单净买入 100.00 元" }] }) };
+  const materials = ["skill.dragon-tiger", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map((id) =>
+    ({ id, text: id, version: createHash("sha256").update(id).digest("hex") }));
+  const meta = { ts_code: symbol, trade_date: "20261202", reason: reason.reason };
+  const frozenDisclosure = { asOf:day, observationId, symbol, stateId, dataVersion:row.dataVersion,
+    availableAt:when, sourceRetrievedAt:row.sourceRetrievedAt, raw:{symbol,source:"Tushare",asOf:day,
+      tradingDays:[day], missingSeatDays:[], disclosures:[{...meta,net_amount:"100.00"}],
+      seats:[{...meta,exalter:"示例席位",side:"0",buy:"90.00"},{...meta,exalter:"原始第二席",side:"0",buy:"30.00"}]} };
+  const input = { ...task, automaticTrigger: trigger as AutomaticTrigger, frameworkSnapshots: [FRAMEWORK_SNAPSHOTS.parse({frameworks:[row]}).frameworks[0]!], frozenDisclosure, materials };
+  let raw: unknown;
+  const report = await runResearch(input, (_e,_p,_d,_c,_m,extension) => {
+    if (extension?.tool === "read_frozen_dragon_disclosures") raw = extension.payload;
+  });
+  for (const term of ["100.00 元", "75.00%", "示例席位", "至少 1 日", "冻结观察"])
+    assert.ok(JSON.stringify(report.parts).includes(term), term);
+  for (const tool of ["read_automatic_trigger", "read_framework_snapshots","read_frozen_dragon_disclosures"])
+    assert.ok(report.sources.some(r => r.includes(tool)),tool);
+  assert.match(JSON.stringify(raw),/原始第二席/);
+  const noOriginSelected = {...input,frameworkSnapshots:[],frameworkInstanceIds:[],
+    automaticTrigger:{...input.automaticTrigger,frameworks:[{instanceId:"f".repeat(64),frameworkId:"chanlun",period:"1d",
+      status:"missing" as const,triggered:false}]},materials:undefined};
+  const sourceOnly = await runResearch(noOriginSelected, () => {});
+  assert.match(sourceOnly.sources.join(" "),/read_frozen_dragon_disclosures/);
+  await assert.rejects(runResearch({...input,frozenDisclosure:{...frozenDisclosure,availableAt:day+"T08:01:00.100006Z"}},()=>{}),/资料可见时间/);
+  await assert.rejects(runResearch({...input,frozenDisclosure:undefined},()=>{}),/冻结龙虎榜原文/);
+  await assert.rejects(runResearch({ ...input, automaticTrigger: { ...input.automaticTrigger,
+    dimensions: input.automaticTrigger.dimensions.map((d) => ({ ...d, sources: d.sources.map((s) =>
+      ({ ...s, observationId: "9".repeat(64) })) })) } }, () => {}), /不一致/);
+
+  const base = "http://127.0.0.1:19191/v1", model = "frozen-dragon-probe";
+  const env = { TRADINGAGENTS_HOME:resolve("tests/nonexistent-model-home"),TRADINGAGENTS_BASE_URL:base,
+    TRADINGAGENTS_MODEL:model,TUSHARE_TOKEN:"fixture" };
+  const original = Object.keys(env).map(k=>[k,process.env[k]] as const), originalFetch=globalThis.fetch;
+  Object.assign(process.env,env);
+  let calls = 0;
+  try {
+    globalThis.fetch = async(url,options) => {
+      if (String(url) === base+"/models") return Response.json({data:[{id:model,max_model_len:64000}]});
+      assert.equal(String(url),base+"/chat/completions");
+      const body = JSON.parse(String(options?.body)), messages = JSON.stringify(body.messages);
+      assert.match(messages,/原始第二席/);
+      assert.match(messages,/30\.00/);
+      assert.ok(body.tools.some((t:{function:{name:string}})=>t.function.name==="read_frozen_dragon_disclosures"));
+      assert.ok(!body.tools.some((t:{function:{name:string}})=>t.function.name==="dragon_disclosures"));
+      calls++;
+      const wire = [{delta:{content:"披露显示原始第二席买入 30.00 元 [e3]。"},finish_reason:null},
+        {delta:{},finish_reason:"stop"}].map(chunk=>"data: "+JSON.stringify({choices:[{index:0,...chunk}]})+"\n\n").join("")+"data: [DONE]\n\n";
+      return new Response(wire,{headers:{"Content-Type":"text/event-stream"}});
+    };
+    const live = await runResearch({...input,mode:"tushare",automaticTrigger:{...input.automaticTrigger,mode:"tushare"}},()=>{});
+    assert.match(JSON.stringify(live.parts),/原始第二席/);
+    assert.equal(calls,1);
+  } finally {
+    globalThis.fetch=originalFetch;
+    for(const [k,v] of original) if(v===undefined) delete process.env[k]; else process.env[k]=v;
+  }
+});
+
 test("live adapter receives frozen facts and cannot query later daily data, external news or business MCP", async () => {
   const materials = ["reference.chanlun.frozen-observation", "tool.read_framework_snapshots", "tool.read_automatic_trigger"].map(
     (id) => {

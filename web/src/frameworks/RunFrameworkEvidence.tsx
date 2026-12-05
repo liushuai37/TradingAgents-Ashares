@@ -31,6 +31,22 @@ type Identity = { stateId: string; symbol: string; asOf: string; ruleVersion: st
 const TurtleObservation = lazy(() =>
   import("./TurtleView").then((m) => ({ default: m.ReadTurtleObservation })),
 );
+const DragonObservation = lazy(() =>
+  import("./DragonObservation").then((m) => ({ default: m.ReadDragonObservation })),
+);
+function ArchivedDragon({ path, identity }: { path: string; identity: Identity }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>查看本轮留存的龙虎榜与席位</summary>
+      {open && (
+        <Suspense fallback={<p role="status">正在加载龙虎榜视图…</p>}>
+          <DragonObservation path={path} identity={identity} />
+        </Suspense>
+      )}
+    </details>
+  );
+}
 function ArchivedTurtle({ path, identity }: { path: string; identity: Identity }) {
   const [open, setOpen] = useState(false);
   return (
@@ -108,7 +124,8 @@ export function RetainedEvidence({
         return (
           <section className="framework-details" key={item.instanceId}>
             <h4>
-              {frameworkName(item.frameworkId)} · {item.symbol} · {item.samplingPeriod}
+              {frameworkName(item.frameworkId)} · {item.symbol} ·{" "}
+              {item.samplingPeriod === "disclosure" ? "披露驱动" : item.samplingPeriod}
               {item.frameworkId === "chanlun" && item.variant && ` · ${item.variant} 组`}
             </h4>
             <p>
@@ -130,6 +147,7 @@ export function RetainedEvidence({
             </details>
             {item.frameworkId === priceFrameworkId && <ArchivedPrice path={detail} identity={identity} />}
             {item.frameworkId === "turtle" && <ArchivedTurtle path={detail} identity={identity} />}
+            {item.frameworkId === "dragon-tiger" && <ArchivedDragon path={detail} identity={identity} />}
             {item.frameworkId === "chanlun" &&
               (item.samplingPeriod === "1m" ? (
                 <ArchivedMinute path={detail} identity={identity} />

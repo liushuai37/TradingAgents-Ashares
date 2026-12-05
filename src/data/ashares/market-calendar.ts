@@ -24,7 +24,7 @@ function openFlag(cell: Cell | undefined) {
 export async function marketTradingDays(
   query: { from: string; asOf: string; requiredThrough?: string },
   options: TushareOptions & { signal?: AbortSignal | undefined },
-  exchange: "SSE" | "SZSE" = "SSE",
+  exchange: "SSE" | "SZSE" | "BSE" = "SSE",
 ) {
   const params = {
     exchange,

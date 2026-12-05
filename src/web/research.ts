@@ -31,6 +31,7 @@ import { afterTrigger, AUTOMATIC_TRIGGER, validateTrigger, type AutomaticTrigger
 import { automaticResearch } from "./automatic-research.js";
 import { COCKPIT, cockpitObservation, cockpitTool, type CockpitRecord } from "../tools/cockpit-snapshot.js";
 import { describeFrameworks, FRAMEWORK_SNAPSHOTS, frameworkSnapshotsTool, type FrameworkSnapshot } from "../tools/framework-snapshots.js";
+import { checkedDisclosure, type FrozenDisclosure } from "../tools/frozen-dragon-disclosures.js";
 import { BARS, priceHistoryTool } from "../tools/price-history.js";
 import { ToolRegistry } from "../tools/registry.js";
 import type { Tool } from "../tools/tool.js";
@@ -69,6 +70,7 @@ export type ResearchInput = {
   cockpitSnapshot?: CockpitRecord;
   automaticEventId?: string;
   automaticTrigger?: AutomaticTrigger;
+  frozenDisclosure?: FrozenDisclosure;
   market?: MarketStudy;
   frameworkInstanceIds?: string[];
   frameworkSnapshots?: FrameworkSnapshot[];
@@ -315,6 +317,7 @@ function generalHook(input: ResearchInput): WorkflowHook {
         const t = validateTrigger(AUTOMATIC_TRIGGER.parse(input.automaticTrigger));
         const captured = t.frameworks.filter((f) => f.status === "captured");
         const rows = input.frameworkSnapshots ?? [];
+        checkedDisclosure(input.frozenDisclosure, t, rows);
         if (t.id !== input.automaticEventId || t.mode !== input.mode || t.signal.tradeDate !== input.date ||
             t.signal.symbol !== input.symbol || t.signal.historicalReplay || !t.signal.triggerEligible ||
             t.signal.operation === "withdrawn" || captured.length !== rows.length ||

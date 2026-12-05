@@ -65,6 +65,29 @@ const seat = (name: string, side: string, buy: number, sell: number) => ({
   buy,
   sell,
 });
+test("indistinguishable seat rows leave their side unknown and an unassigned side affects both", () => {
+  const identical = seat("机构专用", "0", 60, 10);
+  const input = {
+    ...base,
+    bars: [],
+    tradingDays: [at(1)],
+    disclosures: [row(1, "A")],
+    seats: [identical, { ...identical, buy: "60.00" }, seat("甲", "0", 30, 10), seat("乙", "1", 30, 20)],
+  };
+  const detail = analyzeDragon(input).details.events[0]?.reasons[0];
+  assert.ok(detail);
+  assert.equal(detail.seatBuyPct, null);
+  assert.equal(detail.buyLeader, null);
+  assert.equal(detail.seatSellPct, 100);
+  assert.equal(detail.sellLeader, "乙");
+  const unknownSide = analyzeDragon({
+    ...input,
+    seats: [identical, seat("乙", "1", 10, 30), seat("丙", "", 30, 40)],
+  });
+  assert.equal(unknownSide.details.events[0]?.reasons[0]?.seatBuyPct, null);
+  assert.equal(unknownSide.details.events[0]?.reasons[0]?.seatSellPct, null);
+});
+
 test("Dragon disclosure reasons stay separate and known follow-up uses bars up to the cutoff", () => {
   const ds = [row(1, "A"), row(1, "B"), row(2, "A"), { ...row(3, "A"), ts_code: "OTHER.SZ" }, row(4, "A")];
   const seats = [
