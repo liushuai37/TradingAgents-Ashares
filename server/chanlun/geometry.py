@@ -1,10 +1,9 @@
 """P1 geometry, A01–A02. Input is one time-ordered run of visible, closed bars."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 
-from market_research.price_intervals import fractal_kind, included_bounds, initial_direction, interval_direction
+from market_research.price_intervals import fractal_points, included_bounds, interval_direction, merged_spans
 
 from .domain import Bar
 
@@ -38,138 +37,76 @@ class PriceInterval:
         return PriceInterval(*included_bounds(self.low, self.high, other.low, other.high, direction))
 
 
-@dataclass
-class _Merged:
-    first: Bar
-    last: Bar
-    high_source: Bar
-    low_source: Bar
-    raw_ids: list[str]
-    first_visible: datetime
-    updated_at: datetime
-    direction: int
-    seal: Bar | None = None
-    confirmed_at: datetime | None = None
-
-    @property
-    def id(self) -> str:
-        return f"m:{self.first.id}"
-
-    @property
-    def interval(self) -> PriceInterval:
-        return PriceInterval(self.low_source.low, self.high_source.high)
-
-    def include(self, bar: Bar, merged: PriceInterval, visible: datetime) -> None:
-        # Ties preserve the earliest raw observation of the selected bound.
-        if merged.high != self.high_source.high:
-            self.high_source = bar
-        if merged.low != self.low_source.low:
-            self.low_source = bar
-        self.last = bar
-        self.raw_ids.append(bar.id)
-        self.updated_at = visible
-
-    def record(self, initialization_ids: list[str], previous_id: str | None) -> dict:
-        evidence = [*initialization_ids, *self.raw_ids]
-        rules = ["A01", "F03"]
-        if len(self.raw_ids) > 1:
-            rules.append("F04" if self.direction > 0 else "F05")
-        if self.seal is not None:
-            evidence.append(self.seal.id)
-        return {
-            "id": self.id,
-            "start_at": self.first.ts,
-            "end_at": self.last.ts,
-            "endpoint_at": self.last.ts,
-            "low": self.low_source.low,
-            "high": self.high_source.high,
-            "low_at": self.low_source.ts,
-            "high_at": self.high_source.ts,
-            "low_source_id": self.low_source.id,
-            "high_source_id": self.high_source.id,
-            "raw_ids": self.raw_ids,
-            "parent_ids": self.raw_ids,
-            "previous_id": previous_id,
-            "direction": "up" if self.direction > 0 else "down",
-            "evidence_ids": list(dict.fromkeys(evidence)),
-            "rule_ids": rules,
-            "revision": len(self.raw_ids) + int(self.seal is not None),
-            "first_seen_at": self.first_visible,
-            "available_at": self.updated_at,
-            "confirmed_at": self.confirmed_at,
-            "revision_available_at": self.confirmed_at or self.updated_at,
-            "status": "confirmed" if self.seal is not None else "candidate",
-        }
+def _merged_record(bars, known_at, span, initialization_ids, previous_id):
+    first, last = bars[span.first], bars[span.last]
+    low, high = bars[span.low_source], bars[span.high_source]
+    raw_ids = [bars[i].id for i in range(span.first, span.last + 1)]
+    evidence = [*initialization_ids, *raw_ids]
+    rules = ["A01", "F03"]
+    if len(raw_ids) > 1:
+        rules.append("F04" if span.direction > 0 else "F05")
+    seal = span.sealed_by(len(bars))
+    if seal is not None:
+        evidence.append(bars[seal].id)
+    return {
+        "id": f"m:{first.id}",
+        "start_at": first.ts, "end_at": last.ts, "endpoint_at": last.ts,
+        "low": low.low, "high": high.high, "low_at": low.ts, "high_at": high.ts,
+        "low_source_id": low.id, "high_source_id": high.id,
+        "raw_ids": raw_ids, "parent_ids": raw_ids, "previous_id": previous_id,
+        "direction": "up" if span.direction > 0 else "down",
+        "evidence_ids": list(dict.fromkeys(evidence)), "rule_ids": rules,
+        "revision": len(raw_ids) + int(seal is not None),
+        "first_seen_at": known_at[span.first], "available_at": known_at[span.last],
+        "confirmed_at": known_at[seal] if seal is not None else None,
+        "revision_available_at": known_at[seal if seal is not None else span.last],
+        "status": "confirmed" if seal is not None else "candidate",
+    }
 
 
-def _fractals(merged: list[_Merged], initialization_ids: list[str]) -> list[dict]:
+def _fractals(bars, spans, merged, initialization_ids):
     points = []
-    for i in range(1, len(merged) - 1):
-        left, mid, right = merged[i - 1], merged[i], merged[i + 1]
-        high, low = mid.high_source.high, mid.low_source.low
-        kind = fractal_kind(left.low_source.low, left.high_source.high, low, high,
-                            right.low_source.low, right.high_source.high)
-        if kind == "top":
-            price, origin, rule = high, mid.high_source, "F07"
-        elif kind == "bottom":
-            price, origin, rule = low, mid.low_source, "F08"
-        else:
-            continue
-        evidence = [*initialization_ids, *left.raw_ids, *mid.raw_ids, *right.raw_ids]
-        if right.seal is not None:
-            evidence.append(right.seal.id)
+    for i, kind, source in fractal_points(bars, spans):
+        left, mid, right = merged[i - 1:i + 2]
+        origin = bars[source]
+        evidence = [*initialization_ids, *left["raw_ids"], *mid["raw_ids"], *right["raw_ids"]]
+        seal = spans[i + 1].sealed_by(len(bars))
+        if seal is not None:
+            evidence.append(bars[seal].id)
         points.append({
-            "id": f"fx:{kind}:{mid.first.id}",
-            "kind": kind,
-            "price": price,
+            "id": f"fx:{kind}:{bars[spans[i].first].id}",
+            "kind": kind, "price": origin.high if kind == "top" else origin.low,
             "source_id": origin.id,
-            "left_id": left.id,
-            "center_id": mid.id,
-            "right_id": right.id,
-            "center_index": i,
-            "endpoint_at": origin.ts,
-            "available_at": right.first_visible,
-            "confirmed_at": right.confirmed_at,
-            "revision_available_at": right.confirmed_at or right.updated_at,
-            "status": "confirmed" if right.seal is not None else "candidate",
-            "parent_ids": [left.id, mid.id, right.id],
+            "left_id": left["id"], "center_id": mid["id"], "right_id": right["id"],
+            "center_index": i, "endpoint_at": origin.ts,
+            "available_at": right["first_seen_at"], "confirmed_at": right["confirmed_at"],
+            "revision_available_at": right["revision_available_at"], "status": right["status"],
+            "parent_ids": [left["id"], mid["id"], right["id"]],
             "evidence_ids": list(dict.fromkeys(evidence)),
-            "rule_ids": ["A02", rule],
-            "revision": len(right.raw_ids) + int(right.seal is not None),
+            "rule_ids": ["A02", "F07" if kind == "top" else "F08"],
+            "revision": right["revision"],
         })
     return points
 
 
 def geometry(bars: list[Bar]) -> dict:
-    """Replay the initial buffer in the first adjacent, non-contained direction."""
-    initial = initial_direction(bars)
-    if initial is None:
+    initialized, spans = merged_spans(bars)
+    if initialized is None:
         return {"merged_bars": [], "pending_ids": [bar.id for bar in bars], "fractals": []}
 
-    i, direction = initial
-    initialization_ids = [bars[i - 1].id, bars[i].id]
-    # Replaying the prefix cannot make its geometry visible before the
-    # direction-setting pair or an earlier, late-arriving input was observed.
-    visible = max(bars[n].available_at for n in range(i + 1))
-    merged: list[_Merged] = []
+    initialization_ids = [bars[initialized - 1].id, bars[initialized].id]
+    # Delayed observations can postpone availability past the nominal end of a bar.
+    visible = max(bars[i].available_at for i in range(initialized + 1))
+    known_at = []
     for bar in bars:
         visible = max(visible, bar.available_at)
-        if merged:
-            tail = merged[-1]
-            prior = tail.interval
-            incoming = PriceInterval(bar.low, bar.high)
-            step = prior.direction_to(incoming)
-            if not step:
-                tail.include(bar, prior.merge_contained(incoming, direction), visible)
-                continue
-            direction = step
-            tail.seal, tail.confirmed_at = bar, visible
-        merged.append(_Merged(bar, bar, bar, bar, [bar.id], visible, visible, direction))
+        known_at.append(visible)
+    merged = []
+    for span in spans:
+        previous_id = merged[-1]["id"] if merged else None
+        merged.append(_merged_record(bars, known_at, span, initialization_ids, previous_id))
     return {
-        "merged_bars": [
-            item.record(initialization_ids, merged[i - 1].id if i else None)
-            for i, item in enumerate(merged)
-        ],
+        "merged_bars": merged,
         "pending_ids": [],
-        "fractals": _fractals(merged, initialization_ids),
+        "fractals": _fractals(bars, spans, merged, initialization_ids),
     }

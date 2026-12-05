@@ -16,7 +16,7 @@ from ..morphology import RULE_VERSION as MORPHOLOGY_VERSION
 from ..morphology import STROKE_STRUCTURE_VERSION
 from ..viewer import observation
 from .archives import Archive, archived_runs, connect
-from .chanlun_audit import PRICE_BASIS, audit_snapshot
+from .chanlun_audit import PRICE_BASIS, audit_objects, audit_snapshot
 from .contract import Capabilities, state_identity, structure_evidence
 
 log = logging.getLogger(__name__)
@@ -187,8 +187,11 @@ class FrozenChanlun:
             raise KeyError("此观察日无已发布的快照")
         return self._snapshot(state, as_of)
 
-    def audit(self, state_id, as_of=None, *, sample_limit=3):
-        return audit_snapshot(self.get_snapshot(state_id, as_of), sample_limit=sample_limit)
+    def audit(self, state_id, as_of=None, **query):
+        return audit_snapshot(self.get_snapshot(state_id, as_of), **query)
+
+    def audit_objects(self, state_id, as_of, layer, **query):
+        return audit_objects(self.get_snapshot(state_id, as_of), layer, **query)
 
     def replay(self, state_id, as_of):
         state = self._resolve(state_id)

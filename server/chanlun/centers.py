@@ -8,7 +8,10 @@ engineering decomposition; touching outer ranges additionally retain an
 expansion hypothesis. Neither the partition nor segment seeds are strict gold.
 """
 
-RULE = "A05-segment-seed-decomposition-v1"
+from market_research.price_intervals import three_way_overlap
+
+LEGACY_RULE = "A05-segment-seed-decomposition-v1"
+RULE = "A05-segment-seed-decomposition-v2"
 
 
 def known(row):
@@ -30,7 +33,7 @@ def _record(kind, level, rows, rules):
     available = max(known(row) for row in rows)
     return {
         "id": f"{kind}:{level}:{first['id']}", "kind": kind, "structural_level": level,
-        "quality": "experimental", "rule_version": RULE, "status": "confirmed",
+        "quality": "experimental", "status": "confirmed",
         "start_at": first["start_at"], "endpoint_at": last["endpoint_at"],
         "available_at": available, "confirmed_at": available, "revision_available_at": available,
         "evidence_ids": sources(rows), "parent_ids": [r["id"] for r in rows],
@@ -57,10 +60,11 @@ def _centers(run, level):
         seed = run[pos:pos + 3]
         if not all(r["status"] == "confirmed" for r in seed):
             break
-        zd, zg = max(r["low"] for r in seed), min(r["high"] for r in seed)
-        if zd > zg:
+        core = three_way_overlap(*((r["low"], r["high"]) for r in seed), allow_point=True)
+        if core is None:
             pos += 1
             continue
+        zd, zg = core
         center = _record("center", level, seed, ["A05", "E28", "E29", "E30", "E32"])
         center.update(zd=zd, zg=zg, zero_width=zd == zg, seed_ids=center["parent_ids"][:],
                       seed_type="segment_seed" if level == 1 else "completed_move_seed",
@@ -187,10 +191,18 @@ def _moves(run, centers, relations, level):
     return moves
 
 
-def hierarchy(segments, *, max_level=8):
-    """Propagate only confirmed, connected moves; stop at the first empty level."""
+def _directed_move(move):
+    return (move["direction"] == "up" and move["start_price"] < move["end_price"]
+            or move["direction"] == "down" and move["start_price"] > move["end_price"])
+
+
+def hierarchy(segments, *, max_level=8, rule_version=RULE):
+    """Propagate completed moves along alternating, endpoint-connected runs."""
     if max_level < 1:
         raise ValueError("max_level must be positive")
+    if rule_version not in (RULE, LEGACY_RULE):
+        raise ValueError("unsupported center decomposition rule")
+    alternating = rule_version == RULE
     result = {"centers": [], "moves": [], "relations": []}
     children = segments
     for level in range(1, max_level + 1):
@@ -198,10 +210,11 @@ def hierarchy(segments, *, max_level=8):
         run = []
         for row in children:
             if (row.get("structural_level", 0) != level - 1 or row["status"] not in ("confirmed", "candidate")
-                    or level > 1 and row["status"] != "confirmed"):
+                    or level > 1 and (row["status"] != "confirmed" or alternating and not _directed_move(row))):
                 run = []
                 continue
-            if not run or run[-1]["status"] != "confirmed" or not connected(run[-1], row):
+            if (not run or run[-1]["status"] != "confirmed" or not connected(run[-1], row)
+                    or alternating and run[-1]["direction"] == row["direction"]):
                 run = []
                 runs.append(run)
             run.append(row)
@@ -233,4 +246,7 @@ def hierarchy(segments, *, max_level=8):
         if sum(row["status"] == "confirmed" for row in next_level) < 3:
             break
         children = next_level
+    for rows in result.values():
+        for row in rows:
+            row["rule_version"] = rule_version
     return result

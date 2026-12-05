@@ -34,5 +34,5 @@
 在仓库根目录执行下列命令可复核本次冻结输入。
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/validate-chanlun-history.py .research/chan-library-qa/000001.SZ-20230103-20261127.json --split 2026-01-01
+.\.venv\Scripts\python.exe scripts/validate-chanlun-history.py .research/chan-library-qa/000001.SZ-20230103-20261127.json --split 2026-01-01 --rule-version chanlun-library-v1
 ```

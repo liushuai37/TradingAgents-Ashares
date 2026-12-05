@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import unittest
 
-from server.chanlun.centers import hierarchy
+from server.chanlun.centers import LEGACY_RULE, RULE, hierarchy
 
 
 def children(prices):
@@ -62,18 +62,34 @@ class CenterTests(unittest.TestCase):
         self.assertFalse(any(c["structural_level"] == 2 for c in result["centers"]))
 
     def test_recursion_uses_only_connected_completed_moves_and_stops(self):
-        rows = children([16, 10, 17, 11, 20, 17, 24, 18, 25, 22, 27, 20,
-                         29, 18, 24, 16, 21, 12, 17, 10, 19, 11])
+        rows = children([100, 84, 97, 93, 109, 97, 107, 97, 110,
+                         96, 97, 90, 102, 97, 114, 106, 114, 98])
         result = hierarchy(rows)
         moves = {r["id"]: r for r in result["moves"]}
         [upper] = [z for z in result["centers"] if z["structural_level"] == 2]
         self.assertEqual(upper["seed_type"], "completed_move_seed")
         seed = [moves[key] for key in upper["seed_ids"]]
         self.assertTrue(all(m["status"] == "confirmed" and m["structural_level"] == 1 for m in seed))
+        self.assertEqual([(m["start_price"], m["end_price"]) for m in seed], [(100, 109), (109, 96), (96, 114)])
         self.assertEqual(seed[0]["endpoint_at"], seed[1]["start_at"])
         self.assertEqual(seed[1]["endpoint_at"], seed[2]["start_at"])
         self.assertEqual(upper["confirmed_at"], max(r["confirmed_at"] for r in seed))
         self.assertEqual(max(c["structural_level"] for c in hierarchy(rows, max_level=1)["centers"]), 1)
+
+    def test_same_direction_moves_break_recursive_seed_without_losing_their_lower_level(self):
+        rows = children([16, 10, 17, 11, 20, 17, 24, 18, 25, 22, 27, 20,
+                         29, 18, 24, 16, 21, 12, 17, 10, 19, 11])
+        current = hierarchy(rows)
+        legacy = hierarchy(rows, rule_version=LEGACY_RULE)
+        lower = [move for move in current["moves"] if move["status"] == "confirmed"]
+        self.assertEqual([(m["start_price"], m["end_price"]) for m in lower], [(16, 20), (20, 25), (25, 16)])
+        self.assertEqual([r["id"] for r in lower],
+                         [r["id"] for r in legacy["moves"] if r["structural_level"] == 1 and r["status"] == "confirmed"])
+        self.assertFalse(any(c["structural_level"] > 1 for c in current["centers"]))
+        [legacy_center] = [c for c in legacy["centers"] if c["structural_level"] == 2]
+        self.assertEqual(legacy_center["seed_ids"], [r["id"] for r in lower])
+        for output, version in ((current, RULE), (legacy, LEGACY_RULE)):
+            self.assertTrue(all(r["rule_version"] == version for layer in output.values() for r in layer))
 
     def test_later_outer_contact_cannot_backdate_a_completed_partition_to_seed(self):
         rows = children([40, 29, 40, 37, 48, 43, 49, 47, 50, 40, 48, 39, 43])

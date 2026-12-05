@@ -162,9 +162,8 @@ def _replay_methods(task, evidence, as_of):
         for series in evidence.get("series", []):
             if (series["evidence"] in frozen["evidenceIds"] and series["symbol"] == frozen["symbol"]
                     and series.get("priceBasis") == frozen["priceBasis"]):
-                snapshot = daily_snapshot(series, date.fromisoformat(as_of))
-                if snapshot["rule_version"] != frozen["details"]["rule_version"]:
-                    raise ValueError("此项研究的缠论规则版本与当前引擎不一致。")
+                snapshot = daily_snapshot(series, date.fromisoformat(as_of),
+                                          rule_version=frozen["details"]["rule_version"])
                 if snapshot["data_version"] != frozen["details"]["data_version"]:
                     raise ValueError("缠论回放的行情版本与原研究不一致。")
                 yield method_result(snapshot)

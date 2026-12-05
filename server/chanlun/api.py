@@ -9,7 +9,7 @@ from ..chart_layers import find_price_series
 from ..store import events, extension_evidence, price_series, tasks
 from .chart import chart_layers
 from .comparison import History, check_extension, compare
-from .engine import RULE_VERSION
+from .engine import RULE_VERSION, SUPPORTED_RULE_VERSIONS
 from .replay import replay_frames
 from .snapshot import daily_snapshot, snapshot_inputs
 
@@ -35,6 +35,22 @@ def _load_history(conn, task, evidence, cutoff):
     stamp = conn.scalar(select(events.c.envelope["ts"].as_string()).where(
         events.c.task == task, events.c.seq == seq))
     return History.read(task, series, cutoff, _captured(stamp))
+
+
+def _frozen_method(conn, task, evidence, symbol):
+    records = conn.scalars(select(extension_evidence.c.snapshot).where(
+        extension_evidence.c.task == task, extension_evidence.c.snapshot["tool"].as_string() == "analyze_chan"
+    ).order_by(extension_evidence.c.seq))
+    return next((s for record in records if evidence in record.get("inputs", [])
+                 if (s := record.get("payload", {}).get("details", {}).get("snapshot"))
+                 and s.get("symbol") == symbol and evidence in s.get("evidence_ids", [])), None)
+
+
+def _replay_version(frozen):
+    version = frozen.get("rule_version") if frozen else RULE_VERSION
+    if version not in SUPPORTED_RULE_VERSIONS:
+        raise HTTPException(409, "此份冻结报告的规则版本无法重放，请查看原报告的截止日快照。")
+    return version
 
 
 @router.get("/{task}/chanlun/compare/sources")
@@ -82,6 +98,7 @@ def compare_chanlun(task: str, evidence: str, mode: Literal["start", "expand"], 
         with store.db.connect() as conn:
             base = _load_history(conn, task, evidence, cutoff)
             extra = None
+            version = _replay_version(_frozen_method(conn, task, evidence, base.series["symbol"]))
             if rangeTask and not rangeEvidence:
                 raise ValueError("请选择扩展行情的证据编号。")
             if rangeEvidence and (rangeTask or task, rangeEvidence) != (task, evidence):
@@ -90,7 +107,7 @@ def compare_chanlun(task: str, evidence: str, mode: Literal["start", "expand"], 
                 if other["mode"] != research["mode"]:
                     raise ValueError("两份冻结证据的数据模式不同。")
                 extra = _load_history(conn, task_id, rangeEvidence, min(cutoff, other_day))
-        return compare(base, mode, start, baselineStart, extra)
+        return compare(base, mode, start, baselineStart, extra, rule_version=version)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -103,23 +120,17 @@ def get_chanlun(task: str, evidence: str, request: Request, asOf: date | None = 
         seq, series = find_price_series(conn, task, evidence)
         timestamp = conn.scalar(select(events.c.envelope["ts"].as_string()).where(
             events.c.task == task, events.c.seq == seq))
-        method_records = conn.scalars(select(extension_evidence.c.snapshot).where(
-            extension_evidence.c.task == task, extension_evidence.c.snapshot["tool"].as_string() == "analyze_chan"))
-        frozen = next((s for record in method_records
-                       if evidence in record.get("inputs", [])
-                       if (s := record.get("payload", {}).get("details", {}).get("snapshot"))
-                       and s.get("symbol") == series["symbol"] and evidence in s.get("evidence_ids", [])), None)
+        frozen = _frozen_method(conn, task, evidence, series["symbol"])
     try:
         if frozen and not history and (asOf or end).isoformat() == frozen["as_of"][:10]:
             return {**frozen, "snapshot_source": "frozen_report", "chart_layers": chart_layers(frozen)}
-        if frozen and frozen["rule_version"] != RULE_VERSION:
-            raise HTTPException(409, "此份冻结报告的规则版本与当前重放引擎不同，请查看原报告的截止日快照。")
+        version = _replay_version(frozen)
         captured_at = _captured(timestamp)
         if history:
             bars, context = snapshot_inputs(series, asOf or end, captured_at)
-            events_seen = [item for _, batch in replay_frames(bars, **context) for item in batch]
-            return {**context, "rule_version": RULE_VERSION, "evidence_ids": [evidence], "events": events_seen}
-        snapshot = daily_snapshot(series, asOf or end, captured_at)
+            events_seen = [item for _, batch in replay_frames(bars, **context, rule_version=version) for item in batch]
+            return {**context, "rule_version": version, "evidence_ids": [evidence], "events": events_seen}
+        snapshot = daily_snapshot(series, asOf or end, captured_at, rule_version=version)
         return {**snapshot, "snapshot_source": "recomputed", "chart_layers": chart_layers(snapshot)}
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

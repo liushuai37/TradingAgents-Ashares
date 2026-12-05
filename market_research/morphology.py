@@ -3,6 +3,8 @@
 from decimal import Decimal
 from itertools import groupby, pairwise, takewhile
 
+from .price_intervals import three_way_overlap
+
 RULE_VERSION = "chan-centers-v2"
 STROKE_STRUCTURE_VERSION = "chan-stroke-centers/1"
 BROKEN_STATUSES = {"invalidated", "revised", "interrupted", "unresolved"}
@@ -49,10 +51,11 @@ def _eligible(components, expected_kind, child_level):
 
 def _seed(triple, level):
     first, _, last = triple
-    lows, highs = zip(*map(_bounds, triple), strict=True)
-    zd, zg = max(lows), min(highs)
-    if zd >= zg:
+    first_bounds, middle_bounds, last_bounds = map(_bounds, triple)
+    core = three_way_overlap(first_bounds, middle_bounds, last_bounds, allow_point=False)
+    if core is None:
         return None
+    zd, zg = core
     known_at = max(item["confirmed_at"] for item in triple)
     return {
         "id": f"center:L{level}:{first['id']}", "kind": "center", "level": level,
@@ -60,8 +63,8 @@ def _seed(triple, level):
         "start": first["start"], "end": last["end"], "raw_start": first["raw_start"],
         "raw_end": last["raw_end"], "confirmed_at": known_at, "first_seen_at": known_at,
         "updated_at": known_at, "closed_at": None, "closure_evidence": [],
-        "zd": str(zd), "zg": str(zg), "dd": str(min(lows[0], lows[2])),
-        "gg": str(max(highs[0], highs[2])), "children": [item["id"] for item in triple],
+        "zd": str(zd), "zg": str(zg), "dd": str(min(first_bounds[0], last_bounds[0])),
+        "gg": str(max(first_bounds[1], last_bounds[1])), "children": [item["id"] for item in triple],
         "z_children": [first["id"], last["id"]],
     }
 

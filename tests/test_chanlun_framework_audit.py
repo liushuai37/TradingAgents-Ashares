@@ -11,7 +11,8 @@ import pytest
 from market_research import data, experiment, geometry, morphology, price_intervals
 from market_research.experiment import calculate
 from market_research.frameworks.chanlun import FrozenChanlun
-from market_research.frameworks.chanlun_audit import PRICE_BASIS, audit_snapshot
+from market_research.frameworks.chanlun_audit import PRICE_BASIS, audit_objects, audit_snapshot
+from server.chanlun.engine import LEGACY_RULE_VERSION
 
 
 def fixture():
@@ -74,6 +75,39 @@ def test_reject_invalid_sample_limits(limit):
         audit_snapshot(fixture(), sample_limit=limit)
 
 
+def test_object_pages_preserve_full_input_and_include_structures_spanning_window():
+    state = fixture()
+    summary = audit_snapshot(state, sample_limit=1, library_version=LEGACY_RULE_VERSION)
+    records = []
+    offset = 0
+    while offset is not None:
+        page = audit_objects(state, "merged", kind="equal", offset=offset, limit=2, library_version=LEGACY_RULE_VERSION)
+        assert page["input"] == summary["input"]
+        assert page["rules"] == summary["rules"] and page["auditVersion"] == summary["auditVersion"]
+        assert page["total"] == summary["layers"][0]["equal"]
+        records.extend(page["items"])
+        offset = page["nextOffset"]
+    assert len({pair["strict"]["id"] for pair in records}) == len(records) == 9
+    assert all(pair["matchedBy"] == ["start", "end"] for pair in records)
+    inside = audit_objects(state, "merged", start="2000-01-02", end="2000-01-02", library_version=LEGACY_RULE_VERSION)
+    assert inside["items"] == [records[0]]
+    assert inside["items"][0]["strict"]["start"] < inside["from"]
+    assert inside["items"][0]["strict"]["end"] > inside["to"]
+    assert inside["input"] == summary["input"]
+    assert audit_objects(state, "merged", offset=99)["items"] == []
+    assert audit_objects(state, "merged", kind="changed")["total"] == 0
+
+
+@pytest.mark.parametrize("layer,query", [
+    ("unknown", {}), ("strokes", {"kind": "removed"}), ("strokes", {"start": "1999-01-01", "end": "1998-01-01"}),
+    ("centers", {"end": "2025-01-01"}), ("moves", {"limit": 101}), ("merged", {"offset": -1}),
+    ("merged", {"library_version": "unrecognized"}),
+])
+def test_reject_invalid_page_scope(layer, query):
+    with pytest.raises(ValueError):
+        audit_objects(fixture(), layer, **query)
+
+
 def test_new_publication_hashes_shared_core(tmp_path, monkeypatch):
     bars = tuple(data.Bar("2007-01-0" + str(i), *(Decimal(i) for _ in range(8)), Decimal(1), Decimal(1))
                  for i in range(1, 5))
@@ -109,9 +143,29 @@ def test_published_icbc_prefixes_when_installed():
         assert (layers["strokes"]["strictCount"], layers["strokes"]["libraryCount"]) == strokes
         if variant == "A":
             assert result["input"]["digest"] == "59b50a1d7c6d6b2c4fb44ef268464bdc602fa0501f1eacbf024351e7e4aa31f6"
-            assert (layers["centers"]["strictCount"], layers["centers"]["libraryCount"]) == (0, 5)
+            assert (layers["centers"]["strictCount"], layers["centers"]["libraryCount"]) == (0, 4)
             assert layers["strokeCenters"]["strictCount"] == 23
-            assert (layers["moves"]["strictCount"], layers["moves"]["libraryCount"]) == (0, 5)
+            assert (layers["moves"]["strictCount"], layers["moves"]["libraryCount"]) == (0, 4)
+            legacy = adapter.audit(state["stateId"], library_version=LEGACY_RULE_VERSION)
+            assert legacy["input"] == result["input"] and legacy["rules"]["library"] == LEGACY_RULE_VERSION
+            assert legacy["ruleDetails"]["library"]["recursive"] != result["ruleDetails"]["library"]["recursive"]
+            for audit, total in [(result, 4), (legacy, 5)]:
+                for layer in ("centers", "moves"):
+                    assert next(r for r in audit["layers"] if r["layer"] == layer)["libraryCount"] == total
+                    page = adapter.audit_objects(state["stateId"], audit["asOf"], layer, kind="libraryOnly", offset=2,
+                                                 limit=1, library_version=audit["rules"]["library"])
+                    assert page["total"] == total and page["nextOffset"] == 3
+                    assert page["items"][0]["library"]["id"]
+                    assert page["input"] == audit["input"] and page["rules"] == audit["rules"]
+            date_filter = {"start": "2025-12-31", "end": result["asOf"]}
+            center = adapter.audit_objects(state["stateId"], result["asOf"], "strokeCenters", **date_filter)
+            move = adapter.audit_objects(state["stateId"], result["asOf"], "strokeMoves", **date_filter)
+            assert center["total"] == move["total"] == 1
+            overlap = center["items"][0]["strict"]
+            assert (overlap["id"], overlap["zd"], overlap["zg"]) == ("center:L0:stroke:2025-07-30", "18.14924", "19.37554")
+            assert overlap["start"] < date_filter["start"] and overlap["confirmedAt"] == "2025-12-23"
+            assert overlap["end"] == "2026-09-02" and move["items"][0]["strict"]["status"] == "forming"
+            assert adapter.audit_objects(state["stateId"], result["asOf"], "centers", **date_filter)["total"] == 0
             example = layers["strokes"]["samples"][0]
             first = layers["strokes"]["firstDifference"]
             assert layers["strokes"]["firstDifferenceDate"] == first["strict"]["firstSeenAt"]

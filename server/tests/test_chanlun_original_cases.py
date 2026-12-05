@@ -52,14 +52,15 @@ class CaseReviewTests(unittest.TestCase):
             digest = sha256((root / "bars.json").read_bytes()).hexdigest()
             spec = dict(case_id="synthetic-input-check", source_lesson=54, source_url="test-only", figure="test-only",
                         instrument="TEST", period="day", adjustment="raw", bars_file="bars.json",
-                        rule_version=runner["RULE_VERSION"], raw_data_hash=digest, checkpoints=[t],
+                        rule_version="chanlun-library-v1", raw_data_hash=digest, checkpoints=[t],
                         annotations=["a.json", "b.json"])
             write("case.json", spec)
             a = {k: spec[k] for k in ("case_id", "raw_data_hash", "rule_version")}
             a.update(reviewer="test-a", checkpoints=[{"as_of": t, "structures": []}], complete_for=["strokes", "segments"])
             write("a.json", a)
             write("b.json", {**a, "reviewer": "test-b"})
-            self.assertEqual(validate(root / "case.json")["status"], "matched")
+            verdict = validate(root / "case.json")
+            self.assertEqual((verdict["status"], verdict["rule_version"]), ("matched", spec["rule_version"]))
             write("b.json", {**a, "reviewer": "TEST-A"})
             with self.assertRaisesRegex(ValueError, "标注人相同"):
                 validate(root / "case.json")

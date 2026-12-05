@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 from fastapi import HTTPException
 
-from server.chanlun.api import compare_chanlun, comparison_sources
+from server.chanlun.api import compare_chanlun, comparison_sources, get_chanlun
 from server.chanlun.chart import chart_layers
-from server.chanlun.engine import RULE_VERSION
+from server.chanlun.engine import LEGACY_RULE_VERSION, RULE_VERSION
 from server.chanlun.snapshot import daily_snapshot
-from server.store import Store, events, price_series, tasks
+from server.store import Store, events, extension_evidence, price_series, tasks
 
 
 def day(n):
@@ -53,6 +53,19 @@ class ChanComparisonTest(unittest.TestCase):
             self.compare(mode, start, **params)
         self.assertEqual(exc.exception.status_code, 422)
         self.assertIn(text, exc.exception.detail)
+
+    def test_frozen_rule_is_used_by_history_earlier_day_and_both_comparison_panels(self):
+        frozen = daily_snapshot(self.base, day(12), rule_version=LEGACY_RULE_VERSION)
+        record = {"tool": "analyze_chan", "inputs": ["e1"], "payload": {"details": {"snapshot": frozen}}}
+        with self.store.db.begin() as conn:
+            conn.execute(extension_evidence.insert().values(task="base", seq=2, snapshot=record))
+        current = get_chanlun("base", "e1", self.request)
+        self.assertEqual((current["snapshot_source"], current["rule_version"]), ("frozen_report", LEGACY_RULE_VERSION))
+        earlier = get_chanlun("base", "e1", self.request, asOf=day(11))
+        self.assertEqual(earlier["rule_version"], LEGACY_RULE_VERSION)
+        self.assertEqual(get_chanlun("base", "e1", self.request, history=True)["rule_version"], LEGACY_RULE_VERSION)
+        self.assertEqual(self.compare("start", 8)["ruleVersion"], LEGACY_RULE_VERSION)
+        self.assertEqual(get_chanlun("early", "e1", self.request)["rule_version"], RULE_VERSION)
 
     def test_start_runs_engine_twice_and_freezes_common_cutoff(self):
         response = self.compare("start", 8, asOf=day(11))

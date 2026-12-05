@@ -1,10 +1,18 @@
+import hashlib
+import json
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
+from market_research.geometry import PriceBar, analyze_geometry, analyze_minute_geometry
 from server.chanlun.domain import Bar
 from server.chanlun.geometry import PriceInterval, geometry
+
+
+ICBC_MINUTES = (Path(__file__).resolve().parents[2] / ".research" / "cockpit-validation"
+                / "icbc-20261202-stk-mins.json")
 
 
 def bars(intervals):
@@ -22,6 +30,69 @@ def bounds(result):
 
 
 class ChanGeometryTests(unittest.TestCase):
+    @unittest.skipUnless(ICBC_MINUTES.is_file(), "需要本机 2026-12-02 工行历史分钟归档")
+    def test_frozen_icbc_minute_replay_all_prefixes(self):
+        rows = sorted(json.loads(ICBC_MINUTES.read_text(encoding="utf-8-sig")), key=lambda r: r["trade_time"])
+        source = [
+            [r["ts_code"], r["trade_time"], *(format(Decimal(str(r[k])).normalize(), "f")
+                                             for k in ("open", "high", "low", "close"))] for r in rows
+        ]
+        self.assertEqual(hashlib.sha256(json.dumps(source, separators=(",", ":")).encode()).hexdigest(),
+                         "6f635f3f04712b50e9b6d35e63a33ef99780f59f434c8636376522da5b994bbf")
+        prices, library_inputs, previous_groups = [], [], []
+        shanghai = timezone(timedelta(hours=8))
+        for _, stamp, opening, high, low, close in source:
+            # This archived provider labelled the start. Use a close-time replay clock.
+            start = datetime.fromisoformat(stamp).replace(tzinfo=shanghai)
+            end = (start + timedelta(minutes=1)).astimezone(timezone.utc)
+            key = end.isoformat().replace("+00:00", "Z")
+            prices.append(PriceBar(key, Decimal(high), Decimal(low)))
+            library_inputs.append(Bar(key, end, end, Decimal(low), Decimal(high), Decimal(opening), Decimal(close)))
+            incremental = analyze_minute_geometry(
+                prices, previous_bars=prices[:-1], previous_groups=previous_groups
+            )
+            self.assertEqual(incremental, analyze_minute_geometry(prices), key)
+            previous_groups = incremental["merged"]
+            library = geometry(library_inputs)
+            for group, row in zip(library["merged_bars"], previous_groups, strict=True):
+                self.assertEqual((group["raw_ids"], group["direction"], group["low_source_id"], group["high_source_id"]),
+                                 (row["children"], row["direction"], row["low_at"], row["high_at"]), key)
+            for point, row in zip(library["fractals"], incremental["fractals"], strict=True):
+                confirmed = point["confirmed_at"]
+                self.assertEqual((point["source_id"], point["kind"], point["price"],
+                                  confirmed.isoformat().replace("+00:00", "Z") if confirmed else None),
+                                 (row["start"], row["direction"], Decimal(row["price"]), row["confirmed_at"]), key)
+        self.assertEqual((len(prices), len(previous_groups), len(incremental["fractals"])), (240, 48, 31))
+
+    def test_every_prefix_projects_the_same_sources_with_distinct_knowledge_clocks(self):
+        inputs = bars([(8, 12), (9, 11), (9, 11), (10, 13), (11, 15),
+                       (11, 15), (10, 14), (11, 13), (8, 12), (12, 16)])
+        # Simulate an older bar first observed after later bars had closed.
+        delayed = inputs[8].ts + timedelta(minutes=10)
+        inputs[2] = replace(inputs[2], available_at=delayed)
+        daily = [PriceBar(b.ts.date().isoformat(), b.high, b.low) for b in inputs]
+        origins = {b.id: b.ts.date().isoformat() for b in inputs}
+        for count in range(len(inputs) + 1):
+            with self.subTest(count=count):
+                lib = geometry(inputs[:count])
+                strict = analyze_geometry(daily[:count])
+                for group, row in zip(lib["merged_bars"], strict["merged"], strict=True):
+                    self.assertEqual([origins[k] for k in group["raw_ids"]], row["children"])
+                    self.assertEqual((origins[group["low_source_id"]], origins[group["high_source_id"]]),
+                                     (row["low_at"], row["high_at"]))
+                    self.assertEqual(group["status"] == "confirmed", row["status"] == "confirmed")
+                    if row["confirmed_at"]:
+                        confirm_day = next(b.ts for b in inputs if b.ts.date().isoformat() == row["confirmed_at"])
+                        self.assertEqual(group["confirmed_at"], max(delayed, confirm_day))
+                for point, row in zip(lib["fractals"], strict["fractals"], strict=True):
+                    self.assertEqual((origins[point["source_id"]], point["kind"], point["price"]),
+                                     (row["start"], row["direction"], Decimal(row["price"])))
+                    self.assertEqual(point["confirmed_at"] is None, row["confirmed_at"] is None)
+                    self.assertGreaterEqual(point["available_at"], delayed)
+        top = lib["fractals"][0]
+        self.assertEqual(top["source_id"], "K5")  # K6 ties K5; the earlier high survives.
+        self.assertEqual(top["confirmed_at"], delayed)
+
     def test_f01_to_f06_closed_boundaries_point_intersection_and_gap(self):
         def interval(low, high):
             return PriceInterval(Decimal(low), Decimal(high))

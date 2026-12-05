@@ -11,7 +11,7 @@ from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.chanlun.domain import Bar
-from server.chanlun.engine import analyze
+from server.chanlun.engine import RULE_VERSION, SUPPORTED_RULE_VERSIONS, analyze
 from server.chanlun.replay import ENTITY_GROUPS, replay_frames
 from server.review_calculations import _scenario
 
@@ -94,7 +94,7 @@ def verify_constraints(queries, raw, daily, days, symbol, signals):
             "feeBpsPerSide": 5, "slippageBpsPerSide": 5, "firstDayControlOnly": control, "blockedControls": blocked}
 
 
-def validate(path, split):
+def validate(path, split, rule_version=RULE_VERSION):
     queries, raw, symbol = read_queries(path)
     daily = sorted(raw["daily"], key=lambda row: row["trade_date"])
     fingerprint = sha256(json.dumps(daily, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -110,7 +110,7 @@ def validate(path, split):
     holdout = [d for d in days if d >= split.isoformat()]
     if not holdout or len(holdout) == len(days):
         raise ValueError("切割日须同时保留预热日和样本外交易日。")
-    args = dict(symbol=symbol, period="day", price_basis="unadjusted", data_version=fingerprint)
+    args = dict(symbol=symbol, period="day", price_basis="unadjusted", data_version=fingerprint, rule_version=rule_version)
     observed, locked, signals = Counter(), {}, {}
     compared_days = []
     started = perf_counter()
@@ -161,5 +161,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="One complete local daily query response or an array of frozen queries")
     parser.add_argument("--split", required=True, type=date.fromisoformat, help="First holdout date (YYYY-MM-DD)")
+    parser.add_argument("--rule-version", choices=SUPPORTED_RULE_VERSIONS, default=RULE_VERSION)
     args = parser.parse_args()
-    print(json.dumps(validate(args.snapshot, args.split), ensure_ascii=False, indent=2))
+    print(json.dumps(validate(args.snapshot, args.split, args.rule_version), ensure_ascii=False, indent=2))

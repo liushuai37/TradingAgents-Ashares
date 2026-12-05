@@ -1,31 +1,23 @@
 import { useMemo, useState } from "react";
 import { useMonitorSnapshot } from "../../useMonitorSnapshot";
+import {
+  type Bar,
+  type Group,
+  type Structure as Obj,
+  ObservationPlot,
+  direction,
+  groupColors,
+  groupKeys,
+  groups,
+  knownAt,
+  lifecycle,
+} from "./ObservationPlot";
 
 export type StructureSummary = {
   counts: Record<string, number>;
   strokeStructureCounts?: Record<string, number>;
 };
 export type ChanlunSnapshot = { asOf: string; viewerUrl?: string | null; summary: StructureSummary };
-type Obj = {
-  id: string;
-  start: string;
-  end: string;
-  status: string;
-  level?: number;
-  direction?: string;
-  first_seen_at?: string;
-  confirmed_at?: string;
-  observed_at?: string;
-  children?: string[];
-  classification?: string;
-  start_price?: string;
-  end_price?: string;
-  zd?: string;
-  zg?: string;
-  dd?: string;
-  gg?: string;
-};
-type Bar = { date: string; high: string; low: string; close: string };
 export type ObservationBody = {
   bars: Bar[];
   strokes: Obj[];
@@ -55,14 +47,6 @@ const layers = [
   ["centers", "线段级中枢"],
   ["moves", "线段级走势"],
 ] as const;
-const lifecycle: Record<string, string> = {
-  confirmed: "已确认",
-  forming: "形成中",
-  unresolved: "待裁决",
-  candidate: "候选",
-  interrupted: "已中断",
-};
-const direction: Record<string, string> = { up: "上涨", down: "下跌", range: "盘整", undetermined: "待定" };
 export function SnapshotFacts({ snapshot }: { snapshot: ChanlunSnapshot }) {
   return (
     <dl className="framework-facts">
@@ -84,15 +68,6 @@ export function SnapshotFacts({ snapshot }: { snapshot: ChanlunSnapshot }) {
   );
 }
 
-const groups = {
-  centers: "线段级中枢",
-  moves: "线段级走势",
-  strokeCenters: "笔级中枢",
-  strokeMoves: "笔级走势",
-  segments: "线段",
-  strokes: "笔",
-} as const;
-type Group = keyof typeof groups;
 function Constituents({
   item,
   lookup,
@@ -133,7 +108,10 @@ function Constituents({
   );
 }
 export function ObservationGeometry({ data, asOf }: { data: ObservationBody; asOf: string }) {
-  const [windowSize, setWindowSize] = useState(250);
+  const [range, setRange] = useState("250");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [onlySelected, setOnlySelected] = useState(false);
   const [group, setGroup] = useState<Group>("strokeCenters");
   const [selection, setSelection] = useState("");
   const lookup = useMemo(() => {
@@ -149,42 +127,83 @@ export function ObservationGeometry({ data, asOf }: { data: ObservationBody; asO
       data.stroke_structure?.centers,
       data.stroke_structure?.moves,
     ])
-      for (const o of collection ?? []) if (o.end <= asOf) result.set(o.id, o);
+      for (const o of collection ?? []) if (knownAt(o, asOf)) result.set(o.id, o);
     return result;
   }, [data, asOf]);
   const bars = data.bars.filter((bar) => bar.date <= asOf);
-  const visible = bars.slice(-windowSize);
-  if (!visible.length) return <p>该时点无可绘制的行情。</p>;
-  const first = visible[0].date;
-  const last = visible[visible.length - 1].date;
-  const endsByCutoff = (x: Obj) => x.start <= last && x.end <= asOf && x.end >= first;
-  const records =
-    (group === "strokeCenters"
-      ? data.stroke_structure?.centers
-      : group === "strokeMoves"
-        ? data.stroke_structure?.moves
-        : data[group]) ?? [];
-  const objects = records.filter(endsByCutoff).sort((a, b) => b.start.localeCompare(a.start));
+  if (!bars.length) return <p>该时点无可绘制的行情。</p>;
+  const visible =
+    range === "custom"
+      ? bars.filter((b) => from && to && b.date >= from && b.date <= to)
+      : range === "all"
+        ? bars
+        : bars.slice(-Number(range));
+  const first = visible[0]?.date,
+    last = visible[visible.length - 1]?.date;
+  const layers = groupKeys.map((key) => {
+    const source =
+      key === "strokeCenters"
+        ? data.stroke_structure?.centers
+        : key === "strokeMoves"
+          ? data.stroke_structure?.moves
+          : data[key];
+    return {
+      key,
+      objects: (source ?? []).filter((o) => first && o.start <= last && o.end >= first && knownAt(o, asOf)),
+    };
+  });
+  const objects = [...layers.find((l) => l.key === group)!.objects].sort((a, b) =>
+    b.start.localeCompare(a.start),
+  );
   const selected = objects.find((o) => o.id === selection) ?? objects[0];
-  const x = (i: number) => (visible.length === 1 ? 400 : 48 + (732 * i) / (visible.length - 1));
-  const low = Math.min(...visible.map((b) => +b.low));
-  const high = Math.max(...visible.map((b) => +b.high));
-  const y = (p: number) => (high === low ? 90 : 152 - ((p - low) * 138) / (high - low));
-  const indices = new Map(visible.map((b, i) => [b.date, i]));
-  const at = (day: string) => x(indices.get(day) ?? (day < first ? 0 : visible.length - 1));
+  const drawn = onlySelected ? layers.filter((l) => l.key === group) : layers;
   return (
     <section aria-label="观察日结构明细" className="framework-geometry">
       <div className="framework-filter">
         <label>
           图表区间{" "}
-          <select value={windowSize} onChange={(e) => setWindowSize(+e.target.value)}>
-            <option value={250}>最近 250 根</option>
-            <option value={60}>最近 60 根</option>
-            <option value={Number.MAX_SAFE_INTEGER}>全部行情</option>
+          <select
+            value={range}
+            onChange={(e) => {
+              if (e.target.value === "custom" && !from && !to) {
+                setFrom(first);
+                setTo(last);
+              }
+              setRange(e.target.value);
+            }}
+          >
+            <option value="250">最近 250 根</option>
+            <option value="60">最近 60 根</option>
+            <option value="all">全部行情</option>
+            <option value="custom">自选日期</option>
           </select>
         </label>
+        {range === "custom" && (
+          <>
+            <label>
+              展示起始日{" "}
+              <input
+                type="date"
+                value={from}
+                min={bars[0].date}
+                max={bars[bars.length - 1].date}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label>
+              展示结束日{" "}
+              <input
+                type="date"
+                value={to}
+                min={bars[0].date}
+                max={bars[bars.length - 1].date}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+          </>
+        )}
         <label>
-          结构层{" "}
+          查看对象的结构层{" "}
           <select
             value={group}
             onChange={(e) => {
@@ -199,76 +218,32 @@ export function ObservationGeometry({ data, asOf }: { data: ObservationBody; asO
             ))}
           </select>
         </label>
+        <label>
+          <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />{" "}
+          仅绘制所选结构层
+        </label>
       </div>
-      <p>
-        {first} 至 {last} · 后复权收盘价 · {objects.length} 个与区间相交的{groups[group]}
-      </p>
-      <svg role="img" aria-label={`截至 ${asOf} 的后复权收盘价和${groups[group]}`} viewBox="0 0 800 180">
-        <title>{groups[group]}与日线收盘价</title>
-        {objects.map((o) => {
-          if (o.zg != null && o.zd != null) {
-            const band = (a: string, b: string, core: boolean) => {
-              const top = Math.max(14, y(+a)),
-                bottom = Math.min(152, y(+b));
-              return (
-                bottom >= top && (
-                  <rect
-                    x={at(o.start)}
-                    width={Math.max(1, at(o.end) - at(o.start))}
-                    y={top}
-                    height={Math.max(1, bottom - top)}
-                    fill={core ? "#5483c1" : "#baa974"}
-                    fillOpacity={core ? 0.23 : 0.16}
-                    stroke={core ? "#4368a3" : "none"}
-                    strokeDasharray={o.status === "confirmed" ? undefined : "4 3"}
-                  />
-                )
-              );
-            };
-            return (
-              <g key={o.id}>
-                {o.gg != null && o.dd != null && band(o.gg, o.dd, false)}
-                {band(o.zg, o.zd, true)}
-              </g>
-            );
-          }
-          return o.start_price && o.end_price ? (
-            <line
-              key={o.id}
-              x1={at(o.start)}
-              x2={at(o.end)}
-              y1={y(+o.start_price)}
-              y2={y(+o.end_price)}
-              stroke="#976437"
-              strokeDasharray={o.status === "confirmed" ? undefined : "5 3"}
-            />
-          ) : null;
-        })}
-        <polyline
-          points={visible.map((b, i) => `${x(i).toFixed(1)},${y(+b.close).toFixed(1)}`).join(" ")}
-          fill="none"
-          stroke="#327462"
-          strokeWidth="1.4"
-        />
-        {visible.length === 1 && <circle cx={400} cy={y(+visible[0].close)} r={3} fill="#327462" />}
-        {selected && (
-          <path d={`M ${at(selected.start)} 160 H ${at(selected.end)}`} stroke="#876039" strokeWidth="3">
-            <title>{selected.id} 的结构区间</title>
-          </path>
-        )}
-        <text x="0" y="19">
-          {high.toFixed(2)}
-        </text>
-        <text x="0" y="154">
-          {low.toFixed(2)}
-        </text>
-        <text x="48" y="178">
-          {first}
-        </text>
-        <text x="780" y="178" textAnchor="end">
-          {last}
-        </text>
-      </svg>
+      {visible.length ? (
+        <>
+          <p>
+            {first} 至 {last} · {visible.length} 根后复权日线
+          </p>
+          <ul className="framework-plot-legend" aria-label="区间内的结构">
+            {drawn.map(({ key, objects }) => (
+              <li key={key}>
+                <span style={{ backgroundColor: groupColors[key] }} />
+                {groups[key]} {objects.length}
+              </li>
+            ))}
+          </ul>
+          <ObservationPlot bars={bars} visible={visible} layers={drawn} selected={selected} asOf={asOf} />
+          <p>中枢底色表示外围，边框表示核心。图顶横线标出走势的证据区间，虚线表示尚未确认。</p>
+        </>
+      ) : (
+        <p role="status">
+          {from && to && from > to ? "展示起始日应早于或等于结束日。" : "所选区间没有可展示的交易日。"}
+        </p>
+      )}
       {selected && (
         <>
           <label>

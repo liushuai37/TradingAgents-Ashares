@@ -14,7 +14,7 @@ test("minute sharing validates stock, date, frozen rule state and replay cutoff"
   expect(parseRecovery(minuteHref(symbol, { day, through: "12:30" }), symbol, day)).toBeUndefined();
 });
 import { renderToStaticMarkup as render } from "react-dom/server";
-import { AuditResults, type RuleAudit } from "../src/frameworks/chanlun/ChanlunAudit";
+import { AuditPageRows, AuditResults, type RuleAudit } from "../src/frameworks/chanlun/ChanlunAudit";
 import { type ObservationBody, ObservationGeometry } from "../src/frameworks/chanlun/Observation";
 import { MinuteFacts, type MinuteState } from "../src/frameworks/MinuteResearch";
 import { type Retained, RetainedEvidence } from "../src/frameworks/RunFrameworkEvidence";
@@ -137,6 +137,16 @@ test("audit exposes real difference onset, full-set confirmation range and stric
   expect(html).toContain("无对应层");
   expect(html).toContain("形成中 1");
 });
+test("audit object pages show native evidence, prices and observation dates for the displayed layer", () => {
+  const html = render(<AuditPageRows page={{stateId:"s",asOf:day,input:{digest:"d"},auditVersion:"a",
+    rules:{strict:"a",library:"b"},layer:"strokeCenters",kind:null,from:"2025-12-31",to:day,
+    comparison:"strict-only",offset:0,nextOffset:null,total:1,items:[{kind:"strictOnly",matchedBy:[],differences:[],
+      strict:{id:"center:L0:stroke:2025-07-30",start:"2025-07-30",end:"2026-09-02",confirmedAt:"2025-12-23",
+        level:0,status:"confirmed",zd:"18.14924",zg:"19.37554"},library:null}]}} />);
+  for (const field of ["center:L0:stroke:2025-07-30","笔级观察","已确认","L0","中枢上沿","19.37554","2025-12-23"]) expect(html).toContain(field);
+  expect(html).not.toContain("库内规则");
+});
+
 test("historical recovery discloses acquisition, timeline and packet identity independently of live coverage", () => {
   const at = "2026-12-05T18:00:00+08:00";
   const state: RecoveryState = {

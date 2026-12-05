@@ -6,6 +6,7 @@ from typing import Annotated, Literal, TypeVar
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from market_research.frameworks import registry
+from .chanlun.engine import RULE_VERSION as LIBRARY_RULE
 from .market_experiments import SYMBOL
 
 router = APIRouter(prefix="/api/research/frameworks")
@@ -64,5 +65,18 @@ def state_replay(framework_id: FrameworkId, state_id: StateId, asOf: date):
 
 
 @router.get("/chanlun/states/{state_id}/audit")
-def compare_rules(state_id: StateId, asOf: date, limit: int = Query(3, ge=1, le=10)):
-    return _read(registry.get("chanlun").audit, state_id, asOf.isoformat(), sample_limit=limit)
+def compare_rules(state_id: StateId, asOf: date, limit: int = Query(3, ge=1, le=10),
+                  libraryVersion: str = LIBRARY_RULE):
+    return _read(registry.get("chanlun").audit, state_id, asOf.isoformat(),
+                 sample_limit=limit, library_version=libraryVersion)
+
+
+@router.get("/chanlun/states/{state_id}/audit/objects")
+def compare_objects(state_id: StateId, asOf: date, layer: str,
+                    kind: Literal["equal", "changed", "strictOnly", "libraryOnly"] | None = None,
+                    start: Annotated[date | None, Query(alias="from")] = None,
+                    to: date | None = None, offset: int = Query(0, ge=0), limit: PageSize = 20,
+                    libraryVersion: str = LIBRARY_RULE):
+    return _read(registry.get("chanlun").audit_objects, state_id, asOf.isoformat(), layer,
+                 kind=kind, start=start.isoformat() if start else None, end=to.isoformat() if to else None,
+                 offset=offset, limit=limit, library_version=libraryVersion)

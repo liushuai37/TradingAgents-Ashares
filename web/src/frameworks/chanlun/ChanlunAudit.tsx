@@ -15,6 +15,7 @@ type Sample = {
   strict: AuditObject | null;
   library: AuditObject | null;
   differences: string[];
+  matchedBy?: string[];
 };
 type Layer = {
   layer: string;
@@ -42,6 +43,9 @@ export type RuleAudit = {
   asOf: string;
   stateId: string;
   auditVersion: string;
+  libraryVersions?: string[];
+  t0?: string;
+  samplingPeriod?: string;
   input: {
     bars: number;
     firstBar: string | null;
@@ -73,6 +77,7 @@ const fieldNames: Record<string, string> = {
   status: "状态",
   firstSeenAt: "首次可见",
   confirmedAt: "确认日",
+  observedAt: "观察日",
   zg: "中枢上沿",
   zd: "中枢下沿",
   dd: "外围下沿",
@@ -87,6 +92,21 @@ const fieldNames: Record<string, string> = {
   lowAt: "最低价日期",
   level: "级别",
 };
+const classifications: Record<string, string> = {
+  up: "上涨",
+  down: "下跌",
+  range: "盘整",
+  undetermined: "待定",
+};
+function fieldValue(key: string, value: AuditObject[string]) {
+  if (value == null) return "—";
+  if (key === "level") return `L${value}`;
+  if (key === "classification") return classifications[value] ?? value;
+  if (key === "direction")
+    return ({ up: "向上", down: "向下", top: "顶", bottom: "底" } as Record<string, string>)[value] ?? value;
+  if (key === "status") return statuses[value] ?? value;
+  return value;
+}
 function statusSummary(counts: Record<string, number>) {
   return (
     Object.entries(counts)
@@ -94,7 +114,15 @@ function statusSummary(counts: Record<string, number>) {
       .join("、") || "无对象"
   );
 }
-function ObjectDetail({ title, record }: { title: string; record: AuditObject | null }) {
+function ObjectDetail({
+  title,
+  record,
+  full,
+}: {
+  title: string;
+  record: AuditObject | null;
+  full?: boolean;
+}) {
   return (
     <div>
       <strong>{title}</strong>
@@ -107,6 +135,22 @@ function ObjectDetail({ title, record }: { title: string; record: AuditObject | 
             首次可见 {record.firstSeenAt ?? "未记录"} · 确认日 {record.confirmedAt ?? "未记录"}
           </p>
           <code>{record.id}</code>
+          {full && (
+            <dl className="framework-facts">
+              {Object.entries(record)
+                .filter(
+                  ([key, value]) =>
+                    !["id", "start", "end", "status", "firstSeenAt", "confirmedAt"].includes(key) &&
+                    value != null,
+                )
+                .map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{fieldNames[key] ?? key}</dt>
+                    <dd>{fieldValue(key, value)}</dd>
+                  </div>
+                ))}
+            </dl>
+          )}
         </>
       ) : (
         <p>无对应对象</p>
@@ -124,6 +168,11 @@ export function AuditResults({ audit }: { audit: RuleAudit }) {
       <p>
         严格规则 {audit.rules.strict} · 库内规则 {audit.rules.library}
       </p>
+      {audit.t0 && (
+        <p>
+          计算起点 T0 {audit.t0} · 观察日 T1 {audit.asOf} · 采样 {audit.samplingPeriod ?? "—"}
+        </p>
+      )}
       {audit.input.availability && <p>{audit.input.availability}</p>}
       {audit.publishedCheck && (
         <p>
@@ -213,8 +262,8 @@ export function AuditResults({ audit }: { audit: RuleAudit }) {
                 <ul>
                   {s.differences.map((f) => (
                     <li key={f}>
-                      {fieldNames[f] ?? f} · 严格规则 {s.strict?.[f] ?? "—"} · 库内规则{" "}
-                      {s.library?.[f] ?? "—"}
+                      {fieldNames[f] ?? f} · 严格规则 {fieldValue(f, s.strict?.[f])} · 库内规则{" "}
+                      {fieldValue(f, s.library?.[f])}
                     </li>
                   ))}
                 </ul>
@@ -226,9 +275,202 @@ export function AuditResults({ audit }: { audit: RuleAudit }) {
     </div>
   );
 }
+
+type ObjectQuery = { layer: string; kind: string; from: string; to: string; offset: number };
+type ObjectPage = {
+  stateId: string;
+  asOf: string;
+  input: { digest: string };
+  auditVersion: string;
+  rules: RuleAudit["rules"];
+  layer: string;
+  kind: string | null;
+  from: string | null;
+  to: string | null;
+  comparison: string;
+  offset: number;
+  nextOffset: number | null;
+  total: number;
+  items: Sample[];
+};
+const pageSize = 10;
+
+export function AuditPageRows({ page }: { page: ObjectPage }) {
+  return (
+    <>
+      <p role="status">
+        {page.total
+          ? `共 ${page.total} 个对象，当前第 ${page.offset + 1} 至 ${page.offset + page.items.length} 个`
+          : "该展示范围内没有符合条件的对象。"}
+      </p>
+      {page.items.map((sample) => (
+        <details key={JSON.stringify([sample.strict?.id, sample.library?.id])}>
+          <summary>
+            {(sample.strict ?? sample.library)?.start} 至 {(sample.strict ?? sample.library)?.end} ·{" "}
+            {page.comparison === "strict-only" ? "笔级观察" : labels[sample.kind]}
+          </summary>
+          {!!sample.matchedBy?.length && (
+            <p>匹配依据 · {sample.matchedBy.map((key) => fieldNames[key] ?? key).join("、")}</p>
+          )}
+          {!!sample.differences.length && (
+            <p>差异字段 · {sample.differences.map((key) => fieldNames[key] ?? key).join("、")}</p>
+          )}
+          <div className="framework-pair">
+            <ObjectDetail title="严格规则" record={sample.strict} full />
+            {page.comparison === "paired" && <ObjectDetail title="库内规则" record={sample.library} full />}
+          </div>
+        </details>
+      ))}
+    </>
+  );
+}
+
+function AuditObjectBrowser({ path, audit }: { path: string; audit: RuleAudit }) {
+  const [draft, setDraft] = useState<ObjectQuery>({
+    layer: "strokeCenters",
+    kind: "",
+    from: "",
+    to: "",
+    offset: 0,
+  });
+  const [query, setQuery] = useState<ObjectQuery>();
+  const params = new URLSearchParams({
+    asOf: audit.asOf,
+    libraryVersion: audit.rules.library,
+    limit: String(pageSize),
+  });
+  if (query)
+    for (const [key, value] of Object.entries(query)) if (value !== "") params.set(key, String(value));
+  const view = useMonitorSnapshot<ObjectPage>(
+    query ? `${path.split("?")[0]}/objects?${params}` : null,
+    false,
+  );
+  const page = view.data;
+  const verified =
+    page &&
+    query &&
+    page.stateId === audit.stateId &&
+    page.asOf === audit.asOf &&
+    page.auditVersion === audit.auditVersion &&
+    page.input.digest === audit.input.digest &&
+    page.rules.library === audit.rules.library &&
+    page.rules.strict === audit.rules.strict &&
+    page.layer === query.layer &&
+    page.kind === (query.kind || null) &&
+    page.from === (query.from || null) &&
+    page.to === (query.to || null) &&
+    page.offset === query.offset;
+  const paired = audit.layers.find((row) => row.layer === draft.layer)?.comparison === "paired";
+  return (
+    <section className="framework-details" aria-label="逐对象校勘">
+      <h4>逐对象校勘</h4>
+      <form
+        className="framework-filter"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setQuery({ ...draft, offset: 0 });
+        }}
+      >
+        <label>
+          结构层{" "}
+          <select
+            value={draft.layer}
+            onChange={(event) => setDraft({ ...draft, layer: event.target.value, kind: "" })}
+          >
+            {audit.layers.map((row) => (
+              <option key={row.layer} value={row.layer}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {paired && (
+          <label>
+            校勘结果{" "}
+            <select value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value })}>
+              <option value="">全部</option>
+              {Object.entries(labels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          展示开始{" "}
+          <input
+            type="date"
+            value={draft.from}
+            max={draft.to || audit.asOf}
+            onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+          />
+        </label>
+        <label>
+          展示截止{" "}
+          <input
+            type="date"
+            value={draft.to}
+            min={draft.from || undefined}
+            max={audit.asOf}
+            onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+          />
+        </label>
+        <button type="submit">查询对象</button>
+      </form>
+      {query && (
+        <p>
+          {audit.layers.find((row) => row.layer === query.layer)?.label} ·{" "}
+          {query.kind ? labels[query.kind] : "全部"} · 与 {query.from || audit.input.firstBar} 至{" "}
+          {query.to || audit.asOf} 相交的结构
+        </p>
+      )}
+      {view.loading && <p role="status">正在读取校勘对象…</p>}
+      {view.error && (
+        <p role="alert">
+          {view.error}{" "}
+          <button type="button" onClick={view.refresh}>
+            重试
+          </button>
+        </p>
+      )}
+      {verified && (
+        <>
+          <AuditPageRows page={page} />
+          {(page.offset > 0 || page.nextOffset !== null) && (
+            <nav aria-label="校勘对象分页">
+              <button
+                type="button"
+                disabled={!page.offset}
+                onClick={() => setQuery({ ...query, offset: Math.max(0, page.offset - pageSize) })}
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                disabled={page.nextOffset === null}
+                onClick={() => {
+                  if (page.nextOffset !== null) setQuery({ ...query, offset: page.nextOffset });
+                }}
+              >
+                下一页
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+      {page && !verified && <p role="alert">返回的对象与当前校勘条件或冻结输入不一致，请重新校勘。</p>}
+    </section>
+  );
+}
+
 export function ChanlunAudit({ path, stateId, asOf }: { path: string; stateId: string; asOf: string }) {
   const [started, setStarted] = useState(false);
-  const view = useMonitorSnapshot<RuleAudit>(started ? path : null, false);
+  const [libraryVersion, setLibraryVersion] = useState("");
+  const view = useMonitorSnapshot<RuleAudit>(
+    started ? path + (libraryVersion ? "&libraryVersion=" + encodeURIComponent(libraryVersion) : "") : null,
+    false,
+  );
   return (
     <section className="framework-details" aria-label="缠论规则校勘">
       <h4>缠论规则校勘</h4>
@@ -242,8 +484,32 @@ export function ChanlunAudit({ path, stateId, asOf }: { path: string; stateId: s
       </button>
       {view.error && <p role="alert">{view.error}</p>}
       {view.data &&
-        (view.data.stateId === stateId && view.data.asOf === asOf ? (
-          <AuditResults audit={view.data} />
+        (view.data.stateId === stateId &&
+        view.data.asOf === asOf &&
+        (!libraryVersion || view.data.rules.library === libraryVersion) ? (
+          <>
+            {view.data.libraryVersions && view.data.libraryVersions.length > 1 && (
+              <label>
+                对照的资料库版本{" "}
+                <select
+                  value={view.data.rules.library}
+                  onChange={(event) => setLibraryVersion(event.target.value)}
+                >
+                  {view.data.libraryVersions.map((version) => (
+                    <option key={version}>{version}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <AuditResults audit={view.data} />
+            <AuditObjectBrowser
+              key={[view.data.stateId, view.data.asOf, view.data.rules.library, view.data.auditVersion].join(
+                "/",
+              )}
+              path={path}
+              audit={view.data}
+            />
+          </>
         ) : (
           <p role="alert">校勘结果与所选观察不一致。</p>
         ))}

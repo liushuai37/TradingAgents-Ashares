@@ -60,6 +60,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#position-risk">15. 分策略持仓的止盈止损监控</a></li>
 <li><a href="#research-exits">16. 持仓的动态研究退出条件</a></li>
 <li><a href="#audit-disclosures">17. 持仓股的财务审计披露</a></li>
+<li><a href="#chanlun-window">18. 工行结构图与计算版本校勘</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -752,6 +753,18 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p><a href="http://127.0.0.1:8000/#view=portfolio&amp;panel=risk&amp;section=disclosures&amp;mode=tushare&amp;symbol=601398.SH">打开工行持仓审计披露</a> · <a href="https://tushare.pro/document/2?doc_id=80">核对 TuShare 的公告日期及原始字段</a></p>
 </section>
 <a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="chanlun-window"><h2 id="chanlun-window">18. 工行结构图与计算版本校勘</h2>
+<p>工商银行 A 组从上市日 2006-10-27 起算，观察日为 2026-12-02，共 4,863 根后复权日线。将显示范围裁至 2025-12-31 至 2026-12-02，会看到其中 222 根。结构可以在显示窗口以前形成并延伸至窗口内。</p>
+<div class="table-scroll" role="region" aria-label="工行 222 根日线内相交的严格结构" tabindex="0"><table>
+<thead><tr><th scope="col">结构</th><th scope="col">区间内可核对的证据</th></tr></thead><tbody>
+<tr><th scope="row">笔</th><td>10 笔与展示区间相交。图上实线为已确认，虚线为形成中。</td></tr>
+<tr><th scope="row">笔级中枢</th><td>1 个。2025-07-30 开始，2025-12-23 确认，成员笔的末端延伸至 2026-09-02。核心 18.14924 至 19.37554，外围 17.101025 至 21.176805。</td></tr>
+<tr><th scope="row">笔级走势</th><td>1 个形成中的观察，构件区间为 2025-01-22 至 2026-09-02，最新观察日在 2026-10-12，方向待定。图顶横线表示走势证据所覆盖的交易日。</td></tr>
+<tr><th scope="row">严格线段及递归结构</th><td>该窗口内与日线相交的严格线段、线段级中枢及走势均为 0。</td></tr>
+</tbody></table></div>
+<p>包含 K 线和顶底分型在两套引擎共用同一计算实现。资料库规则 <code>chanlun-library-v2</code> 在递归时检查直接下级走势的方向交替、端点衔接和完成状态。旧版在 A 组将三个连续向上的 L1 走势提升为一个 L2 中枢及其候选走势。修正后保留 4 个 L1 中枢；冻结的 v1 研究报告、历史回放及起点对照仍可按原版复算。严格日线归档使用原有规则和版本。</p>
+<p><a href="http://127.0.0.1:8000/api/market-monitor/stocks/601398.SH/experiments/effa650e3a40bf2f785073be0a6341821a76587cae89dede8fe458747fe40be2/viewer/?variant=A&amp;window=custom&amp;from=2025-12-31&amp;to=2026-12-02&amp;object=center%3AL0%3Astroke%3A2025-07-30">查看该区间和中枢原始构件</a> · <a href="http://127.0.0.1:8000/#view=frameworks&amp;framework=chanlun&amp;symbol=601398.SH&amp;state=44d55e3fec728e610b88afd441fd089b6e8ec9f0052264a2d17cf9a5889c56d2">打开工行框架快照与校勘</a></p>
+</section>
 </main></div>
 </body>
 </html>

@@ -22,6 +22,10 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
         asOf, dataVersion: "frozen-data", ruleVersion: "test-rule" }] }));
     } else if (url.pathname.endsWith("/events")) {
       res.end(JSON.stringify({ stateId: id, asOf, events: [{ day: asOf }], nextAfter: null }));
+    } else if (url.pathname.endsWith("/audit/objects")) {
+      res.end(JSON.stringify({ stateId: id, asOf, symbol: "601398.SH", t0: "2006-10-27",
+        dataVersion: "frozen-data", ruleVersion: "test-rule", auditVersion: "v2", input:{digest:id}, rules: {library:"chanlun-library-v1"},
+        layer:"strokeCenters", kind:null, from:asOf, to:null, offset:4, total:4, nextOffset:null, items:[] }));
     } else if (url.pathname.endsWith("/audit")) {
       res.end(JSON.stringify({ stateId: id, asOf, symbol: "601398.SH", t0: "2006-10-27",
         dataVersion: "frozen-data", ruleVersion: "test-rule", auditVersion: "v1",
@@ -62,6 +66,15 @@ test("framework MCP calls preserve the selected stock, state, and as-of day", as
       `/api/research/frameworks/chanlun/states/${id}/events?asOf=2026-12-02&after=2026-12-01&limit=5`,
       `/api/research/frameworks/chanlun/states/${id}/audit?asOf=2026-12-02&limit=1`,
     ]);
+    const filters = {stateId:id,asOf,libraryVersion:"chanlun-library-v1",auditVersion:"v2",inputDigest:id,
+      objects:{layer:"strokeCenters",from:asOf,offset:4}};
+    const paged = await client.callTool({name:"query_framework_audit",arguments:filters});
+    assert.equal(paged.structuredContent?.total,4);
+    assert.match(requests.at(-1)!,/\/audit\/objects\?asOf=2026-12-02&libraryVersion=chanlun-library-v1&layer=strokeCenters&from=2026-12-02&offset=4$/);
+    for (const bad of [{libraryVersion:"chanlun-library-v2"}, {auditVersion:"v1"}, {inputDigest:"f".repeat(64)},
+      {asOf:"2026-11-30"}, {objects:{...filters.objects,offset:2}}]) {
+      assert.equal((await client.callTool({name:"query_framework_audit",arguments:{...filters,...bad}})).isError,true);
+    }
     const missing = await client.callTool({ name: "query_framework_state",
       arguments: { framework: "chanlun", stateId: id, asOf } });
     assert.equal(missing.isError, true);

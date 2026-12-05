@@ -67,6 +67,22 @@ details.monitor-panel > summary {
 .framework-geometry select {
   max-width: 100%;
 }
+.framework-plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 0;
+  list-style: none;
+}
+.framework-plot-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.framework-plot-legend span {
+  width: 14px;
+  height: 3px;
+}
 .framework-pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));

@@ -1,6 +1,8 @@
 """A04 feature sequences. Library 05 requires adjudicated examples before strict certification."""
 from dataclasses import dataclass
 
+from market_research.price_intervals import three_way_overlap
+
 from .geometry import PriceInterval
 
 RULE = "A04-feature-v1-experimental"
@@ -62,7 +64,9 @@ class _Features:
 
 def _seed(strokes, start):
     triple = strokes[start:start + 3]
-    return len(triple) == 3 and max(s["low"] for s in triple) <= min(s["high"] for s in triple)
+    return len(triple) == 3 and three_way_overlap(
+        *((s["low"], s["high"]) for s in triple), allow_point=True
+    ) is not None
 
 
 def _record(strokes, start, last_owned, seen, available, boundary, status, reason, reverse=None):

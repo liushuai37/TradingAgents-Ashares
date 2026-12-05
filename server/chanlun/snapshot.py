@@ -4,7 +4,7 @@ import json
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
-from . import Bar, analyze
+from . import Bar, RULE_VERSION, analyze
 from .rules import RULES
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -42,9 +42,9 @@ def snapshot_inputs(series: dict, day: date, captured_at: datetime | None = None
                       as_of=cutoff, data_version=hashlib.sha256(body.encode()).hexdigest())
 
 
-def daily_snapshot(series: dict, day: date, captured_at: datetime | None = None) -> dict:
+def daily_snapshot(series: dict, day: date, captured_at: datetime | None = None, *, rule_version=RULE_VERSION) -> dict:
     bars, context = snapshot_inputs(series, day, captured_at)
-    result = analyze(bars, **context)
+    result = analyze(bars, **context, rule_version=rule_version)
     result.update(evidence_ids=[series["evidence"]], source=series.get("source"),
                   rule_references=RULES,
                   availability_basis="冻结日线按上海交易日 15:00 收盘回放，原始快照未提供逐条供应商发布时间。")

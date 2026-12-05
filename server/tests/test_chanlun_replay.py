@@ -36,3 +36,12 @@ class LibraryReplayTest(unittest.TestCase):
         self.assertTrue(any(e["group"] == "fractals" and e["status"] == "candidate" for e in top[3]))
         self.assertTrue(any(e["group"] == "fractals" and e["action"] == "confirmed" for e in top[4]))
         self.assertEqual(frozen["details"]["snapshot"]["validation"]["upper_levels"], "experimental")
+
+    def test_earlier_review_replays_a_saved_v1_method(self):
+        from server.chanlun.engine import LEGACY_RULE_VERSION
+        from server.review_calculations import _replay_methods
+        frozen = method_result(daily_snapshot(self.series, date(2026, 1, 6), rule_version=LEGACY_RULE_VERSION))
+        task = {"input": {"symbol": "SYNTH"}, "config": {"workflow": {"id": "chan-theory", "version": "2.0.0"}}}
+        evidence = {"series": [self.series], "extensions": [{"payload": frozen}]}
+        earlier, = _replay_methods(task, evidence, "2026-01-05")
+        self.assertEqual(earlier, method_result(daily_snapshot(self.series, date(2026, 1, 5), rule_version=LEGACY_RULE_VERSION)))

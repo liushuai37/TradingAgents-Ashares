@@ -30,7 +30,7 @@ const signal = new AbortController().signal;
 
 test("Library S01 projections share the frozen series, timestamps and evidence contract", async () => {
   const full = await analyzeChan(series, series.asOf!, signal);
-  assert.equal(full.details.rule_version, "chanlun-library-v1");
+  assert.equal(full.details.rule_version, "chanlun-library-v2");
   assert.deepEqual(full.overlays, [
     {
       id: "fx:top:e1/2026-01-05",

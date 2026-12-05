@@ -117,11 +117,12 @@ class SignalTests(unittest.TestCase):
                 self.assertIn(point, then["signals"])
                 self.assertTrue(all(bars[int(raw)].available_at <= point["confirmed_at"]
                                     for raw in point["evidence_ids"]))
-        bars = synthetic_bars(2, 430)
+        bars = synthetic_bars(4, 430)
         snap = analyze(bars, as_of=bars[-1].ts, **cfg)
         level2 = next(z for z in snap["centers"] if z["structural_level"] == 2)
         members = {r["id"]: r for r in snap["moves"]}
         self.assertTrue(all(members[k]["status"] == "confirmed" for k in level2["member_ids"]))
+        self.assertEqual([members[k]["direction"] for k in level2["seed_ids"]], ["down", "up", "down"])
 
     def test_interval_nesting_requires_a_member_path_matching_side_and_as_of(self):
         segments = children([8, 16, 11, 20])

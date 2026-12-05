@@ -42,6 +42,12 @@ S01 的 6 根输入区间形成 5 根合并 K 线。第二根合并区间的低�
 
 ## 在同一份工行归档上校勘两套规则
 
+归档中的严格日线保留原有规则，资料库计算可选择两个版本。下表记录 <code>chanlun-library-v1</code> 的历史结果。新版 <code>chanlun-library-v2</code> 要求递归的三个直接下级走势方向交替且端点衔接。A 组原先参与 L2 构造的三个已完成 L1 走势方向均向上，端点的后复权价格依次为 3.250、4.365126、8.140032、10.345120。新版 A 组保留 27 条线段、4 个 L1 中枢和 4 个 L1 走势。B 至 E 组的中枢及走势数量与旧版相同。
+
+两套引擎共用包含处理、极值来源及分型枚举，还共用三个价格区间的交集计算。严格规则要求非零宽度，资料库规则允许单点交集。笔的封存时机、线段边界和走势的完成判据仍分别标注。控制台读取既有报告时按原版核对快照、历史修订和起点对照。五组日线已校核包含 K 线及分型；另用工行 2026-12-02 的 240 根冻结分钟线逐个截止点核验，共得到 48 组合并 K 线、31 个分型。[结构窗口与分层实例](market-data-service-architecture.html#chanlun-window)
+
+旧版兼容另用改动前的提交 `cf29a3c` 独立复算。对每组冻结 OHLC 使用相同的规则、交易日、价格口径和版本，按键排序后比对整份计算结果的 SHA-256。A 至 E 五个期末快照，以及 A 组截至 2025-12-31 的 4,642 根日线快照全部一致。A 组期末旧版完整对象摘要为 `db7e8d01d6bce0ff43a64c81451d4de53317bb9a752cd260d9f99855cd284af9`。
+
 选择工商银行的已发布缠论状态和观察日后，可以核对严格引擎 `chan-l0-strict/1` 与资料库引擎 `chanlun-library-v1`。两套实现读取同一组 T0、T1 和同一份冻结后复权 OHLC。严格侧另与归档中的包含 K 线、分型、笔、特征序列、段、中枢、走势和关系逐对象核对。响应包含规则版本、行情摘要和分层结果。
 
 下表是 A 组自 2006-10-27 至 2026-12-02 的 4,863 根日线结果。冻结数据版本为 `63a51c05a5efc8672d99f6bfa219b545934cfaa6ae85dc94c38b5e8c22685a27`。
@@ -63,7 +69,7 @@ S01 的 6 根输入区间形成 5 根合并 K 线。第二根合并区间的低�
 $rootUrl = 'http://127.0.0.1:8000/api/research/frameworks/chanlun/states'
 $states = (Invoke-RestMethod "$rootUrl`?symbol=601398.SH").states
 $state = $states | Where-Object { $_.variant -eq 'A' -and $_.dataVersion -eq '63a51c05a5efc8672d99f6bfa219b545934cfaa6ae85dc94c38b5e8c22685a27' } | Select-Object -First 1
-$audit = Invoke-RestMethod "$rootUrl/$($state.stateId)/audit?asOf=2026-12-02&limit=3"
+$audit = Invoke-RestMethod "$rootUrl/$($state.stateId)/audit?asOf=2026-12-02&limit=3&libraryVersion=chanlun-library-v1"
 $audit.layers | Select-Object label,strictCount,libraryCount,equal,changed,strictOnly,libraryOnly
 ```
 

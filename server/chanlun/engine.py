@@ -7,17 +7,21 @@ from .geometry import geometry
 from .macd import macd
 from .strokes import build_strokes
 from .segments import build_segments
-from .centers import hierarchy
+from . import centers
 from .signals import evaluate_signals
 
-RULE_VERSION = "chanlun-library-v1"
+LEGACY_RULE_VERSION = "chanlun-library-v1"
+RULE_VERSION = "chanlun-library-v2"
+SUPPORTED_RULE_VERSIONS = (LEGACY_RULE_VERSION, RULE_VERSION)
 
 
 def analyze(bars: Iterable[Bar], *, symbol: str, period: str, price_basis: str,
-            as_of: datetime, data_version: str) -> dict:
+            as_of: datetime, data_version: str, rule_version: str = RULE_VERSION) -> dict:
     """Recompute one frozen, single-basis series at the requested evidence cutoff."""
     if as_of.utcoffset() is None or not all((symbol, period, price_basis, data_version)):
         raise ValueError("请提供标的、周期、价格口径、数据版本及带时区的截止时间。")
+    if rule_version not in SUPPORTED_RULE_VERSIONS:
+        raise ValueError(f"不支持的缠论资料库规则版本 {rule_version}")
     by_time = {}
     ids = set()
     for bar in bars:
@@ -38,10 +42,10 @@ def analyze(bars: Iterable[Bar], *, symbol: str, period: str, price_basis: str,
         indicators.append({"ts": bar.ts, "available_at": available_at, "raw_id": bar.id, **values})
     strokes, stroke_events = build_strokes(structure["fractals"])
     segments, segment_events = build_segments(strokes)
-    levels = hierarchy(segments)
+    levels = centers.hierarchy(segments, rule_version=centers.LEGACY_RULE if rule_version == LEGACY_RULE_VERSION else centers.RULE)
     observations = evaluate_signals(segments, levels, indicators)
     return {
-        "schema_version": "2", "rule_version": RULE_VERSION, "data_version": data_version,
+        "schema_version": "2", "rule_version": rule_version, "data_version": data_version,
         "symbol": symbol, "period": period, "price_basis": price_basis, "structural_level": 0,
         "as_of": as_of, "bar_count": len(visible), **structure, "macd": indicators,
         "strokes": strokes, "segments": segments, **levels, **observations,

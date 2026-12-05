@@ -93,13 +93,41 @@ server.registerTool("query_framework_events", {
   }
   return result;
 });
-const audit = z.looseObject({ ...identity, auditVersion: z.string(), layers: z.array(z.looseObject({
-  layer: z.string(), comparison: z.string(),
-})) });
+const auditKind = z.enum(["equal", "changed", "strictOnly", "libraryOnly"]);
+const auditLayer = z.enum(["merged", "fractals", "strokes", "segments", "centers", "moves", "strokeCenters", "strokeMoves"]);
+const auditFilter = z.strictObject({ layer: auditLayer, kind: auditKind.optional(), from: day.optional(), to: day.optional(),
+  offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() });
+const auditObject = z.looseObject({ id: z.string(), start: day, end: day, level: z.int(), status: z.string() });
+const audit = z.looseObject({ ...identity, auditVersion: z.string(),
+  layers: z.array(z.looseObject({ layer: z.string(), comparison: z.string() })).optional(),
+  items: z.array(z.object({ kind: auditKind, strict: auditObject.nullable(), library: auditObject.nullable(),
+    matchedBy: z.array(z.string()), differences: z.array(z.string()) })).optional(),
+});
 server.registerTool("query_framework_audit", {
-  description: "在同一份冻结行情和观察日比较缠论严格规则与程序库规则，返回结构差异与确认时点样例。",
-  inputSchema: z.strictObject({ stateId, asOf: day, limit: z.int().min(1).max(10).optional() }),
+  description: "在同一冻结行情与观察日校勘两套缠论规则。默认返回各层摘要。objects 按层、类别和与结构相交的日期分页，保留计算起点 T0。翻页时传回摘要的 libraryVersion（rules.library）、inputDigest（input.digest）、auditVersion 和下一页 offset。",
+  inputSchema: z.strictObject({ stateId, asOf: day, limit: z.int().min(1).max(10).optional(),
+    libraryVersion: z.string().min(1).max(64).optional(), inputDigest: stateId.optional(),
+    auditVersion: z.string().min(1).max(64).optional(), objects: auditFilter.optional() }),
   outputSchema: audit, annotations,
-}, (args, {signal}) => read(audit, `/chanlun/states/${args.stateId}/audit`,
-  {asOf: args.asOf, limit: String(args.limit ?? 3)}, signal));
+}, async (args, {signal}) => {
+  const path = `/chanlun/states/${args.stateId}/audit`;
+  const filter = args.objects;
+  const params: Record<string, string> = {asOf: args.asOf};
+  if (args.libraryVersion) params.libraryVersion = args.libraryVersion;
+  if (filter) {
+    for (const [key, value] of Object.entries(filter)) if (value !== undefined) params[key] = String(value);
+  } else params.limit = String(args.limit ?? 3);
+  const result = await read(audit, filter ? path + "/objects" : path, params, signal);
+  const value = result.structuredContent;
+  if (args.libraryVersion && z.object({library: z.string()}).parse(value.rules).library !== args.libraryVersion)
+    throw new Error("返回的资料库规则与指定版本不一致。");
+  if ((args.auditVersion && args.auditVersion !== value.auditVersion) ||
+      (args.inputDigest && z.object({digest: stateId}).parse(value.input).digest !== args.inputDigest))
+    throw new Error("校勘版本或冻结行情摘要与指定值不一致。");
+  if (value.stateId !== args.stateId || value.asOf !== args.asOf || (filter
+    ? (!value.items || value.layer !== filter.layer || value.kind !== (filter.kind ?? null) ||
+      value.from !== (filter.from ?? null) || value.to !== (filter.to ?? null) || value.offset !== (filter.offset ?? 0))
+    : !value.layers)) throw new Error("校勘结果与要求的观察或对象范围不符。");
+  return result;
+});
 await server.connect(new StdioServerTransport());

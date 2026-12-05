@@ -73,7 +73,7 @@ def check_extension(base: History, extra: History):
                     raise ValueError(f"{day} 两份行情的成交量或复权因子冲突，无法拼接。")
 
 
-def _panel(base: History, start: str, extra: History | None = None):
+def _panel(base: History, start: str, extra: History | None = None, *, rule_version):
     first = min(base.bars)
     sources = [base.info()]
     rows = {}
@@ -99,12 +99,13 @@ def _panel(base: History, start: str, extra: History | None = None):
         version = base.context["data_version"]
     else:
         version = request_hash({"sources": sources, "start": actual_start, "end": max(rows)}, None)
-    result = analyze(bars, **{**base.context, "data_version": version})
+    result = analyze(bars, **{**base.context, "data_version": version}, rule_version=rule_version)
     return {"start": actual_start, "end": max(rows), "bars": list(rows.values()), "dataVersion": version,
             "sources": sources, "chart_layers": chart_layers(result), "coverage": result["coverage"]}
 
 
-def compare(base: History, mode: str, start: date, baseline_start: date | None, extra: History | None):
+def compare(base: History, mode: str, start: date, baseline_start: date | None, extra: History | None,
+            *, rule_version=RULE_VERSION):
     first = min(base.bars)
     anchor = baseline_start.isoformat() if baseline_start else first
     requested = start.isoformat()
@@ -116,14 +117,14 @@ def compare(base: History, mode: str, start: date, baseline_start: date | None, 
         check_extension(base, extra)
     if requested < (min(extra.bars) if extra else first):
         raise ValueError("所选起始日早于可用行情，请选择覆盖更早交易日的同源冻结证据。")
-    baseline = _panel(base, anchor)
-    comparison = _panel(base, requested, extra)
+    baseline = _panel(base, anchor, rule_version=rule_version)
+    comparison = _panel(base, requested, extra, rule_version=rule_version)
     if mode == "expand" and comparison["start"] >= baseline["start"]:
         raise ValueError("扩大范围须比基准图多包含至少一个更早的交易日。")
     if mode == "start" and comparison["start"] <= baseline["start"]:
         raise ValueError("调整起始点须从基准之后的另一根日线开始。")
     common_start = max(baseline["start"], comparison["start"])
     return {"mode": mode, "asOf": base.context["as_of"].date().isoformat(), "symbol": base.series["symbol"],
-            "priceBasis": base.series["priceBasis"], "ruleVersion": RULE_VERSION, "baseline": baseline,
+            "priceBasis": base.series["priceBasis"], "ruleVersion": rule_version, "baseline": baseline,
             "comparison": comparison, "commonStart": common_start, "commonEnd": baseline["end"],
             "diff": structure_diff(baseline["chart_layers"], comparison["chart_layers"], common_start)}

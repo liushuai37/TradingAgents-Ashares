@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.chanlun.domain import Bar
-from server.chanlun.engine import RULE_VERSION, analyze
+from server.chanlun.engine import SUPPORTED_RULE_VERSIONS, analyze
 
 GROUPS = ("strokes", "segments")
 
@@ -102,7 +102,7 @@ def validate(path):
     required = ("source_lesson", "source_url", "figure", "instrument", "period", "adjustment",
                 "bars_file", "raw_data_hash", "rule_version", "checkpoints")
     missing = [k for k in required if not case.get(k)]
-    if case.get("rule_version") and case["rule_version"] != RULE_VERSION:
+    if case.get("rule_version") and case["rule_version"] not in SUPPORTED_RULE_VERSIONS:
         raise ValueError("当前引擎版本与案例声明不一致")
     files = case.get("annotations", [])
     if len(files) < 2 or missing:
@@ -126,13 +126,13 @@ def validate(path):
     frames = []
     for at in sorted(times):
         snap = analyze(bars, symbol=case["instrument"], period=case["period"], price_basis=case["adjustment"],
-                       data_version=case["raw_data_hash"], as_of=at)
+                       data_version=case["raw_data_hash"], as_of=at, rule_version=case["rule_version"])
         actual = row_map(({**r, "group": k} for k in GROUPS for r in snap[k]), at)
         frames.append({"as_of": at.isoformat(), **compare(left[at], right[at], actual)})
     disputed = any(f["disputed"] for f in frames)
     mismatched = any(f["mismatches"] for f in frames)
     status = "disputed" if disputed else "mismatch" if mismatched else "matched"
-    return {**base, "status": status, "rule_version": RULE_VERSION, "raw_data_hash": case["raw_data_hash"],
+    return {**base, "status": status, "rule_version": case["rule_version"], "raw_data_hash": case["raw_data_hash"],
             "reviewers": [a, b], "checkpoints": frames}
 
 

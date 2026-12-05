@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from .price_intervals import fractal_kind, included_bounds, initial_direction, interval_direction
+from .price_intervals import MergedSpan, fractal_points, interval_direction, merged_spans, three_way_overlap
 
 RULE_VERSION = "chan-l0-strict/1"
 
@@ -38,80 +38,33 @@ def _record(kind, identity, direction, start, end, seen, confirmed, children):
     }
 
 
-def _merged(bars, issues):
-    # A leading nested chain has no previous direction. Use the first observable
-    # strictly moving adjacent raw pair and release buffered data only then.
-    initial = initial_direction(bars)
-    if initial is None:
-        if bars:
-            issues.append(
-                {"code": "awaiting_initial_direction", "start": bars[0].date, "end": bars[-1].date}
-            )
-        return []
-
-    i, direction = initial
-    return _merge_tail([], bars, "up" if direction == 1 else "down", bars[i].date)
-
-
-def _merge_tail(groups, bars, direction, initialized):
-    for bar in bars:
-        if groups:
-            prev = groups[-1]
-            movement = _relation(prev["high"], prev["low"], bar.high, bar.low)
-            if movement is None:
-                bounds = included_bounds(prev["low"], prev["high"], bar.low, bar.high,
-                                         1 if direction == "up" else -1)
-                for field, selected in zip(("low", "high"), bounds, strict=True):
-                    if selected != prev[field]:
-                        prev[field] = selected
-                        prev[field + "_at"] = bar.date
-                prev["end"] = prev["raw_end"] = bar.date
-                prev["children"].append(bar.date)
-                continue
-            direction = movement
-            prev.update(status="confirmed", confirmed_at=max(initialized, bar.date))
-        group = _record(
-            "merged",
-            bar.date,
-            direction,
-            bar.date,
-            bar.date,
-            max(initialized, bar.date),
-            None,
-            [bar.date],
-        )
-        group.update(high=bar.high, low=bar.low, high_at=bar.date, low_at=bar.date)
-        groups.append(group)
-    return groups
+def _merged_record(bars, span, initialized):
+    first, last = bars[span.first].date, bars[span.last].date
+    low, high = bars[span.low_source], bars[span.high_source]
+    seal = span.sealed_by(len(bars))
+    record = _record(
+        "merged", first, "up" if span.direction == 1 else "down", first, last,
+        bars[max(initialized, span.first)].date,
+        bars[max(initialized, seal)].date if seal is not None else None,
+        [bars[i].date for i in range(span.first, span.last + 1)],
+    )
+    record.update(high=high.high, low=low.low, high_at=high.date, low_at=low.date)
+    return record
 
 
-def _fractals(groups):
+def _fractals(bars, spans, groups):
     found = []
-    for index, (left, mid, right) in enumerate(
-        zip(groups, groups[1:], groups[2:], strict=False), 1
-    ):
-        kind = fractal_kind(left["low"], left["high"], mid["low"], mid["high"],
-                            right["low"], right["high"])
-        if kind is None:
-            continue
-        side = "high" if kind == "top" else "low"
-        pivot = mid[side + "_at"]
+    for index, kind, origin in fractal_points(bars, spans):
+        left, mid, right = groups[index - 1:index + 2]
+        pivot = bars[origin]
         f = _record(
-            "fractal",
-            mid["start"],
-            kind,
-            pivot,
-            pivot,
-            right["first_seen_at"],
-            right["confirmed_at"],
+            "fractal", mid["start"], kind, pivot.date, pivot.date,
+            right["first_seen_at"], right["confirmed_at"],
             [left["id"], mid["id"], right["id"]],
         )
         f.update(
-            price=mid[side],
-            high=mid["high"],
-            low=mid["low"],
-            raw_start=left["start"],
-            raw_end=right["end"],
+            price=pivot.high if kind == "top" else pivot.low,
+            high=mid["high"], low=mid["low"], raw_start=left["start"], raw_end=right["end"],
             center_index=index,
         )
         found.append(f)
@@ -217,8 +170,7 @@ def _bounds(stroke):
 
 
 def _seed(strokes):
-    intervals = [_bounds(s) for s in strokes]
-    return len(intervals) == 3 and max(x[0] for x in intervals) < min(x[1] for x in intervals)
+    return len(strokes) == 3 and three_way_overlap(*map(_bounds, strokes), allow_point=False) is not None
 
 
 def _first_break(strokes, pivot, gate, features, issues):
@@ -555,12 +507,11 @@ def analyze_minute_geometry(bars: Sequence[PriceBar], *, previous_bars=(), previ
         for group in previous_groups:
             if group["end"] > end:
                 break
-            groups.append({**group, "children": list(group["children"]),
-                           "high": Decimal(group["high"]), "low": Decimal(group["low"])})
+            groups.append(group)
     return _geometry(bars, groups)
 
 
-def _geometry(bars, groups=None):
+def _geometry(bars, previous_groups=()):
     dates = {}
     for i, bar in enumerate(bars):
         if i and bars[i - 1].date >= bar.date:
@@ -569,13 +520,13 @@ def _geometry(bars, groups=None):
             raise ValueError(f"invalid price range on {bar.date}")
         dates[bar.date] = i
     issues = []
-    if groups:
-        last = groups[-1]
-        last.update(status="forming", confirmed_at=None)
-        groups = _merge_tail(groups, bars[dates[last["end"]] + 1:], last["direction"], groups[0]["first_seen_at"])
-    else:
-        groups = _merged(bars, issues)
-    fractals = _fractals(groups)
+    prefix = [MergedSpan(dates[g["start"]], dates[g["end"]], dates[g["low_at"]], dates[g["high_at"]],
+                         1 if g["direction"] == "up" else -1) for g in previous_groups]
+    initialized, spans = merged_spans(bars, prefix=prefix)
+    if bars and initialized is None:
+        issues.append({"code": "awaiting_initial_direction", "start": bars[0].date, "end": bars[-1].date})
+    groups = [_merged_record(bars, span, initialized) for span in spans]
+    fractals = _fractals(bars, spans, groups)
     chains, active_chain = _strokes(fractals, bars, dates, groups, issues)
     segments, features, strokes = [], [], []
     for chain in chains:
