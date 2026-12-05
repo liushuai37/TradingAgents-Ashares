@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>工商银行 · 结构实验</title>
+<title>日线结构实验</title>
 <style>
 :root{font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#20342e;background:#f0f3ef}
 *{box-sizing:border-box}body{max-width:1520px;margin:auto;padding:28px}header,.controls,.legend,#links{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:22px}
@@ -10,12 +10,13 @@ h1{margin:0;font-size:1.9rem;letter-spacing:.02em}h2{font-size:1.1rem;margin:0 0
 .panel{background:white;border:1px solid #cbd7cf;border-radius:8px;padding:18px;margin:12px 0;min-width:0}.controls+.controls{margin-top:12px}
 .controls label{display:inline-flex;gap:5px;align-items:center}select,input,button{font:inherit;color:inherit;max-width:100%}select,input[type=date],button{border:1px solid #afc0b5;background:#fff;border-radius:5px;padding:4px 8px}button{cursor:pointer}button:hover,button:focus-visible{background:#e9f1ed}canvas{width:100%;height:420px;display:block;cursor:crosshair}
 .meta,.legend,#status{font-size:.9rem;color:#476157}.legend{margin:8px 0}.legend label{display:flex;align-items:center;gap:3px}.legend input{accent-color:var(--color)}[hidden]{display:none!important}
+.layer-key{display:inline-block;width:20px;border-top:2px solid var(--color);margin:0 2px}.layer-key.fractal{width:7px;height:7px;border:0;border-radius:50%;background:var(--color)}.layer-key.segment{border-top-width:4px}.layer-key.center{height:9px;border:2px solid var(--color);background:color-mix(in srgb,var(--color) 12%,white)}.layer-key.move{border-top-style:dashed}.layer-count{font-variant-numeric:tabular-nums}.scope-note{margin:6px 0 0;max-width:95ch}
 .grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}.grid .panel{margin:0}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:6px 9px;border-bottom:1px solid #e0e7e2;white-space:nowrap}td:first-child,th:first-child{text-align:left}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}#links{margin:8px 0;gap:5px}#detail{font-variant-numeric:tabular-nums}details{margin-top:10px}summary{cursor:pointer}select#object{width:100%}#facts{margin-top:9px}
 @media(max-width:760px){body{padding:12px}.panel{padding:12px}.grid{grid-template-columns:1fr}canvas{height:310px}}
 </style></head>
 <body>
-<header><div><h1>工商银行 · 结构实验</h1><span>601398.SH　/　日线　/　固定后复权</span></div><span id="status" role="status">读取实验记录…</span></header>
+<header><div><a id="back" href="/#view=monitor" hidden>返回个股监控</a><h1 id="heading">日线结构实验</h1><span id="sampling">日线　/　固定后复权</span></div><span id="status" role="status">读取实验记录…</span></header>
 <section class="panel">
 <div class="controls"><label>T0 实验组 <select id="variant"></select></label>
 <label>T1 观察 <select id="mode"><option value="final">期末快照</option><option value="replay">逐根回放（A 组）</option></select></label>
@@ -23,47 +24,105 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}#links{margin:8
 <div class="controls"><label>展示区间 <select id="window"><option value="100">最近 100 根</option><option value="250" selected>最近 250 根</option><option value="750">最近 750 根</option><option value="all">全部</option><option value="custom">自选日期</option></select></label>
 <label>起 <input id="from" type="date"></label><label>止 <input id="to" type="date"></label></div></section>
 <section class="panel"><div class="controls"><label>结构级别 <select id="level"></select></label><label>行情 <select id="basis"><option value="adjusted">原始 K 线 · 后复权</option><option value="raw">原始 K 线 · 不复权</option><option value="merged">包含处理 · 高低区间</option></select></label></div>
-<div id="toggles" class="legend"></div><canvas id="chart" aria-label="行情与结构图，下方可用列表选择可见结构"></canvas><div class="meta" id="range"></div></section>
-<div class="grid"><section class="panel"><h2>结构与下级构件</h2><select id="object" aria-label="选择结构"></select><div id="facts"></div><div id="links"></div><details><summary>结构记录</summary><pre id="detail"></pre></details></section>
+<div id="toggles" class="legend" aria-label="当前区间和级别的结构数量"></div><canvas id="chart" aria-label="行情与结构图，下方可用列表选择可见结构"></canvas><div class="meta" id="range"></div><p class="meta scope-note" id="structureScope"></p></section>
+<div class="grid"><section class="panel"><h2>结构与下级构件</h2><select id="object" aria-label="选择结构"></select><div id="facts"></div><a id="permalink" hidden>当前证据链接</a><div id="links"></div><details><summary>结构记录</summary><pre id="detail"></pre></details></section>
 <section class="panel"><h2>计算边界</h2><div id="boundary"></div><details><summary>算法版本与待核查项</summary><pre id="issues"></pre></details><details><summary>观察日逐层变化</summary><pre id="changes"></pre></details></section></div>
-<section class="panel"><h2>T0 共同区间对照</h2><label>实验组 <select id="pair"></select></label><span class="meta" id="common"></span><div class="tablewrap"><table><thead><tr><th>结构</th><th>左组</th><th>右组</th><th>匹配</th><th>交并比</th><th>最后差异结束日</th><th>相同尾部数量</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
+<section class="panel"><h2>T0 共同区间对照 · 严格规则</h2><label>实验组 <select id="pair"></select></label><span class="meta" id="common"></span><div class="tablewrap"><table><thead><tr><th>结构</th><th>左组</th><th>右组</th><th>匹配</th><th>交并比</th><th>最后差异结束日</th><th>相同尾部数量</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
 <script>
 "use strict";
 const el=id=>document.getElementById(id), option=(v,s)=>new Option(s,v);
-const layers={fractals:"分型",strokes:"笔",segments:"线段",centers:"中枢",moves:"走势"};
+const layers={
+  fractals:{label:"分型",kind:"fractal",color:"#a94286"},
+  strokes:{label:"笔",kind:"stroke",color:"#1a7192"},
+  segments:{label:"线段",kind:"segment",color:"#975627"},
+  strokeCenters:{label:"笔级中枢",kind:"center",color:"#057568",overlay:"centers"},
+  strokeMoves:{label:"笔级候选走势",kind:"move",color:"#97496b",overlay:"moves"},
+  centers:{label:"严格中枢（L1+）",kind:"center",color:"#315bba"},
+  moves:{label:"严格走势（L1+）",kind:"move",color:"#693485"}
+};
 const kinds={fractal:"分型",stroke:"笔",segment:"线段",center:"中枢",move:"走势",merged:"包含区间",feature:"特征元素",relation:"中枢关系"};
-const colors={fractal:"#a94286",stroke:"#1a7192",segment:"#975627",center:"#315bba",move:"#693485"};
 const statuses={forming:"形成中",confirmed:"已确认",invalidated:"已失效",revised:"已修订",interrupted:"链已中断",unresolved:"边界待定"};
 const directions={up:"向上",down:"向下",top:"顶",bottom:"底"};
 const types={range:"盘整候选",up:"上涨候选 ↑",down:"下跌候选 ↓",undetermined:"分类待定"};
 const stops={no_eligible_center:"尚无满足条件的中枢",move_completion_unverified:"走势完成边界待验证，递归暂停",unresolved_segment_boundary:"线段边界待裁决，递归暂停"};
-let report,obs,index,byDay,lastRequest=0,hits=[],selected;
-for(const [key,title] of Object.entries(layers)){
+let report,obs,index,byDay,records,lastRequest=0,hits=[],selected,observationPosition;
+for(const [key,layer] of Object.entries(layers)){
   const label=document.createElement("label"), input=document.createElement("input");
   input.type="checkbox";input.id="show-"+key;input.checked=true;input.onchange=draw;
-  label.style.setProperty("--color",colors[key.slice(0,-1)]);label.append(input,title);el("toggles").append(label);
+  const swatch=document.createElement("span"),count=document.createElement("span");
+  swatch.className="layer-key "+layer.kind;swatch.setAttribute("aria-hidden","true");
+  count.className="layer-count";count.id="count-"+key;count.textContent="…";
+  label.style.setProperty("--color",layer.color);
+  label.append(input,swatch,layer.label+" ",count);el("toggles").append(label);
 }
 async function json(url){const r=await fetch(url);if(!r.ok)throw Error(await r.text());return r.json()}
 function error(e){el("status").textContent=String(e)}
+function updatePermalink(id){
+  if(!observationPosition)return;
+  const params=new URLSearchParams(observationPosition);
+  if(id)params.set("object",id);
+  const preset=el("window").value;
+  if(preset!=="250")params.set("window",preset);
+  if(preset==="custom"){
+    params.set("from",el("from").value);
+    params.set("to",el("to").value);
+  }
+  if(el("basis").value!=="adjusted")params.set("basis",el("basis").value);
+  if(el("level").value!=="all")params.set("level",el("level").value);
+  const url=location.pathname+"?"+params;
+  if(location.pathname+location.search!==url)history.replaceState(null,"",url);
+  el("permalink").href=url;
+  el("permalink").hidden=!id;
+}
+function restorePosition(params){
+  const variant=params.get("variant")||"A",day=params.get("day");
+  const available=id=>Array.from(el("variant").options).some(option=>option.value===id);
+  if(!available(variant))throw Error("链接中的 T0 实验组没有结果");
+  el("variant").value=variant;
+  if(day!==null){
+    const position=report.days.indexOf(day);
+    if(position<0||variant!=="A")throw Error("链接中的 T1 不在该组的逐根回放范围内");
+    const finalVariant=params.get("finalVariant");
+    if(available(finalVariant))el("variant").value=finalVariant;
+    el("mode").value="replay";
+    el("day").value=position;
+  }
+  for(const id of ["window","basis"]){
+    const value=params.get(id);
+    if(Array.from(el(id).options).some(option=>option.value===value))el(id).value=value;
+  }
+  if(el("window").value==="custom"){
+    el("from").value=params.get("from")||"";
+    el("to").value=params.get("to")||"";
+  }
+}
 function comparison(){
   const d=report.comparisons[el("pair").value];el("comparison").replaceChildren();
   el("common").textContent=d?"　期末对照　"+d.common_start+" — "+report.t1_bar+"（固定截止日）":"无可比较的实验组";
   if(!d)return;
-  for(const [k,n] of Object.entries(layers)){
+  for(const [k,layer] of Object.entries(layers)){
+    if(layer.overlay)continue;
     const s=d[k],tr=document.createElement("tr");
-    for(const v of [n,s.left,s.right,s.matched,s.jaccard==null?"无样本":s.jaccard.toFixed(3),s.last_mismatch_end||"—",s.matching_tail_count]){
+    for(const v of [layer.label,s.left,s.right,s.matched,s.jaccard==null?"无样本":s.jaccard.toFixed(3),s.last_mismatch_end||"—",s.matching_tail_count]){
       const td=document.createElement("td");td.textContent=v;tr.append(td)
     }el("comparison").append(tr)
   }
 }
 function title(o){
   if(!o.kind)return "原始 K 线 · "+o.date;
-  const name="L"+o.level+" "+(kinds[o.kind]||o.kind);
-  return [name,types[o.classification]||directions[o.direction],o.start,o.end!==o.start?"— "+o.end:"",statuses[o.status]].filter(Boolean).join(" ");
+  const scope=o.basis==="stroke"?"笔级":(o.level>0?"严格 L":"L")+o.level+" ";
+  const name=scope+(kinds[o.kind]||o.kind);
+  if(o.kind==="relation"){
+    const relations={newborn:"新生",expansion:"扩张 · 核心分离、外围重叠",review_core_overlap:"核心重叠待复核"};
+    return [name,relations[o.relation],directions[o.direction],o.observed_at].filter(Boolean).join(" ");
+  }
+  const description=o.kind==="center"?null:types[o.classification]||directions[o.direction];
+  return [name,description,o.start,o.end!==o.start?"— "+o.end:"",statuses[o.status]].filter(Boolean).join(" ");
 }
 function inspect(id){
   const o=index.get(id);if(!o)return;
   selected=id;const selector=el("object");
+  updatePermalink(id);
   if(!Array.from(selector.options).some(x=>x.value===id))selector.add(option(id,title(o)));
   selector.value=id;
   const confirmed=o.confirmed_at?"确认 "+o.confirmed_at:null;
@@ -71,6 +130,10 @@ function inspect(id){
   el("facts").textContent=[title(o),confirmed,core].filter(Boolean).join("　");
   el("detail").textContent=JSON.stringify(o,null,2);el("links").replaceChildren();
   const keys=new Set([...(o.children||[]),...(o.closure_evidence||[]),...(o.evidence||[])]);
+  if(o.kind==="move"){
+    const relations=o.basis==="stroke"?obs.stroke_structure.relations:obs.relations;
+    for(const r of relations||[])if(r.children.every(child=>keys.has(child)))keys.add(r.id);
+  }
   for(const key of keys){
     if(!index.has(key))continue;
     const b=document.createElement("button");b.textContent=title(index.get(key));b.title=key;
@@ -86,7 +149,7 @@ function dateLimits(){
     el("to").value=last;
   }
 }
-async function refresh(){
+async function refresh(link){
   const seq=++lastRequest,replay=el("mode").value==="replay",d=Number(el("day").value);
   const variant=el("variant");
   if(replay&&!variant.disabled){variant.dataset.finalChoice=variant.value;variant.value="A"}
@@ -95,12 +158,27 @@ async function refresh(){
   el("prevDay").disabled=d<=0;el("nextDay").disabled=d>=report.days.length-1;
   const day=report.days[d],v=replay?"A":el("variant").value;
   el("dateOut").textContent=day||"";el("status").textContent="读取观察记录…";
-  const data=await json("/api/observation?variant="+v+(replay?"&day="+day:""));if(seq!==lastRequest)return;
+  const data=await json("api/observation?variant="+v+(replay?"&day="+day:""));if(seq!==lastRequest)return;
+  observationPosition={variant:v};
+  if(replay){
+    observationPosition.day=day;
+    if(variant.dataset.finalChoice!=="A")observationPosition.finalVariant=variant.dataset.finalChoice;
+  }
   obs=data;index=new Map(data.bars.map(b=>[b.date,b]));byDay=new Map(data.bars.map((b,i)=>[b.date,i]));
-  for(const k of ["merged","features","relations",...Object.keys(layers)])for(const o of data[k])index.set(o.id,o);
-  const prev=el("level").value;el("level").replaceChildren(option("all","全部"));
-  for(let i=0;i<=data.max_level;i++)el("level").add(option(String(i),"L"+i));
-  if(prev==="all"||prev!==""&&Number(prev)<=data.max_level)el("level").value=prev;
+  records={};
+  for(const [key,layer] of Object.entries(layers)){
+    records[key]=(layer.overlay?data.stroke_structure?.[layer.overlay]:data[key])||[];
+  }
+  for(const rows of [data.merged,data.features,data.relations,data.stroke_structure?.relations,...Object.values(records)]){
+    for(const o of rows||[])index.set(o.id,o);
+  }
+  const prev=link?.get("level")||el("level").value;el("level").replaceChildren(option("all","全部"));
+  el("level").add(option("0","L0 · 分型、笔、线段"));
+  if(data.stroke_structure)el("level").add(option("stroke","笔级 · 中枢与候选走势"));
+  for(let i=1;i<=Math.max(data.stroke_structure?1:0,data.max_level);i++){
+    el("level").add(option(String(i),"严格 L"+i+(i===1?" · 线段构造":"")));
+  }
+  if(Array.from(el("level").options).some(o=>o.value===prev))el("level").value=prev;
   el("status").textContent=v+" 组　T1 "+data.bars.at(-1).date+"　"+data.bars.length+" 根";
   const lastSegment=data.segments.filter(o=>o.status==="confirmed").at(-1);
   const lastStroke=data.strokes.filter(o=>o.status==="confirmed").at(-1);
@@ -109,28 +187,61 @@ async function refresh(){
     lastStroke?"最近已确认笔端点 "+lastStroke.end:null,
     pendingSegment?"线段边界"+(pendingSegment.status==="unresolved"?"待裁决":"形成中")+"，其候选区间止于 "+pendingSegment.end:null];
   const levelScope=data.active_max_level!=null?"，当前链 L"+data.active_max_level:"";
-  el("boundary").textContent="历史最高已构造 L"+data.max_level+levelScope+" · "+(stops[data.stop_reason]||data.stop_reason)+"。"+coverage.filter(Boolean).join("；")+"。";
-  el("issues").textContent=[report.geometry_version,report.morphology_version,...data.issues.map(x=>JSON.stringify(x))].filter(Boolean).join("\n");
+  el("boundary").textContent="严格规则历史最高已构造 L"+data.max_level+levelScope+" · "+(stops[data.stop_reason]||data.stop_reason)+"。"+coverage.filter(Boolean).join("；")+"。";
+  el("issues").textContent=[report.geometry_version,report.morphology_version,data.stroke_structure?.rule_version,...data.issues.map(x=>JSON.stringify(x))].filter(Boolean).join("\n");
   el("changes").textContent=data.changes?JSON.stringify(data.changes,null,2):"请选择逐根回放";
-  dateLimits();draw();
+  dateLimits();
+  const linkedId=link?.get("object");
+  if(linkedId&&!index.has(linkedId))throw Error("该观察日没有链接指定的证据对象");
+  draw(linkedId);
 }
-function draw(){
+function describeScope(scoped,basis,level,hasBars){
+  for(const k of Object.keys(layers))el("count-"+k).textContent=String(scoped[k].length);
+  if(!hasBars){
+    el("structureScope").textContent="所选区间内没有截至当前观察日可见的行情。";
+    return;
+  }
+  const notes=[];
+  if(basis==="raw")notes.push("当前显示未复权行情。结构在固定后复权坐标上计算，切换到后复权或包含区间可查看图层。");
+  if(level==="all"||level==="stroke"){
+    if(obs.stroke_structure){
+      notes.push("当前区间有 "+scoped.strokeCenters.length+" 个笔级中枢、"+scoped.strokeMoves.length+" 个笔级候选走势。笔级中枢核心取连续三笔的重叠区间，三笔均须已确认。");
+    }else{
+      notes.push("此观察记录未提供笔级中枢与候选走势。");
+    }
+  }
+  if(level==="all"||Number(level)>=1){
+    notes.push("当前区间有 "+scoped.centers.length+" 个严格中枢、"+scoped.moves.length+" 个严格走势。严格 L1 中枢由已确认线段构造。");
+    const pending=obs.segments.findLast(s=>s.chain_start===obs.active_chain_start&&s.status==="unresolved");
+    if(pending?.blocked_at)notes.push("当前笔链的线段边界于 "+pending.blocked_at+" 进入复核。");
+  }
+  el("structureScope").textContent=notes.join(" ");
+}
+function draw(requestedId){
   if(!obs)return;
   const basis=el("basis").value,level=el("level").value,requestedFrom=el("from").value,requestedTo=el("to").value;
   const bars=obs.bars.filter(b=>b.date>=requestedFrom&&b.date<=requestedTo);
+  const from=bars[0]?.date,to=bars.at(-1)?.date,span=o=>o.start<=to&&o.end>=from;
+  const scoped={};
+  for(const [k,layer] of Object.entries(layers)){
+    scoped[k]=bars.length?records[k].filter(o=>span(o)&&(level==="all"||(layer.overlay?level==="stroke":String(o.level)===level))):[];
+  }
+  describeScope(scoped,basis,level,bars.length>0);
   const c=el("chart"),g=c.getContext("2d"),w=c.clientWidth,h=c.clientHeight,ratio=window.devicePixelRatio||1;
   c.width=w*ratio;c.height=h*ratio;g.scale(ratio,ratio);hits=[];
   el("detail").textContent="";el("facts").textContent="";el("links").replaceChildren();el("object").replaceChildren();
   for(const k of Object.keys(layers))el("show-"+k).disabled=basis==="raw";
-  if(!bars.length){el("range").textContent="当前观察日的所选区间内没有可展示的 K 线";return}
-  const from=bars[0].date,to=bars.at(-1).date,span=o=>o.start<=to&&o.end>=from;
-  const rows=Object.keys(layers).flatMap(k=>basis!=="raw"&&el("show-"+k).checked?obs[k].filter(o=>span(o)&&(level==="all"||String(o.level)===level)):[]);
+  if(!bars.length){updatePermalink(null);el("range").textContent="当前观察日的所选区间内没有可展示的 K 线";return}
+  const visible=Object.keys(layers).filter(k=>basis!=="raw"&&el("show-"+k).checked);
+  const rows=visible.flatMap(k=>scoped[k]);
   const offset=byDay.get(from),step=(w-72)/bars.length,x=d=>54+(byDay.get(d)-offset+.5)*step;
   const field=k=>basis==="raw"?"raw_"+k:k;
   let lo=Infinity,hi=-Infinity;
   for(const b of bars){lo=Math.min(lo,+b[field("low")]);hi=Math.max(hi,+b[field("high")])}
   for(const o of rows)if(o.kind==="center"){lo=Math.min(lo,+o.dd);hi=Math.max(hi,+o.gg)}
-  const y=p=>h-30-(Number(p)-lo)/(hi-lo||1)*(h-68);
+  const moveLane=o=>o.basis==="stroke"?"笔级":"严格 L"+o.level;
+  const lanes=[...new Set(rows.filter(o=>o.kind==="move").map(moveLane))];
+  const y=p=>h-30-(Number(p)-lo)/(hi-lo||1)*(h-68-lanes.length*22);
   function line(a,b,d,e){g.beginPath();g.moveTo(a,b);g.lineTo(d,e);g.stroke()}
   function hitBox(a,b,d,e,id){hits.push({id,dist:(px,py)=>px>=a&&px<=d&&py>=b&&py<=e?5:Infinity})}
   function hitLine(a,b,d,e,id){
@@ -151,25 +262,40 @@ function draw(){
     const xx=x(b.date),op=y(b[field("open")]),cl=y(b[field("close")]);g.fillStyle=g.strokeStyle=cl<=op?"#b44a42":"#38775d";
     line(xx,y(b[field("high")]),xx,y(b[field("low")]));g.fillRect(xx-step*.32,Math.min(op,cl),Math.max(1,step*.64),Math.max(1,Math.abs(op-cl)));
   }
-  for(const o of rows){
-    const a=x(o.start),b=x(o.end);g.strokeStyle=g.fillStyle=colors[o.kind];g.lineWidth=o.kind==="segment"?3:1.5;g.setLineDash(o.status==="confirmed"?[]:[5,4]);
+  for(const key of visible)for(const o of scoped[key]){
+    const a=x(o.start),b=x(o.end);
+    const left=Math.max(50,a),right=Math.min(w-7,b),width=Math.max(1,right-left);
+    g.strokeStyle=g.fillStyle=layers[key].color;g.lineWidth=o.kind==="segment"?3:1.5;g.setLineDash(o.status==="confirmed"?[]:[5,4]);
     if(o.kind==="center"){
-      g.globalAlpha=.1;g.fillRect(a,y(o.gg),b-a,Math.max(1,y(o.dd)-y(o.gg)));g.globalAlpha=1;
-      g.strokeRect(a,y(o.zg),Math.max(1,b-a),Math.max(1,y(o.zd)-y(o.zg)));hitBox(a,y(o.gg),b,y(o.dd),o.id);
+      const top=y(o.zg),bottom=y(o.zd);
+      g.globalAlpha=.10;g.fillRect(left,y(o.gg),width,Math.max(1,y(o.dd)-y(o.gg)));
+      g.globalAlpha=.14;g.fillRect(left,top,width,Math.max(1,bottom-top));g.globalAlpha=1;
+      g.lineWidth=2;line(left,top,right,top);line(left,bottom,right,bottom);
+      if(o.start>=from)line(a,top,a,bottom);
+      if(o.end<=to)line(b,top,b,bottom);
+      const label=(o.basis==="stroke"?"笔级":"L"+o.level)+"中枢";
+      if(width>=g.measureText(label).width+10)g.fillText(label,left+4,top-4);
+      hitBox(left,y(o.gg),right,y(o.dd),o.id);
     }else if(o.kind==="move"){
-      const left=Math.max(53,a),right=Math.min(w-9,b);line(left,9,right,9);g.fillText("L"+o.level+" "+(types[o.classification]||"走势"),left,24);
-      hitBox(left,0,Math.max(right,left+65),27,o.id);
+      const lane=moveLane(o),track=7+22*lanes.indexOf(lane);
+      g.lineWidth=2.5;line(left,track,right,track);
+      if(o.start>=from)line(a,track-3,a,track+3);
+      if(o.end<=to)line(b,track-3,b,track+3);
+      const label=lane+"走势 · "+(types[o.classification]||"候选");
+      if(width>=g.measureText(label).width+4)g.fillText(label,left+2,track+14);
+      hitBox(left-2,track-5,right+2,track+16,o.id);
     }else if(o.kind==="fractal"){
       const yy=y(o.price);g.beginPath();g.arc(a,yy,3.5,0,Math.PI*2);o.status==="forming"?g.stroke():g.fill();hitLine(a,yy,a,yy,o.id)
     }else{line(a,y(o.start_price),b,y(o.end_price));hitLine(a,y(o.start_price),b,y(o.end_price),o.id)}
   }
   g.restore();el("range").textContent=from+" — "+to+"　"+bars.length+" 根　"+
-    (basis==="raw"?"不复权价格与后复权结构采用独立坐标。":"实线表示已确认，虚线或空心表示尚未确认，核心用边框、外围用底色。");
+    (basis==="raw"?"不复权价格与后复权结构采用独立坐标。":"实线表示已确认，虚线或空心表示尚未确认。中枢用边框标出核心、底色标出外围，图顶横线标出走势的证据区间。");
   const choices=[...rows].reverse().concat(merged);
   if(basis==="raw"||!choices.length)choices.push(...bars);
   const options=document.createDocumentFragment();for(const o of choices)options.append(option(o.id||o.date,title(o)));
   const selector=el("object");selector.append(options);
-  if(choices.length)inspect(choices.some(o=>(o.id||o.date)===selected)?selected:selector.value);
+  if(index.has(requestedId))inspect(requestedId);
+  else if(choices.length)inspect(choices.some(o=>(o.id||o.date)===selected)?selected:selector.value);
 }
 el("chart").onclick=e=>{
   if(!obs)return;
@@ -184,13 +310,21 @@ for(const id of ["variant","mode","day"])el(id).onchange=()=>refresh().catch(err
 for(const [id,step] of [["prevDay",-1],["nextDay",1]])el(id).onclick=()=>{el("day").value=Number(el("day").value)+step;refresh().catch(error)};
 for(const id of ["from","to"])el(id).onchange=()=>{el("window").value="custom";draw()};
 el("window").onchange=()=>{dateLimits();draw()};for(const id of ["basis","level"])el(id).onchange=draw;
-el("pair").onchange=comparison;el("object").onchange=()=>inspect(el("object").value);window.onresize=draw;
+el("pair").onchange=comparison;el("object").onchange=()=>inspect(el("object").value);window.onresize=()=>draw(selected);
 (async()=>{
-  report=await json("/api/experiment");
+  report=await json("api/experiment");
+  const symbol=report.symbol||"601398.SH",inConsole=location.pathname!=="/";
+  const name=symbol==="601398.SH"?(inConsole?"工商银行　601398.SH":"工商银行"):symbol;
+  document.title=el("heading").textContent=name+" · 结构实验";
+  el("back").hidden=!inConsole;
+  el("back").href="/#view=monitor&symbol="+encodeURIComponent(symbol);
+  if(!inConsole)el("sampling").textContent=symbol+"　/　日线　/　固定后复权";
   for(const [k,v] of Object.entries(report.experiments))if(v.raw_count)el("variant").add(option(k,k+" · "+v.requested_start));
   for(const k of Object.keys(report.comparisons))el("pair").add(option(k,k));
   el("day").max=Math.max(0,report.days.length-1);el("day").value=el("day").max;
   el("mode").options[1].disabled=!report.days.length;
-  comparison();await refresh()
+  const params=new URLSearchParams(location.search);
+  restorePosition(params);
+  comparison();await refresh(params)
 })().catch(error);
 </script></body></html>

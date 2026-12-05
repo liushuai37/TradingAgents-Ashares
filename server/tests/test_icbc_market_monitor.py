@@ -55,6 +55,7 @@ class IcbcMarketMonitorTest(unittest.TestCase):
         final = observed(SYMBOL, run, "A")
         replay = observed(SYMBOL, run, "A", AS_OF)
         self.assertEqual(final["bars"], replay["bars"])
+        self.assertEqual(final["stroke_structure"], replay["stroke_structure"])
         for layer in ("merged", "fractals", "strokes", "segments", "centers"):
             with self.subTest(layer=layer):
                 self.assertEqual({row["id"]: row for row in final[layer]},
@@ -81,6 +82,18 @@ class IcbcMarketMonitorTest(unittest.TestCase):
             with self.subTest(layer=layer):
                 self.assertEqual(visible(layer), [])
 
+        overlay = result["stroke_structure"]
+        (center,) = [c for c in overlay["centers"] if c["start"] <= last and c["end"] >= first]
+        (move,) = [m for m in overlay["moves"] if m["start"] <= last and m["end"] >= first]
+        self.assertEqual((center["basis"], center["zd"], center["zg"], center["start"], center["end"]),
+                         ("stroke", "18.14924", "19.37554", "2025-07-30", "2026-09-02"))
+        self.assertEqual((center["status"], center["confirmed_at"], center["updated_at"]),
+                         ("confirmed", "2025-12-23", "2026-10-12"))
+        self.assertEqual((move["status"], move["classification"]), ("forming", "undetermined"))
+        self.assertIn(center["id"], move["children"])
+        confirmed_strokes = {s["id"] for s in result["strokes"] if s["status"] == "confirmed"}
+        self.assertTrue(set(center["children"]) <= confirmed_strokes)
+
         triple = strokes[1:4]
         self.assertEqual(
             [(s["start"], s["end"], s["confirmed_at"]) for s in triple],
@@ -90,3 +103,16 @@ class IcbcMarketMonitorTest(unittest.TestCase):
         )
         self.assertEqual(max(Decimal(s["low"]) for s in triple), Decimal("17.855955"))
         self.assertEqual(min(Decimal(s["high"]) for s in triple), Decimal("19.248015"))
+
+    def test_stroke_center_only_appears_when_its_third_stroke_is_confirmed(self):
+        center_id = "center:L0:stroke:2025-07-30"
+
+        def centers_on(day):
+            data = observed(SYMBOL, self.run_id, "A", date.fromisoformat(day))
+            return {c["id"]: c for c in data["stroke_structure"]["centers"]}
+
+        self.assertNotIn(center_id, centers_on("2025-12-22"))
+        initial = centers_on("2025-12-23")[center_id]
+        self.assertEqual(initial["confirmed_at"], "2025-12-23")
+        self.assertEqual(initial["end"], "2025-11-20")
+        self.assertEqual(len(initial["children"]), 3)

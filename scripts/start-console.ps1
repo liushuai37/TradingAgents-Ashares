@@ -3,12 +3,17 @@
 param(
     [ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.@:-]*$')]
     [string]$SshTarget,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [ValidateRange(1,65535)]
+    [int]$ConsolePort = 8000,
+    [string]$LocalConfigPath,
+    [switch]$IncludeMarketService
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$baseUrl = 'http://127.0.0.1:8000'
+$baseUrl = "http://127.0.0.1:$ConsolePort"
+$previousMarketUrl = $env:MARKET_DATA_URL
 
 function Test-LocalPort([int]$Port) {
     $socket = New-Object System.Net.Sockets.TcpClient
@@ -67,27 +72,57 @@ function Connect-DatabaseTunnel {
 $mutex = New-Object System.Threading.Mutex($false, 'Local\TradingAgents-Ashares-Console-8000')
 $ownsMutex = $false
 try {
-    try { $ownsMutex = $mutex.WaitOne(90000) } catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
-    if (-not $ownsMutex) { throw 'Another launcher is still waiting for the console.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $root 'web/dist/index.html') -PathType Leaf)) {
+    try {
+        $ownsMutex = $mutex.WaitOne(0)
+        if (-not $ownsMutex) {
+            Write-Host 'Another launcher is starting the services. Waiting for it to finish...'
+            $ownsMutex = $mutex.WaitOne()
+        }
+    } catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
+    $localConfig = @{}
+    if ($IncludeMarketService) {
+        if ($LocalConfigPath) {
+            $localConfig = Import-PowerShellDataFile -LiteralPath $LocalConfigPath
+        } else {
+            $configFile = Join-Path $root '.research/start-all.psd1'
+            if (Test-Path -LiteralPath $configFile -PathType Leaf) {
+                $localConfig = Import-PowerShellDataFile -LiteralPath $configFile
+            }
+        }
+        if (-not $SshTarget) {
+            if ($env:RESEARCH_SSH_TARGET) { $SshTarget = $env:RESEARCH_SSH_TARGET }
+            elseif ($localConfig.SshTarget) { $SshTarget = $localConfig.SshTarget }
+        }
+    }
+    $webEntry = Join-Path $root 'web/dist/index.html'
+    if ($IncludeMarketService -and -not (Test-Path -LiteralPath $webEntry -PathType Leaf)) {
+        $web = Join-Path $root 'web'
+        Write-Host 'Building the web console...'
+        & npm.cmd --prefix $web run build
+        if ($LASTEXITCODE -ne 0) { throw 'Web build failed. See the installation steps in docs/ashares-console.md.' }
+    }
+    if (-not (Test-Path -LiteralPath $webEntry -PathType Leaf)) {
         throw 'Web assets are missing. Run npm --prefix web ci and npm --prefix web run build in the project.'
     }
-    $running = Test-LocalPort 8000
+    $running = Test-LocalPort $ConsolePort
     if ($running -and -not (Test-ConsoleIdentity)) {
-        throw 'Port 8000 is in use and the research console could not be identified.'
+        throw "Port $ConsolePort is in use and the research console could not be identified."
     }
     Connect-DatabaseTunnel
+    if ($IncludeMarketService) {
+        $env:MARKET_DATA_URL = & (Join-Path $PSScriptRoot 'start-market.ps1') -LocalConfig $localConfig
+    }
     if (-not $running) {
         $python = Join-Path $root '.venv/Scripts/python.exe'
         if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
             throw 'Project Python environment is missing. Follow docs/ashares-console.md.'
         }
         $server = Start-Process -FilePath $python -WorkingDirectory $root -WindowStyle Hidden -PassThru `
-                  -ArgumentList @('-m', 'uvicorn', 'server.api:app', '--host', '127.0.0.1', '--port', '8000')
+                  -ArgumentList @('-m', 'uvicorn', 'server.api:app', '--host', '127.0.0.1', '--port', "$ConsolePort")
         $deadline = [datetime]::UtcNow.AddSeconds(60)
         do {
             if ($server.HasExited) { throw 'The console exited during startup. Check the database and project dependencies.' }
-            if ((Test-LocalPort 8000) -and (Test-ConsoleIdentity)) { break }
+            if ((Test-LocalPort $ConsolePort) -and (Test-ConsoleIdentity)) { break }
             Start-Sleep -Milliseconds 350
         } while ([datetime]::UtcNow -lt $deadline)
         if (-not (Test-ConsoleIdentity)) { throw 'The research console did not become ready within 60 seconds.' }
@@ -101,6 +136,7 @@ try {
     Write-Host "Research console ready at $baseUrl/"
     if (-not $NoBrowser) { Start-Process "$baseUrl/" }
 } finally {
+    if ($IncludeMarketService) { $env:MARKET_DATA_URL = $previousMarketUrl }
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }

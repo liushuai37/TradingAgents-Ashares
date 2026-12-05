@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行情采集监控 · 设计稿 V1</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6f3;--ink:#172e2a;--muted:#465d55;--line:#cbd7ce;--green:#126551;--pale:#e8f3ed;--red:#9e3427;--blue:#305e84}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main, .mast>div{max-width:1200px;margin:auto;padding:0 clamp(16px,4vw,48px)}
+.mast{background:#143a32;color:#fff;padding:30px 0}.mast p{color:#d1e5db;margin:.5rem 0 0}
+h1,h2,h3{line-height:1.3;text-wrap:balance}h1{font-size:clamp(28px,4vw,42px);margin:.3rem 0}.edition{letter-spacing:.08em;font-size:.82rem;color:#c1e4cb}
+h2{margin:0 0 .7rem;font-size:clamp(22px,3vw,28px)}h3{margin:1.2rem 0 .4rem;font-size:1.06rem}p{margin:.55rem 0}a{color:var(--green);text-underline-offset:.2em}button,select{font:inherit}
+nav{display:flex;gap:10px 22px;flex-wrap:wrap;padding:16px 0}section{scroll-margin-top:16px}
+.sheet{background:white;border:1px solid var(--line);border-radius:12px;padding:clamp(16px,3vw,30px);margin:0 0 18px}
+.top{display:flex;gap:10px 25px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+select{max-width:100%;padding:.3rem;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:white}
+.muted,small{color:var(--muted)}.fine{font-size:.88rem}.sample{border-left:3px solid var(--green);padding-left:12px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.card{border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);cursor:pointer;text-align:left;padding:12px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.card[aria-pressed=true]{border:2px solid var(--green);padding:11px;background:var(--pale)}.card strong{font-size:1.04rem}.card small{font-size:.79rem}.metric{font-size:1.05rem;font-weight:650}
+progress{width:100%;height:8px;accent-color:var(--green)}button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.scroll{overflow:auto;max-width:100%}table{width:100%;border-collapse:collapse;margin:.3rem 0;font-size:.91rem}th,td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{background:#f0f5f0;color:#395349}td:first-child,th:first-child{padding-left:6px}.stocks{min-width:760px;font-variant-numeric:tabular-nums}.stocks small{display:block}
+.good{color:var(--green)}.bad{color:var(--red)}.work{color:var(--blue)}.guide th:first-child{min-width:7rem}.foot{font-size:.86rem;margin-top:1rem}
+details{border:1px solid var(--line);padding:8px 12px;border-radius:6px;margin:.55rem 0}summary{cursor:pointer;font-weight:600}ul,ol{padding-left:1.5rem}li+li{margin-top:.35rem}code{background:#eef2ef;overflow-wrap:anywhere;padding:.05rem .25rem;font-size:.88em}footer{margin:1rem 0 2rem;color:var(--muted)}
+@media(max-width:920px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.card{padding:8px}.card[aria-pressed=true]{padding:7px}.cards{gap:6px}.guide th,.guide td{padding:7px 5px}.sheet{padding:14px}.scroll:focus-visible{outline:2px solid var(--blue)}}
+@media print{body{background:white}.sheet{break-inside:auto}nav,.top label{display:none}.cards{grid-template-columns:repeat(4,minmax(0,1fr))}.stocks{min-width:0}a{color:inherit}}
+</style>
+</head>
+<body>
+<header class="mast"><div><span class="edition">行情基础服务　/　设计稿 V1</span>
+<h1>行情采集监控</h1><p>选一个交易日，查看四类行情采到哪里、哪些股票失败，以及每次执行花了多久。</p></div></header>
+<main>
+<nav aria-label="设计目录"><a href="#preview">交互样例</a><a href="#rules">进度和结果</a><a href="#timing">计时</a><a href="#storage">数据与接口</a><a href="#acceptance">验收</a></nav>
+<section class="sheet" id="preview"><div class="top"><div><h2>四组采集总览</h2><p class="muted fine">四组采集监控共用「服务运行监控」入口，位于系统指标下方。全市场驾驶舱保留日终摘要。</p></div>
+<label>示例观察时点<br><select id="snapshot"><option value="close">收盘后　16:06:00</option><option value="morning">盘中　10:00:05</option></select></label></div>
+<p class="sample fine">交互样例使用 2026-12-02 的三个示例标的。以下状态、时间与分钟数均为设计演示；时间均为北京时间。</p>
+<div id="cards" class="cards" role="group" aria-label="选择采集类型"></div>
+<noscript><p>启用 JavaScript 可操作四组样例。下方各节可直接阅读。</p></noscript>
+<label class="fine" for="stock-search">按股票代码或名称查找　</label><input id="stock-search" type="search" placeholder="如 601398 或 工商银行">
+<div id="detail" aria-live="polite"></div>
+</section>
+
+<section class="sheet" id="rules"><h2>进度和成功如何计算</h2>
+<p>每组先确定<strong>应采范围</strong>。日终单位是「股票 × 交易日 × 数据类型」，分钟单位是「股票 × 已到期的分钟结束时间」。同一来源内，每个逻辑单位只计一次。组级展示成功、最终失败和未结束的数量，未结束可展开为未排期、排队、执行中、等重试、受阻或待核实。</p>
+<div class="scroll"><table class="guide"><thead><tr><th>采集组</th><th>应采与进度</th><th>成功依据与异常</th></tr></thead><tbody>
+<tr><th scope="row">日线</th><td>日终到点后，每只当日在市且所属交易所确认开市的目标股计 1 项。显示已结束只数 / 应采只数。</td><td>当日回执和已发布日线相符才记采到。空返回须核对当日停牌证据；确认全天停牌且符合既有规则，记「已核验 · 停牌」。应有行情却缺失，进入补采。</td></tr>
+<tr><th scope="row">复权因子</th><td>与日线使用同一批目标股，独立计数、独立重试。</td><td>核对当日因子回执与有效入库记录。已有日线而缺因子列为缺失。沿用日终已有的全天停牌核验条件，展示核验依据。</td></tr>
+<tr><th scope="row">停复牌</th><td>每只股票查询一次当天事件。多条事件仍计 1 项。</td><td>当日有回执并发布事件，或有效回执明确返回零条，均为成功；后者单列「已查无事件」。未查询、历史批次无法证明当天结果时显示待排或待核实。</td></tr>
+<tr><th scope="row">盘中 1 分钟</th><td>主进度为已覆盖 / 应采到期股分钟；同时显示已结束 / 应采到期股分钟、存在缺口的股票数。单股显示已覆盖根数 / 到期根数，可展开到具体分钟。</td><td>仅接受匹配股票和分钟结束时间的有效发布。请求成功但某只股票没有返回，登记该分钟缺口；补到后转为已覆盖。若允许豁免，须有可定位到时段的停牌证据，单列豁免数。</td></tr>
+</tbody></table></div>
+<p><strong>日终执行进度</strong> =（业务成功 + 最终失败）/ 应采。另列成功只数 / 应采。任务可以全部结束且仍有失败。可重试、等待核验或受阻的任务继续占用未结束名额；达到重试上限或明确终止后才记最终失败。数据缺失和调用失败分别保留原因。</p>
+<p><strong>分钟覆盖率</strong> = 有有效行情的唯一股分钟 / 应采到期股分钟。已核验豁免从分母剔除并披露原始到期量、豁免量和依据。分钟执行进度沿用“成功 + 最终失败”公式；历史补数与盘中按时到达分别统计，并保留首次入库时间。组级按各股计数求和。</p>
+<p><strong>交易时段</strong>按交易所日历与目标池计算。按当前沪深北股票采集器的常规时段，分钟结束标签为 09:31–11:30、13:01–15:00，共 240 个。沿用结束后 2 秒的调度宽限；10:00:05 到期 30 根，午休停在 120 根。盘前、休市或全部豁免显示「无应采」；日历未知显示「范围待确认」，同时披露已知交易所的小计。日终在 16:05 前显示「未到采集时间」。</p>
+<p>目标池按来源、日期、交易所和配置的股票范围留存快照。停牌以确认区间为准，无法证明全天或部分时段时保留待核实；上游空行或零成交量本身不足以作为豁免依据。调度关闭、账号无权限、分钟标签未校准各自显示原因，保留原本应采的范围。</p></section>
+
+<section class="sheet" id="timing"><h2>开始时间、耗时与失败追溯</h2>
+<div class="scroll"><table class="guide"><thead><tr><th>观察层级</th><th>开始、结束与耗时</th></tr></thead><tbody>
+<tr><th scope="row">采集组</th><td>开始取第一只目标实际获得执行租约的时间。日终全组进入终态，或分钟当日交易窗口和本轮补缺均已结束后，记录最后结案时间。正在运行用服务端采样时间减首次开始；分钟组的墙钟跨度包含午休。盘中即使当前分钟全齐，仍标「盘中持续采集」。</td></tr>
+<tr><th scope="row">单只股票</th><td>分别保留计划时间、首次实际开始、最近尝试开始、业务结案时间。总历时从首次开始到结案或当前采样，含重试等待；从未开始显示「—」。分钟单股总历时覆盖当日已执行窗口，并列最近行情时间、最早缺口。</td></tr>
+<tr><th scope="row">一次执行</th><td>每次尝试展示开始、结束、单次耗时、结果、失败原因、下次重试时间、账号别名及可用的 Trace ID。进行中的尝试显示已用时；可分别看总历时和实际执行时长。批量请求的耗时标记为共享值，汇总按 attempt_id 去重；并发尝试的时长之和不可当作组耗时。</td></tr>
+</tbody></table></div>
+<p>全部时间在服务端使用带时区的时间戳，以 <code>asOf</code> 固定同一屏的观察时点。盘中另列发布延迟（首次有效发布的 <code>availableAt</code> 减分钟结束时间）和最新到期分钟已收股票数。跨日历史批次的执行时间标为“整批共享”；单日无法还原的时间留空。租约过期且仍未回收时标“租约过期，待接管”，保留有效期和最后观测，单次耗时待回收后结算。</p>
+<p>历史查询显示最后一次已知结果，并可查看后续补采的独立轮次。失败后修复保留初次失败及后续成功的时间，便于回答“当时有没有采到”和“现在是否已经补齐”。没有 Trace ID 时仍可按任务与尝试编号定位。</p></section>
+
+<section class="sheet" id="storage"><h2>任务状态落库与读取</h2>
+<h3>现有基础</h3><p>PostgreSQL 的 <code>md.feed_job</code> 保存排期、租约、重试次数和任务状态；<code>md.feed_attempt</code> 保存每次尝试的起止时间、账号、结果及可选 Trace ID。日终监控已汇总三组库存与回执，页面目前只列有限的异常样本。分钟调度支持实时批取、当日补缺和历史补数。<code>md.feed_minute_clock.scheduled_through</code> 是排期游标，<code>md.feed_missing_minute</code> 记录已识别的缺口；两者都不能单独证明行情已经采齐。</p>
+<p><strong>本版实现。</strong>「服务运行监控」通过统一的只读接口 <code>/v1/market/collection-progress</code> 查询既有任务、回执和最近五次尝试；分钟覆盖存入 <code>md.feed_minute_coverage</code>，逐股保存 240 位分钟标记。当前按当日在市范围和当前配置的目标股票重建分母，股票池配置发生变化可影响历史查询。以下目标池快照、完整事件回放和分拆接口为后续设计。</p>
+<h3>后续 PostgreSQL 记录设计</h3>
+<div class="scroll"><table class="guide"><thead><tr><th>记录与粒度</th><th>主要字段与写入规则</th></tr></thead><tbody>
+<tr><th scope="row">当日目标池<br><code>collection_target</code></th><td>以来源、交易日、股票为键；登记交易所、范围版本、预期时段及有证据的豁免。先生成当日范围，再关联任务；未创建任务的股票也出现在列表。日历、目标池修订附版本和原因。</td></tr>
+<tr><th scope="row">逐股当日进度<br><code>collection_symbol_day</code></th><td>以来源、交易日、采集组、股票唯一。保存状态、首次开始、最近尝试、结案、原因、最新尝试引用和状态版本。分钟组按交易时段序号保存覆盖与豁免集合，另存首次到达、失败或缺口的变更证据；历史既有任务无法还原的字段显示「无记录」。</td></tr>
+<tr><th scope="row">尝试与结果关联<br><code>collection_result_event</code></th><td>追加尝试与实际影响的股票、日期或分钟范围、结果、证据引用及生效时间。唯一键含 attempt_id、股票、时间单位及事件类型/发布版本；覆盖修订及撤回可追溯。可压缩同批分钟为区间和位图。真实行情继续沿用现有 128 桶；这里保存监控状态和定位证据所需标识。</td></tr>
+</tbody></table></div>
+<p><strong>写入顺序。</strong>领取任务沿用现有租约与 generation；记录首次开始。发布或失败结算时校验租约，在同一数据库事务中写行情回执、逐股结果、尝试终态和进度变更。实时批（每批最多 100 股）按实际返回与预期集合拆到股票及分钟。同一任务重复投递、换账号重试、拆分父任务和交叠补数都按逻辑单位去重。撤回使相应覆盖格重新待核实，保留旧版本。请求异常只影响本次负责的范围。</p>
+<p><strong>历史与回放。</strong>保留逐股日摘要与必要的变更凭证。盘中事实过期后仍能回答指定日期的采集进度。<code>stk_mins</code> 的临时历史恢复包单列“历史补数”，只有回包验收后才增加对应的历史恢复覆盖，不回写当时的实时到达率。成功回执缺失、历史空批次归属不明或查不到证据时显示“待核实”。</p>
+<p><strong>查询。</strong>沿用 React → FastAPI → Java Netty 的只读路径。拟在 Java 增加下列 GET 资源，由控制台代理。默认查今天；历史日期、来源、交易所、组、代码和状态可筛选。汇总及明细使用同一个观察版本，按股票分页，避免刷新时重计或漏行。</p>
+<div class="scroll"><table class="guide"><thead><tr><th>拟议接口</th><th>返回</th></tr></thead><tbody>
+<tr><td><code>/v1/market/collection-monitor/summary</code></td><td>tradeDate、source、asOf、快照版本、证券范围、调度/日历状态、四组的应采/成功/失败/未结束与时间；分钟附应到、豁免、覆盖和缺口股数。</td></tr>
+<tr><td><code>/v1/market/collection-monitor/symbols</code></td><td>按组、名称/代码和结果筛选，带快照版本及游标；返回全部匹配的逐股进度、起止、耗时、最近错误。切换条件回到第一页。</td></tr>
+<tr><td><code>/v1/market/collection-monitor/attempts</code></td><td>按组、股票、日期或分钟查尝试历史，返回重试链、结果/原因；分钟可定位缺口区间、补回时间及对应批次。</td></tr>
+</tbody></table></div>
+<p><strong>运行代价。</strong>汇总读取逐股日摘要，按来源/交易日/组/状态/股票建索引。分钟当日覆盖集合随有效行情增量更新；分页历史记录按交易日分区，避免首页扫描分钟明细或遍历 128 个行情分表。交易中建议每 10 秒刷新，日终运行中每 30 秒刷新，历史页手动刷新。查询失败保留上次采样及其时间。OpenTelemetry 继续提供 JVM、HTTP、上游调用等系统监控，业务页可通过 Trace ID 追查具体尝试；股票级状态以 PostgreSQL 为准。</p>
+</section>
+
+<section class="sheet" id="acceptance"><h2>交付顺序与验收</h2>
+<p class="sample fine"><strong>本机实际对照（区别于上方演示）</strong>　2026-12-05 查询现有日终监控接口，所选交易日为 2026-12-02。股票池为 1 只，日线与复权因子各有 1 只已入库；三组当日采集完成数均为 0，停复牌的“已查无事件”也是 0。调度显示关闭。新页面应保留这一区分，实际执行时间须来自执行记录。</p>
+<ol>
+<li><strong>先做三组日终逐股明细。</strong>复用既有汇总，补齐目标快照、全量分页、时间字段与尝试链。以 601398.SH 和 2026-12-02 的冻结行情对账：库中有日线及复权因子时可显示库存；只有找到当日采集回执才显示当次成功。另用受控样例验证停复牌零条成功、失败后重试成功和从未执行的空时间。</li>
+<li><strong>再做盘中分钟覆盖。</strong>受控两股批次在 10:00:05 应到 60 股分钟；仅返回其中一股的当前分钟，其余此前均已覆盖时，展示 59/60、1 只缺口股。重复回包保持 59，补齐变 60；午休分母不变。收盘后核对盘中缺口、当日补回与次日历史补数。</li>
+<li><strong>最后核对恢复与查询。</strong>多账号接力、进程重启、租约过期、修复重跑时，进度按逻辑单位计一次。原任务开始和所有失败尝试可追溯。覆盖交易日历未知、休市、调度关闭、权限不足、分钟标签未核准、行情撤回和历史数据过期。分别验证交易所/结果筛选、跨页去重和四组合计与逐股汇总一致。</li>
+</ol>
+<p class="foot">设计基于 develop 工作区（基线 6952a8b，含本地变更）。实现对照：
+<a href="../market-data-service/src/main/resources/db/V3__feed.sql">任务与尝试表</a> ·
+<a href="../market-data-service/src/main/java/cn/tradingagents/marketdata/feed/DailyCollectionMonitor.java">日终回执判定</a> ·
+<a href="../market-data-service/src/main/java/cn/tradingagents/marketdata/feed/FeedPlanner.java">盘中与日终排期</a> ·
+<a href="../market-data-service/src/main/java/cn/tradingagents/marketdata/feed/FeedScheduler.java">分钟发布与补缺</a> ·
+<a href="../web/src/DailyCollectionMonitor.tsx">现有日终面板</a> ·
+<a href="market-data-service-architecture.html">行情架构设计</a>。</p>
+</section>
+<footer>行情采集监控设计 V1 · 2026-12-05</footer></main>
+<script>
+(() => {
+  "use strict";
+  const groups = {
+    daily: "日线", adj_factor: "复权因子", suspend_d: "停复牌", minute: "盘中 1 分钟"
+  };
+  const stocks = [
+    {code:"601398.SH", name:"工商银行"},
+    {code:"000001.SZ", name:"平安银行"},
+    {code:"600036.SH", name:"招商银行"}
+  ];
+  const attempt = (start, end, outcome) => ({start, end, outcome});
+  function dayRow(status, proof, attempts = []) {
+    const done = status === "成功" || status === "最终失败";
+    return {
+      status, proof, attempts, expected:1, success:Number(status === "成功"),
+      failed:Number(status === "最终失败"), first:attempts[0]?.start,
+      end:done ? attempts.at(-1)?.end : null
+    };
+  }
+  function minuteRow(expected, success, failed, status, first, end, proof, attempts) {
+    return {expected, success, failed, status, first, end, proof, attempts};
+  }
+  const dailyResults = {
+    daily: [
+      dayRow("成功","当日日线已发布",[attempt("16:05:04","16:05:06","成功 · 发布 1 根日线")]),
+      dayRow("执行中","已领取，等待上游返回",[attempt("16:05:18",null,"执行中")]),
+      dayRow("最终失败","上游超时，重试次数用尽",[
+        attempt("16:05:07","16:05:10","失败 · 上游超时"),
+        attempt("16:05:48","16:05:54","失败 · 上游超时，已结案")])
+    ],
+    adj_factor: [
+      dayRow("成功","当日因子已发布",[attempt("16:05:02","16:05:04","成功 · 发布 1 条因子")]),
+      dayRow("成功","当日因子已发布",[attempt("16:05:06","16:05:09","成功 · 发布 1 条因子")]),
+      dayRow("等待重试","上游限流，下次尝试 16:06:10",[attempt("16:05:08","16:05:10","失败 · 限流，等待重试")])
+    ],
+    suspend_d: [
+      dayRow("成功","已查无事件",[attempt("16:05:03","16:05:05","成功 · 查询返回 0 条")]),
+      dayRow("成功","已查无事件",[attempt("16:05:05","16:05:07","成功 · 查询返回 0 条")]),
+      dayRow("成功","已查无事件",[attempt("16:05:08","16:05:11","成功 · 查询返回 0 条")])
+    ]
+  };
+  const minutes = {
+    morning: [
+      minuteRow(30,30,0,"已跟上","09:31:02",null,"最新 10:00；到期分钟已齐",
+        [attempt("10:00:02","10:00:04","实时批次成功 · 本股 10:00 已发布")]),
+      minuteRow(30,29,0,"待补","09:31:02",null,"最新 10:00；缺 09:58，待当日补采",
+        [attempt("09:58:02","09:58:04","批次成功 · 本股 09:58 无记录")]),
+      minuteRow(30,28,1,"有失败","09:31:02",null,"最新 09:59；09:45 已终止，10:00 待补",
+        [attempt("09:46:33","09:46:36","09:45 补采失败 · 重试用尽"),
+         attempt("10:00:02","10:00:04","批次成功 · 本股 10:00 无记录")])
+    ],
+    close: [
+      minuteRow(240,240,0,"成功","09:31:02","15:05:58","最新 15:00；240 根已齐",
+        [attempt("15:05:53","15:05:58","收盘复核成功 · 240 根均已发布")]),
+      minuteRow(240,239,1,"有失败","09:31:02","15:06:20","最新 15:00；14:42 缺 1 根，补采终止",
+        [attempt("14:42:02","14:42:04","实时批次成功 · 本股 14:42 无记录"),
+         attempt("15:06:15","15:06:20","最终补采未返回 14:42 · 缺口保留")]),
+      minuteRow(240,240,0,"成功","09:31:02","15:06:08","最新 15:00；早盘缺口已由后续轮次补齐",
+        [attempt("15:06:03","15:06:08","收盘复核成功 · 当日缺口已补齐")])
+    ]
+  };
+  const cards = document.querySelector("#cards");
+  const detail = document.querySelector("#detail");
+  const snapshot = document.querySelector("#snapshot");
+  const search = document.querySelector("#stock-search");
+  let selected = "daily";
+  function seconds(time) {
+    const [h,m,s] = time.split(":").map(Number);
+    return h*3600 + m*60 + s;
+  }
+  function elapsed(start, end) {
+    if (!start || !end) return "—";
+    const total = seconds(end) - seconds(start);
+    const h = Math.floor(total/3600), m = Math.floor(total%3600/60), s = total%60;
+    return [h && h+"时",m && m+"分",(s || (!h && !m)) && s+"秒"].filter(Boolean).join("") || "0秒";
+  }
+  function ratio(n, d) {
+    return d ? (100*n/d).toLocaleString("zh-CN",{maximumFractionDigits:1})+"%" : "—";
+  }
+  function getRows(group) {
+    if (group === "minute") return minutes[snapshot.value];
+    if (snapshot.value === "close") return dailyResults[group];
+    return stocks.map(() => ({...dayRow("未到时间","预计 16:05 起安排"),expected:0}));
+  }
+  function stats(rows) {
+    const sum = key => rows.reduce((n,r) => n+r[key],0);
+    const first = rows.map(r => r.first).filter(Boolean).sort()[0];
+    const end = rows.every(r => r.end) ? rows.map(r => r.end).sort().at(-1) : null;
+    return {expected:sum("expected"),success:sum("success"),failed:sum("failed"),first,end};
+  }
+  const asOf = () => snapshot.value === "close" ? "16:06:00" : "10:00:05";
+  function summary(group) {
+    const {expected,success,failed,first,end} = stats(getRows(group));
+    const minute = group === "minute", finished = success + failed;
+    const value = minute ? success : finished, unit = minute ? "股分钟" : "只";
+    return '<strong>'+groups[group]+'</strong><span class="metric">'+(expected ? (minute?"已覆盖 ":"已结束 ")+value+" / "+expected : "未到采集时间")+
+      '</span><progress max="'+(expected||1)+'" value="'+value+'" aria-label="'+groups[group]+'进度"></progress>'+
+      '<small>'+(expected ? ratio(value,expected)+" · "+unit : "当日目标 3 只 · 16:05 起")+'</small>'+
+      '<small>成功 '+success+'　最终失败 '+failed+'　未结束 '+(expected-finished)+'</small>'+
+      '<small>开始 '+(first||"—")+'　历时 '+elapsed(first,end||asOf())+'</small>';
+  }
+  function renderCards() {
+    for (const [key, name] of Object.entries(groups)) {
+      let button = document.getElementById("group-"+key);
+      if (!button) {
+        button = document.createElement("button"); button.type="button"; button.className="card";
+        button.id="group-"+key; button.setAttribute("aria-label","查看"+name+"采集");
+        button.setAttribute("aria-controls","detail");
+        button.addEventListener("click",()=>{selected=key;render();});
+        cards.append(button);
+      }
+      button.setAttribute("aria-pressed", String(selected===key));
+      button.innerHTML = summary(key);
+    }
+  }
+  function stockDetail(stock, row, minute) {
+    if (!row.attempts.length) return "";
+    const lines = row.attempts.map(a=>"<li>"+a.start+" — "+(a.end||"进行中")+" · "+
+      elapsed(a.start,a.end||asOf())+" · "+a.outcome+"</li>").join("");
+    return "<details><summary>"+stock.code+" · "+stock.name+"　"+(minute?"查看相关分钟的示例尝试":"查看 "+row.attempts.length+" 次执行")+
+      "</summary><ul>"+lines+"</ul></details>";
+  }
+  function renderDetail() {
+    const minute = selected === "minute", rows = getRows(selected);
+    const {expected,success,failed,first,end} = stats(rows);
+    const unit = minute ? " 股分钟" : " 只", total = success+failed;
+    const hint = !expected ? "应采尚未到期，等待日终排期。" :
+      "执行进度 "+total+"/"+expected+"（"+ratio(total,expected)+"） · "+
+      (minute?"行情覆盖 ":"成功 ")+success+"/"+expected+unit+"（"+ratio(success,expected)+"）";
+    const minuteHint = !minute ? "" : " · 最新到期分钟 "+(snapshot.value==="close"?"15:00 已收 3/3 只":"10:00 已收 2/3 只")+
+      " · 缺口股票 "+rows.filter(r=>r.success<r.expected).length+" 只";
+    const query = search.value.trim().toUpperCase();
+    const indices = stocks.map((_,i)=>i).filter(i=>(stocks[i].code+stocks[i].name).includes(query));
+    const table = indices.map(i => {
+      const r=rows[i], tone=r.failed?"bad":r.success===r.expected && r.expected>0?"good":"work";
+      const numerator = minute?r.success:r.success+r.failed;
+      return "<tr><td><b>"+stocks[i].name+"</b><small>"+stocks[i].code+"</small></td><td>"+
+        (r.expected ? numerator+"/"+r.expected : "—")+"</td><td class='"+tone+"'>"+r.status+"</td><td>"+
+        (r.first||"—")+"</td><td>"+(r.end||"—")+"</td><td>"+elapsed(r.first,r.end||asOf())+"</td><td>"+r.proof+"</td></tr>";
+    }).join("");
+    detail.innerHTML="<h3>"+groups[selected]+" · 逐股明细</h3><p>"+hint+minuteHint+"</p>"+
+      "<p class='fine muted'>组开始 "+(first||"—")+"　结束 "+(end||"—")+"　"+
+      (end?"总历时 ":"截至 "+asOf()+" 已用 ")+elapsed(first,end||asOf())+"</p>"+
+      "<div class='scroll' tabindex='0' role='region' aria-label='逐股采集表，可横向滚动'><table class='stocks'><thead><tr><th>股票</th><th>"+
+      (minute?"已收 / 到期":"已结束 / 应采")+"</th><th>状态</th><th>实际开始</th><th>结束</th><th>历时</th><th>数据结果或原因</th></tr></thead><tbody>"+
+      (table||"<tr><td colspan='7'>没有匹配的股票。</td></tr>")+"</tbody></table></div>"+
+      (indices.some(i=>rows[i].attempts.length)?"<p class='fine muted'>"+(minute?"分钟尝试按相关缺口或最近复核节选；实时请求耗时为同批股票共享。":"展开股票查看本次日终采集的每一次尝试。")+"</p>":"")+
+      indices.map(i=>stockDetail(stocks[i],rows[i],minute)).join("");
+  }
+  function render() {renderCards();renderDetail();}
+  snapshot.addEventListener("change",render);
+  search.addEventListener("input",renderDetail);
+  render();
+})();
+</script>
+</body></html>

@@ -13,6 +13,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path as PathParam, Query
 from fastapi.responses import FileResponse
 
+from market_research.viewer import observation
+
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "/api/market-monitor"
 STOCK = "/stocks/{symbol}/experiments"
@@ -23,7 +25,6 @@ SHA256 = r"^[0-9a-f]{64}$"
 Symbol = Annotated[str, PathParam(pattern=SYMBOL)]
 RunId = Annotated[str, PathParam(pattern=SHA256)]
 SnapshotFilter = Annotated[str | None, Query(pattern=SHA256)]
-LAYERS = ("merged", "fractals", "strokes", "features", "segments", "centers", "moves", "relations")
 logger = logging.getLogger(__name__)
 
 
@@ -112,7 +113,7 @@ def find_database(symbol, run_id):
 @router.get(VIEW, response_class=FileResponse)
 def viewer(symbol: Symbol, run_id: RunId):
     find_database(symbol, run_id)
-    return FileResponse(Path(__file__).with_name("market_experiment_viewer.html"), media_type="text/html")
+    return FileResponse(ROOT / "market_research" / "viewer.html", media_type="text/html")
 
 
 @router.get(VIEW + "api/experiment")
@@ -131,49 +132,3 @@ def observed(symbol: Symbol, run_id: RunId, variant: Literal["A", "B", "C", "D",
             return observation(db, variant, day.isoformat() if day else None)
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
-
-
-def observation(db, variant, day=None):
-    if day:
-        if variant != "A" or not db.execute("SELECT 1 FROM replay WHERE day=?", (day,)).fetchone():
-            raise KeyError("历史观察日不在 A 组逐根回放范围内")
-        layers = {key: {} for key in LAYERS}
-        for (delta_text,) in db.execute(
-            "SELECT delta FROM replay WHERE day<=? ORDER BY day", (day,)
-        ):
-            delta = json.loads(delta_text)
-            for name, change in delta.items():
-                for key in change["remove"]:
-                    layers[name].pop(key)
-                layers[name].update((row["id"], row) for row in change["put"])
-        result = {
-            name: sorted(rows.values(), key=lambda r: (r.get("start", ""), r["id"]))
-            for name, rows in layers.items()
-        }
-        result.update(
-            json.loads(db.execute("SELECT meta FROM replay WHERE day=?", (day,)).fetchone()[0])
-        )
-        result["changes"] = {
-            name: {
-                "put": len(c["put"]),
-                "remove": len(c["remove"]),
-                "stable_confirmed": c["stable_confirmed"],
-                "changed_confirmed": len(c["changed_confirmed"]),
-            }
-            for name, c in delta.items()
-        }
-    else:
-        row = db.execute("SELECT json FROM variants WHERE name=?", (variant,)).fetchone()
-        if not row:
-            raise KeyError("实验组无可用结果")
-        result = json.loads(row[0])
-    report = json.loads(db.execute("SELECT json FROM manifest").fetchone()[0])
-    start = report["experiments"][variant]["actual_start"]
-    result["bars"] = [
-        json.loads(r[0])
-        for r in db.execute(
-            "SELECT json FROM bars WHERE day BETWEEN ? AND ? ORDER BY day",
-            (start, day or report["t1_bar"]),
-        )
-    ]
-    return result

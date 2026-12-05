@@ -8,6 +8,14 @@
 
 侧栏的[全市场监控驾驶舱](http://127.0.0.1:8000/#view=monitor)支持按名称、拼音或代码选择沪深北股票。进入个股可查看日 K 线、对比行业与市场、打开该股的研究记录，以及按行情快照、规则版本和观察截止日查找已发布的回放。
 
+侧栏的[服务运行监控](http://127.0.0.1:8000/#view=service-metrics)从 OpenTelemetry SDK 读取 Java 进程、JVM、HTTP 服务端和 TuShare 上游调用指标，本机没有 Collector 时也能查看。
+
+「全市场监控驾驶舱」中的「日终增量采集监控」按交易日查询 PostgreSQL 中的日线、复权因子、停复牌任务。当天自动刷新，也可选择历史日期查看。每类分别统计应采、已完成、库存、缺失和异常，停复牌成功且当天无记录时计为「无事件」。在异常明细中可查看股票、原因及可用的 Trace ID。[任务表与遥测配置](../market-data-service/README.md#行情服务的-opentelemetry-监控)
+
+在「服务运行监控」的系统指标下方打开「行情采集监控」，选交易日，再点日线、复权因子、停复牌或盘中 1 分钟卡片。可按股票代码和采集结果筛选，展开单股查看最近五次执行的账号别名、起止时间、耗时、结果和可用的 Trace ID。各卡片始终显示全组统计；执行尚未开始时，时间栏显示「—」。
+
+日终组按股票显示已结束、成功及最终失败数。分钟组按到期的“股票 × 分钟”计算覆盖率，单股明细可查看最新已收分钟和首个缺口。盘前、午休及休市按交易日历处理；迁移前已经清理的分钟历史若无覆盖凭证，显示待核实。可用[工行 2026-12-02 采集明细](http://127.0.0.1:8000/#view=service-metrics&date=2026-12-02&dataset=daily&symbol=601398.SH)对照库存与执行记录。[设计稿与示例](market-collection-monitor-design.html)
+
 [工商银行个股页](http://127.0.0.1:8000/#view=monitor&symbol=601398.SH)保留了上市以来的固定后复权实验报告。选择“打开行情回放”可以核对五个起点的期末结构，并在 A 组逐日查看当时可见的证据。回放入口随本机已导入的实验库出现。其余股票可查询行情，有实验库后会列出相应回放。全市场日终加工、分钟盯盘和跨级别提醒的建设顺序见[合并后的开发主规划](market-research-engine.md)。
 
 将已完成的格式 1 实验库放入 `.research/market-research/<实验目录>/experiment.sqlite`，刷新个股页即可查看。已有的 `reports/icbc-20261202/experiment.sqlite` 也可直接读取。若实验保存在其他位置，可在启动服务前设置 `RESEARCH_MARKET_EXPERIMENT_DIR` 指向其上级目录。股票归属、观察截止日和规则版本取自库内清单。同一只股票可以有多次实验。
@@ -15,6 +23,33 @@
 装入工行基准实验后，运行 `python -m unittest discover -s server/tests -p test_icbc_market_monitor.py -v`。验收用例按原报告的数据摘要匹配实验库，核对五组期末结果、上市首日可见行情和末日回放。回放页可通过“当前证据链接”重新打开同一实验、观察日和结构对象。
 
 ## 本地启动
+
+### 一键启动全部服务
+
+已安装项目依赖的 Windows 工作站可双击仓库根目录的 [start-all.cmd](../start-all.cmd)。启动器先接通研究库所需的 SSH 隧道，检查或启动 Java 行情服务，再检查或启动 FastAPI。网页、研究任务执行器和行业轮动调度沿用控制台的本机配置。默认入口为[研究控制台](http://127.0.0.1:8000/)和[行情健康检查](http://127.0.0.1:8091/health)。
+
+```powershell
+.\start-all.cmd -NoBrowser
+```
+
+首次使用需要准备项目 Python 环境、npm 依赖、JDK 17+ 和行情用 PostgreSQL 17。缺少 Web 构建产物时，启动器执行前端构建；缺少行情 JAR 时使用 Maven 打包。通过 `-SshTarget <SSH别名>` 或 `RESEARCH_SSH_TARGET` 指定研究库的 SSH 目标。新启动的控制台从环境变量 `MARKET_DATA_URL` 读取本次核验的行情地址；已运行的进程沿用启动时的环境。[行情库和多账号配置](../market-data-service/README.md)
+
+需要固定本机配置时，可以创建 Git 忽略的 `.research/start-all.psd1`。下面示例中的文件路径相对于仓库根目录。已有行情服务可复用先前的签名密钥；使用受保护的本机文件或 `MARKET_DB_PASSWORD` 和 `MARKET_CURSOR_SECRET` 环境变量保存凭据。
+
+```powershell
+@{
+    MarketDbUrl          = 'jdbc:postgresql://127.0.0.1:5432/marketdata'
+    MarketDbUser         = 'marketdata'
+    MarketDbPasswordFile = '.research/market-db-password'
+    CursorSecretFile     = '.research/market-cursor-key'
+}
+```
+
+也可在该文件设置 `SshTarget` 和 `JavaHome`。若启动器需要管理已初始化的本机行情 PostgreSQL，可同时指定 `PgCtl`（pg_ctl.exe 路径）、`PgData`（集群数据目录）、`PgPort`（与行情连接地址相同的端口）。使用远程数据库或由 Windows 服务管理 PostgreSQL 时，可省略这三项。
+
+新安装若未设置游标签名密钥，启动器会在 `.research/services/cursor.key` 生成密钥并在后续启动时复用。该目录也保存行情服务的启动日志。行情端口可通过 `MARKET_PORT` 指定，控制台端口使用 `-ConsolePort`。如需切换本机配置，可用 `-LocalConfigPath` 指定其他 PSD1 文件。
+
+### 单独启动研究控制台
 
 已配置的 Windows 工作站可双击桌面的「启动 A股研究控制台.cmd」。入口调用仓库中的 [start-console.ps1](../scripts/start-console.ps1)，复用或启动本地服务，确认可以读取研究记录后打开默认浏览器。在已安装依赖的 Windows 电脑上，也可以直接运行 `.\scripts\start-console.ps1`。通过 SSH 转发访问云数据库时，使用已验证主机指纹、可凭密钥登录的 `-SshTarget <SSH别名或用户@主机>`，脚本会按需建立隧道。加 `-NoBrowser` 可只启动并检查服务。
 

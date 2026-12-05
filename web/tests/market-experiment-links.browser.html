@@ -61,14 +61,35 @@
     await waitFor(() => field("status")?.textContent.startsWith("E 组"));
     frame.src = viewer + "?variant=A&window=custom&from=2025-12-31&to=2026-12-02&basis=merged";
     await waitFor(() => field("range")?.textContent.includes("222 根"));
-    for (const [layer, count] of Object.entries({fractals: 68, strokes: 10, segments: 0, centers: 0, moves: 0})) {
+    for (const [layer, count] of Object.entries({
+      fractals: 68, strokes: 10, segments: 0, strokeCenters: 1, strokeMoves: 1, centers: 0, moves: 0
+    })) {
       expect(field("count-" + layer).textContent === String(count), "所选窗口的图例计数不符：" + layer);
     }
     expect(field("structureScope").textContent.includes("2018-03-21"), "应说明当前笔链的边界复核日期");
+    const candidates = () => Array.from(field("object").options).filter(o => o.textContent.startsWith("笔级"));
+    const move = candidates().find(o => o.textContent.startsWith("笔级走势"));
+    expect(move && move.textContent.includes("分类待定"), "应展示分类待定的笔级走势");
+    choose("object", move.value);
+    expect(JSON.parse(field("detail").textContent).end === "2026-09-02", "走势证据止于最后一个构成中枢");
+    const center = candidates().find(o => o.textContent.startsWith("笔级中枢"));
+    expect(center && center.textContent.includes("2025-07-30"), "窗口左缘必须保留跨入区间的中枢");
+    field("links").querySelector('button[title="'+center.value+'"]').click();
+    const core = JSON.parse(field("detail").textContent);
+    expect(Number(core.zd) === 18.14924 && Number(core.zg) === 19.37554, "应可核对笔级中枢的实际核心");
+    field("links").querySelector('button[title="'+core.children[0]+'"]').click();
+    expect(JSON.parse(field("detail").textContent).kind === "stroke", "应能下钻至构成中枢的笔");
+    choose("level", "stroke");
+    expect(candidates().length === 2 && field("count-strokes").textContent === "0", "笔级筛选应独立于笔折线");
+    field("show-strokeMoves").click();
+    expect(candidates().length === 1, "关闭走势后应保留中枢");
+    choose("level", "1");
+    expect(candidates().length === 0 && field("count-centers").textContent === "0", "严格 L1 不应混入笔级候选");
+    choose("level", "all");
     field("show-strokes").click();
     expect(field("count-strokes").textContent === "10", "关闭显示后应保留可用结构数量");
     expect(!Array.from(field("object").options).some(o => o.value.startsWith("stroke:")), "隐藏的笔应从图中移除");
-    result.textContent = "PASS · 逐日回放、证据链接与 222 根日线展示区间";
+    result.textContent = "PASS · 逐日回放、证据链接与 222 根日线的笔级中枢及候选走势";
   } catch (error) {
     result.textContent = "FAIL · " + error.message;
     console.error(error);

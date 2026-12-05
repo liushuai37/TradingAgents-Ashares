@@ -1,6 +1,7 @@
 import { ArrowRightOutlined, MonitorOutlined } from "@ant-design/icons";
 import { type FormEvent, useEffect, useState } from "react";
 import { addDays } from "../../src/contracts/dates";
+import { DailyCollectionMonitor } from "./DailyCollectionMonitor";
 import { shanghaiToday } from "./dataset-query";
 import { historyLocation } from "./history-query";
 import { IcbcExperiment } from "./IcbcExperiment";
@@ -194,6 +195,7 @@ export default function MarketMonitor({ stock }: { stock: string | null }) {
               </a>
             </nav>
           </section>
+          <DailyCollectionMonitor />
           <Experiments />
         </>
       )}

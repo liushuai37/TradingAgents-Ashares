@@ -1,6 +1,6 @@
 # 全市场持续研究平台开发主规划
 
-更新于 2026-12-04。本文的实现基线为 `develop` 合并提交 `6aa4192`。当天 10:07（北京时间），Python 行情研究成果 `c29e3af` 与 Web 控制台成果 `e28fbd9` 合并。后续共享行情采用独立 Java / Spring Boot 应用，现有研究流程继续由本项目承载。[合并记录](https://github.com/liushuai37/TradingAgents-Ashares/commit/6aa4192c417486be3935a31433c8c14d1db2aece)
+更新于 2026-12-05。本文的实现基线为 `develop` 合并提交 `6aa4192`。2026-12-04 10:07（北京时间），Python 行情研究成果 `c29e3af` 与 Web 控制台成果 `e28fbd9` 合并。后续共享行情采用独立 Java / Spring Boot 应用，现有研究流程继续由本项目承载。[合并记录](https://github.com/liushuai37/TradingAgents-Ashares/commit/6aa4192c417486be3935a31433c8c14d1db2aece)
 
 ## 既有规划如何沿用
 
@@ -23,7 +23,7 @@
 
 ## 目标架构
 
-Spring Boot 行情服务按交易时段主动采集数据。TradingAgents-Ashares 通过 HTTP 读取批量行情，持续更新每只股票的研究状态，再由机会筛选决定哪些标的送去深研。关掉网页或结束一次 Agent 任务不会中断行情采集。
+Java 行情服务以 Spring Boot 搭建，由 Boot 管理服务启动、配置和组件生命周期。网络层直接使用 Reactor Netty 的 `HttpServer` 注册日线和分钟查询路由，使用 `HttpClient` 从 TuShare 多账号并行采集。数据库通过 Spring Boot JDBC starter 接入 PostgreSQL，后续启用 Redis 缓存时使用 Spring Boot Data Redis starter。TradingAgents-Ashares 批量读取行情，持续更新每只股票的研究状态，再由机会筛选决定哪些标的送去深研。关掉网页或结束一次 Agent 任务不会中断行情采集。
 
 ```mermaid
 flowchart TD
@@ -50,9 +50,15 @@ flowchart TD
 
 ## 行情服务与研究项目的分工
 
-服务选型已确认，以下接口与迁移步骤待实现。第一版可共用现有 PostgreSQL 实例，由 Java 应用管理自己的行情表，负责 TuShare 行情凭据、证券目录、交易日历、日线、复权因子、分钟采集和盘后归档。研究项目通过本地 HTTP 读取行情，继续保存研究快照、策略状态、信号、报告与交易复盘。浏览器继续使用现有 FastAPI 入口。项目中的财报、公告等其他数据适配仍按各自的研究流程调用。[TuShare HTTP 接口](https://tushare.pro/document/1?doc_id=40)
+共享行情新应用的首版存储选型、表结构、分钟续读与工行验收详见[《A 股共享行情服务架构设计 V1》网页版](market-data-service-architecture.html)（[Markdown 源文档](market-data-service-architecture.md)）。
 
-| 首版拟提供的读取接口 | 约定 |
+首版采集端支持多个 TuShare 账号使用各自的 token 并行读取。调度器按接口授权和可用配额分发不同证券或日期分片，同一逻辑任务只发布一份结果。工行首轮联调同时核对单账号和双账号导入的日线、因子及缺口。
+
+首版行情库按含交易所后缀的股票编码做一致性哈希。日线、复权因子、停复牌、分钟行情各固定为 128 张物理分表，同一证券在四类表使用同一桶号。工行 `601398.SH` 路由至 069。交易日历和发布水位全市场共享，分钟到期后按交易日在桶内清理。路由算法、分表 SQL 与跨桶续读见架构设计第 4.3、4.4 节。
+
+首版已实现独立的 Spring Boot 模块，使用 JDBC 与 JSON starter，由 Reactor Netty 直接注册行情路由。PostgreSQL 保存 TuShare 采集任务、证券目录、交易日历、正式日线、复权因子、分钟与盘后归档。Python 和 TypeScript 日线读取端可配置本地 HTTP 服务，浏览器沿用现有 FastAPI 入口。工商银行的冻结源表已完成往返核对，真实分钟权限与全市场吞吐仍需实测。[服务启动与接口](../market-data-service/README.md) · [TuShare HTTP 接口](https://tushare.pro/document/1?doc_id=40)
+
+| 首版的读取接口 | 约定 |
 | --- | --- |
 | `GET /v1/market/daily-bars` | 按证券和日期范围批量、分页读取已归档日线，返回交易日、原始 OHLC、成交量额及单位、当日因子和数据版本。研究侧据此沿用已有复权公式并冻结输入。返回实际覆盖范围及停牌或数据待补状态。 |
 | `GET /v1/market/intraday-minutes` | 返回当日已取得的闭合 1 分钟 K 线，支持股票列表或全市场增量读取。响应标明交易日。消费者用服务返回的游标续读，游标按更新顺序推进，使迟到或更正的旧分钟也能送达。每条记录带证券、分钟结束时间、行情值、单位和实际可用时间。 |
@@ -99,4 +105,4 @@ Java 服务在当日日线归档后按交易日轮换分钟缓存，常规历史
 | 5．全市场筛选、历史验证与深研（原 10–11） | 按逐股研究状态筛选候选，复用现有任务队列和 Agent 报告。回测复用历史时点与可成交性约束，继续支持人工复盘。 | 每条候选可复现，重试与行情补发可去重。报告和回测可追到同一信号版本，交易限制、费用与滑点的适用范围可核对。 [既有评估](history-and-portfolio.md) |
 | 6．多策略扩展（原 12） | 缠论之后按需接入量价、海龟等模型，继续复用行情、指标、筛选及证据查询。 | 同一行情版本可独立运行不同策略，组合观察可追到每个模型的规则与输出。 |
 
-当前研究控制台在 Windows 本机通过 `scripts/start-console.ps1` 启动，研究数据沿用已配置的 PostgreSQL，工行实验按快照读取 SQLite。Java 行情服务实现后在本机直接启动 Spring Boot 进程，与现有控制台联调。远程部署时再将行情服务纳入 Docker Compose 并验收。[控制台本地启动](ashares-console.md#本地启动) · [现有控制台远程部署手册](console-deployment.md)
+当前研究控制台在 Windows 本机通过 `scripts/start-console.ps1` 启动，研究数据沿用已配置的 PostgreSQL，工行实验按快照读取 SQLite。Java 行情服务打包为独立的 Spring Boot JAR，默认监听本机 8091。远程部署时再纳入 Docker Compose 并验收。[行情服务本地启动](../market-data-service/README.md) · [控制台本地启动](ashares-console.md#本地启动) · [现有控制台远程部署手册](console-deployment.md)

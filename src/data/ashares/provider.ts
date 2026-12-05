@@ -5,6 +5,7 @@ import { parseInstrument } from "../instrument-key.js";
 import type { Providers } from "../router.js";
 import { daySeries } from "./comparison-data.js";
 import { SAMPLE } from "./sample.js";
+import { SHARED_SOURCE, sharedDaily } from "./shared-market.js";
 import { instrumentCodes } from "./symbols.js";
 import { type TushareOptions, tushareDaily } from "./tushare.js";
 
@@ -18,12 +19,13 @@ export function aShareProviders(
   options: TushareOptions & { offlineBars?: readonly DailyBar[] } = {},
 ): Providers {
   const offlineBars = options.offlineBars ?? SAMPLE.bars;
-  const source = mode === "offline" ? "Offline synthetic A-share sample" : "Tushare";
+  const shared = mode === "tushare" ? process.env.MARKET_DATA_URL?.trim() : undefined;
+  const source = mode === "offline" ? "Offline synthetic A-share sample" : shared ? SHARED_SOURCE : "Tushare";
   if (!isCalendarDate(asOf)) throw new DataError("invalid", "Invalid research date", { source });
   const token = (options.token ?? process.env.TUSHARE_TOKEN)?.trim();
-  if (mode === "tushare" && !token)
+  if (mode === "tushare" && !token && !shared)
     throw new DataError("not_configured", "Configure TUSHARE_TOKEN on the server", { source });
-  async function daily(key: string, window: Window, call?: Call): Promise<DailyBars> {
+  async function daily(key: string, window: Window, call?: Call, version: { value?: string } = {}): Promise<DailyBars> {
     call?.signal?.throwIfAborted();
     const { kind, id } = parseInstrument(key);
     const mic = /^(XSHG|XSHE|BJSE):(T?\d{6})$/.exec(id);
@@ -41,12 +43,18 @@ export function aShareProviders(
     }
     const to = window.to < asOf ? window.to : asOf;
     let bars: DailyBar[];
+    let publishedCoverage: DailyBars["coverage"] | undefined;
     if (to < from)
       throw new DataError("no_data", "Requested window starts after the research date", { source });
     if (mode === "offline") {
       if (symbol !== SAMPLE.symbol)
         throw new DataError("no_data", `The offline sample covers ${SAMPLE.symbol} only`, { source });
       bars = offlineBars.filter((bar) => bar.date >= from && bar.date <= to);
+    } else if (shared) {
+      const result = await sharedDaily(shared, symbol, from, to, version, !!call?.includeAdjustmentFactors,
+        call?.signal, options.fetch);
+      bars = result.bars;
+      publishedCoverage = result.coverage;
     } else {
       bars = await tushareDaily({ ...options, token: token ?? "" }, symbol, from, to, call?.signal);
     }
@@ -54,7 +62,7 @@ export function aShareProviders(
     const last = bars.at(-1);
     if (!first || !last)
       throw new DataError("no_data", `No daily bars for ${symbol} from ${from} to ${to}`, { source });
-    if (call?.includeAdjustmentFactors) {
+    if (call?.includeAdjustmentFactors && !shared) {
       if (mode === "offline") bars = bars.map((bar) => ({ ...bar, adj_factor: 1 }));
       else {
         // Factor access is optional. A provider permission or rate limit must not discard valid raw bars.
@@ -78,7 +86,7 @@ export function aShareProviders(
       price_basis: "unadjusted",
       bars,
       // daily does not report suspension dates or account for every exchange session.
-      coverage: { from: first.date, through: last.date, complete: null, missing_sessions: 0 },
+      coverage: publishedCoverage ?? { from: first.date, through: last.date, complete: null, missing_sessions: 0 },
       earlier_end:
         mode === "offline" && offlineBars.some((bar) => bar.date < from) ? addDays(from, -1) : null,
     };
@@ -106,7 +114,11 @@ export function aShareProviders(
     capabilities: {
       priceHistory: {
         daily,
-        dailyPair: ([a, b], window, call) => Promise.all([daily(a, window, call), daily(b, window, call)]),
+        dailyPair: async ([a, b], window, call) => {
+          if (!shared) return Promise.all([daily(a, window, call), daily(b, window, call)]);
+          const version = {};
+          return [await daily(a, window, call, version), await daily(b, window, call, version)];
+        },
       },
       quotes: {
         quote,

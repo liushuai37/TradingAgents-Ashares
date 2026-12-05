@@ -46,6 +46,15 @@ function payload(variant, cutoff) {
     ...base, kind: "move", id: "move:fixture", level: 1, status: "forming",
     classification: "up", children: ["center:fixture"],
   });
+  const stroke = { ...base, kind: "stroke", id: "stroke:fixture", start_price: 9, end_price: 13 };
+  data.strokes.push(stroke);
+  data.stroke_structure = {
+    centers: [{ ...data.centers[0], id: "center:stroke-fixture", level: 0, basis: "stroke",
+      direction: "up", children: [stroke.id] }],
+    moves: [{ ...data.moves[0], id: "move:stroke-fixture", level: 0, basis: "stroke",
+      classification: "undetermined", children: ["center:stroke-fixture"] }],
+    relations: []
+  };
   return { ...data, max_level: 1, stop_reason: "move_completion_unverified" };
 }
 
@@ -63,7 +72,7 @@ async function main() {
       // A running local server and a real report exercise the complete HTTP path.
       const live = new URL(process.argv[2]);
       assert.equal(live.hostname, "127.0.0.1");
-      const response = await page.request.get(new URL("/api/experiment", live).href);
+      const response = await page.request.get(new URL("api/experiment", live).href);
       assert.equal(response.ok(), true);
       const report = await response.json();
       await page.goto(live.href);
@@ -76,7 +85,7 @@ async function main() {
       assert.match(await page.locator("#range").innerText(), /　1 根　/);
       await page.fill("#from", start);
       if (process.argv[3]) {
-        const snapshot = await (await page.request.get(new URL("/api/observation?variant=A", live).href)).json();
+        const snapshot = await (await page.request.get(new URL("api/observation?variant=A", live).href)).json();
         let confirmed = snapshot.segments.filter(s => s.status === "confirmed");
         if (!confirmed.length) {
           const unresolvedEnd = snapshot.segments.at(-1)?.end || report.t1_bar;
@@ -120,6 +129,26 @@ async function main() {
     assert.equal(await page.locator("#day").inputValue(), String(allDays.length-1));
     await page.fill("#from", days[0]);
     assert.equal(await page.locator("#comparison tr").count(), 5);
+    assert.equal(await page.locator("#count-strokeCenters").innerText(), "1");
+    assert.equal(await page.locator("#count-strokeMoves").innerText(), "1");
+    await page.selectOption("#level", "stroke");
+    await page.fill("#from", days[1]);
+    await page.fill("#to", days[2]);
+    const plot = page.locator("#chart");
+    const frameWithLayers = await plot.evaluate(canvas => canvas.toDataURL());
+    await page.locator("#show-strokeCenters").uncheck();
+    const frameWithMove = await plot.evaluate(canvas => canvas.toDataURL());
+    assert.notEqual(frameWithMove, frameWithLayers, "clipped stroke center must paint inside the window");
+    await page.locator("#show-strokeMoves").uncheck();
+    assert.notEqual(await plot.evaluate(canvas => canvas.toDataURL()), frameWithMove, "clipped move must paint its time interval");
+    await page.locator("#show-strokeCenters").check();
+    await page.locator("#show-strokeMoves").check();
+    await page.selectOption("#object", "move:stroke-fixture");
+    await page.locator('#links button[title="center:stroke-fixture"]').click();
+    await page.locator('#links button[title="stroke:fixture"]').click();
+    assert.match(await page.locator("#facts").innerText(), /L0 笔/);
+    await page.fill("#from", days[0]);
+    await page.fill("#to", days[3]);
     await page.selectOption("#level", "1");
     const chart = await page.locator("#chart").boundingBox();
     await page.mouse.click(chart.x + chart.width / 2, chart.y + 10);

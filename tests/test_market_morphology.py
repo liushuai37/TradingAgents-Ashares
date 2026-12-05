@@ -1,11 +1,12 @@
 """Synthetic, hand-worked structure fixtures, independent of any quote vendor."""
 
 from datetime import date, timedelta
+from decimal import Decimal
 from itertools import pairwise
 
 import pytest
 
-from market_research.morphology import analyze_level, analyze_morphology
+from market_research.morphology import analyze_level, analyze_morphology, analyze_stroke_structure
 
 
 def segments(prices):
@@ -160,3 +161,55 @@ def test_unresolved_segment_halts_active_chain_and_closes_live_hypothesis():
     assert result["centers"][0]["lifecycle"] == "interrupted"
     assert result["moves"][0]["status"] == "interrupted"
     assert result["stop_reason"] == "unresolved_segment_boundary"
+
+
+def strokes(prices):
+    return [{**leg, "kind": "stroke", "id": f"stroke:{leg['start']}"}
+            for leg in segments(prices)]
+
+
+def test_stroke_overlaps_have_separate_level_and_traceable_candidate_evidence():
+    # Positive-width overlap can be narrower than binary floating-point precision.
+    offset = Decimal("0.000000000000000001")
+    prices = [Decimal(p) for p in (15, 10, 12, 8, 18, 14, 16, 13)]
+    prices[1] = prices[2] - offset
+    legs = strokes(prices)
+    result = analyze_stroke_structure(legs)
+    assert result["basis"] == "stroke"
+    first, second = result["centers"]
+    ids = [leg["id"] for leg in legs]
+    assert (first["zd"], first["zg"]) == (str(prices[1]), "12")
+    assert first["children"] == ids[:3] and second["children"] == ids[4:]
+    assert first["id"] == analyze_stroke_structure(legs[:3])["centers"][0]["id"]
+    assert first["id"] != analyze_morphology(segments(prices))["centers"][0]["id"]
+    relation, = result["relations"]
+    move, = result["moves"]
+    assert relation["relation"] == "expansion"
+    assert relation["children"] == move["children"] == [first["id"], second["id"]]
+    assert move["classification"] == "undetermined" and move["confirmed_at"] is None
+    assert move["status"] == "forming" and move["observed_at"] == legs[-1]["confirmed_at"]
+    for record in (first, second, relation, move):
+        assert (record["basis"], record["level"]) == ("stroke", 0)
+    with pytest.raises(ValueError, match="immediate lower level"):
+        analyze_level(legs, level=1)
+
+
+def test_stroke_observation_respects_confirmation_and_does_not_join_separate_chains():
+    legs = strokes([15, 10, 12, 8, 20, 17, 19, 16, 21, 18, 25])
+    for i, leg in enumerate(legs):
+        leg["chain_start"] = legs[0 if i < 3 else 3]["start"]
+    legs[6].update(status="forming", confirmed_at=None)
+    result = analyze_stroke_structure(legs)
+    old, current = result["centers"]
+    assert old["lifecycle"] == "interrupted" and current["lifecycle"] == "open"
+    assert current["children"] == [leg["id"] for leg in legs[3:6]]
+    assert result["chains"][-1]["confirmed_end"] == legs[5]["end"]
+    assert result["relations"] == []
+    assert [m["status"] for m in result["moves"]] == ["interrupted", "forming"]
+    legs[6].update(status="unresolved")
+    result = analyze_stroke_structure(legs)
+    assert result["centers"][-1]["lifecycle"] == result["moves"][-1]["status"] == "interrupted"
+    assert result["stop_reason"] == "unresolved_stroke_boundary"
+    future = analyze_stroke_structure(legs[:6], active_chain_start=legs[7]["start"])
+    assert all(m["status"] == "interrupted" for m in future["moves"])
+    assert future["chains"][-1]["coverage_end"] is None

@@ -1,0 +1,192 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="drawio" version="30.0.4">
+  <diagram name="共享行情数据流" id="market-data">
+    <mxGraphModel grid="1" gridSize="10" guides="1" connect="1" arrows="1" page="1" pageWidth="1120" pageHeight="788" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" value="共享行情服务与研究工作台" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=33;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="24" y="13" width="830" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="3" value="首轮联调 · 工商银行（601398.SH） · Windows 本机运行" vertex="1" parent="1" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=17;fontStyle=0;fontColor=#49636E;">
+          <mxGeometry x="25" y="61" width="946" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="4" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#F5F7F8;strokeColor=#AAB8BD;dashed=1;dashPattern=5 3;">
+          <mxGeometry x="237" y="103" width="841" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="5" value="TuShare" vertex="1" parent="4" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=21;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="15" y="11" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="6" value="证券与交易日历、日线及复权因子、实时与历史分钟" vertex="1" parent="4" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=16;fontStyle=0;fontColor=#405C67;">
+          <mxGeometry x="174" y="12" width="630" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="7" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;container=1;collapsible=0;pointerEvents=0;fillColor=#EFF6F7;strokeColor=#BDD4D9;strokeWidth=1.3;">
+          <mxGeometry x="24" y="188" width="1070" height="408" as="geometry" />
+        </mxCell>
+        <mxCell id="8" value="Spring Boot" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=24;fontStyle=1;fontColor=#16576A;">
+          <mxGeometry x="18" y="28" width="185" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="9" value="独立共享行情服务" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=19;fontStyle=0;fontColor=#16576A;">
+          <mxGeometry x="18" y="66" width="180" height="31" as="geometry" />
+        </mxCell>
+        <mxCell id="58" value="应用容器与自动配置" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="18" y="105" width="192" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="59" value="依赖注入、调度与生命周期" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="18" y="132" width="192" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="10" value="" vertex="1" parent="7" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFFFFF;strokeColor=#84AEB9;">
+          <mxGeometry x="213" y="30" width="213" height="175" as="geometry" />
+        </mxCell>
+        <mxCell id="11" value="采集与校验" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=18;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="12" y="11" width="189" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="12" value="按交易日调度、补缺" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="37" width="189" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="13" value="" vertex="1" parent="7" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFFFFF;strokeColor=#84AEB9;">
+          <mxGeometry x="466" y="30" width="183" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="14" value="版本发布与归档" vertex="1" parent="13" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=18;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="12" y="11" width="159" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="15" value="盘后正式日线" vertex="1" parent="13" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="42" width="159" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="16" value="" vertex="1" parent="7" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#E0F2E6;strokeColor=#79AA88;shape=cylinder3;size=10;boundedLbl=1;backgroundOutline=1;">
+          <mxGeometry x="698" y="21" width="356" height="248" as="geometry" />
+        </mxCell>
+        <mxCell id="17" value="PostgreSQL · md" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=20;fontStyle=1;fontColor=#265B3E;">
+          <mxGeometry x="15" y="20" width="326" height="29" as="geometry" />
+        </mxCell>
+        <mxCell id="18" value="参考数据与日线版本　｜　长期保存" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="54" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="19" value="当日分钟与更正记录" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="76" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="20" value="采集任务、覆盖状态与发布水位" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="98" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="53" value="规范化股票编码 · Rendezvous / HRW" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=1;fontColor=#2E5741;">
+          <mxGeometry x="15" y="124" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="54" value="一致性哈希 → 固定 128 桶（000–127）" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="146" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="55" value="日线、复权因子、停复牌、分钟各 128 张分表" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="169" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="56" value="分钟数据按交易日在桶内清理" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="192" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="57" value="发布索引、水位和交易日历不分片" vertex="1" parent="16" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#2E5741;">
+          <mxGeometry x="15" y="215" width="326" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="21" value="" vertex="1" parent="7" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFF6E6;strokeColor=#C49A50;">
+          <mxGeometry x="213" y="280" width="538" height="111" as="geometry" />
+        </mxCell>
+        <mxCell id="22" value="只读 HTTP 路由与处理函数" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=19;fontStyle=1;fontColor=#77551F;">
+          <mxGeometry x="14" y="10" width="236" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="23" value="已归档日线" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=1;fontColor=#5E4C2F;">
+          <mxGeometry x="14" y="43" width="120" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="24" value="GET /v1/market/daily-bars" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#513F25;">
+          <mxGeometry x="149" y="42" width="376" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="25" value="当日闭合分钟" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=1;fontColor=#5E4C2F;">
+          <mxGeometry x="14" y="74" width="125" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="26" value="GET /v1/market/intraday-minutes" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#513F25;">
+          <mxGeometry x="149" y="73" width="376" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="27" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;container=1;collapsible=0;pointerEvents=0;fillColor=#F2F3FA;strokeColor=#CBCDE1;strokeWidth=1.3;">
+          <mxGeometry x="24" y="630" width="1070" height="137" as="geometry" />
+        </mxCell>
+        <mxCell id="28" value="TradingAgents" vertex="1" parent="27" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=21;fontStyle=1;fontColor=#484E79;">
+          <mxGeometry x="18" y="31" width="192" height="31" as="geometry" />
+        </mxCell>
+        <mxCell id="29" value="研究工作台" vertex="1" parent="27" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=19;fontStyle=0;fontColor=#484E79;">
+          <mxGeometry x="18" y="70" width="183" height="29" as="geometry" />
+        </mxCell>
+        <mxCell id="30" value="" vertex="1" parent="27" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFFFFF;strokeColor=#A4A9C8;">
+          <mxGeometry x="213" y="31" width="220" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="31" value="行情适配器" vertex="1" parent="30" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=18;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="12" y="11" width="196" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="32" value="Python 实验与 TS 控制台" vertex="1" parent="30" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="42" width="196" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="33" value="" vertex="1" parent="27" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFFFFF;strokeColor=#A4A9C8;">
+          <mxGeometry x="483" y="31" width="251" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="34" value="策略计算与证据" vertex="1" parent="33" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=18;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="12" y="11" width="227" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="35" value="固定快照、保存信号与状态" vertex="1" parent="33" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="42" width="227" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="36" value="" vertex="1" parent="27" style="rounded=1;absoluteArcSize=1;arcSize=12;container=1;collapsible=0;pointerEvents=0;html=1;whiteSpace=wrap;strokeWidth=1.4;fillColor=#FFFFFF;strokeColor=#A4A9C8;">
+          <mxGeometry x="783" y="31" width="271" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="37" value="FastAPI 与 Web" vertex="1" parent="36" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=18;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="12" y="11" width="247" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="38" value="监控驾驶舱、报告与历史回放" vertex="1" parent="36" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="42" width="247" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="51" value="多账号 token 池" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=1;fontColor=#3E5964;">
+          <mxGeometry x="12" y="62" width="189" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="52" value="按账号授权与配额并行采集" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="86" width="189" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="46" value="TuShare 出站请求" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="111" width="189" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="47" value="Reactor Netty HttpClient" vertex="1" parent="10" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="12" y="136" width="189" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="48" value="入站 · Reactor Netty HttpServer" vertex="1" parent="21" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=15;fontStyle=0;fontColor=#5E4C2F;">
+          <mxGeometry x="271" y="11" width="255" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="49" value="数据库读写" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=16;fontStyle=1;fontColor=#1D3741;">
+          <mxGeometry x="18" y="274" width="183" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="60" value="JDBC Starter · 数据源与事务" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="18" y="302" width="192" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="50" value="JDBC 独立有界工作池" vertex="1" parent="7" style="text;html=0;whiteSpace=nowrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontColor=#1D3741;fontSize=14;fontStyle=0;fontColor=#3E5964;">
+          <mxGeometry x="18" y="329" width="185" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="39" edge="1" parent="1" source="4" target="10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=0.1266;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="40" edge="1" parent="1" source="10" target="13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=1;exitY=0.222857;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="41" edge="1" parent="1" source="13" target="16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.19355;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="42" edge="1" parent="1" source="16" target="21" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="524" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="43" edge="1" parent="1" source="21" target="30" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=0.20446;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="44" edge="1" parent="1" source="30" target="33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="45" edge="1" parent="1" source="33" target="36" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#516C77;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -9,6 +9,9 @@
   margin: 0 0 14px;
   font-size: 20px;
 }
+.collection-toolbar h2 {
+  margin: 0 auto 0 0;
+}
 .monitor-panel .text-action + h2 {
   margin-top: 8px;
 }
@@ -60,4 +63,183 @@
 }
 .monitor-digest {
   overflow-wrap: anywhere;
+}
+.collection-toolbar,
+.collection-exchanges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.collection-toolbar label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.collection-toolbar input {
+  min-height: 36px;
+  padding: 4px 8px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+}
+.collection-overview {
+  margin: 16px 0 8px;
+}
+.collection-exchanges {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.collection-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.collection-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.collection-table caption,
+.collection-note,
+.collection-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+.service-metrics-vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px 20px;
+  margin: 16px 0;
+}
+.service-metrics-vitals dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.service-metrics-vitals dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.collection-table caption {
+  text-align: left;
+  padding: 6px 0;
+}
+.collection-table :is(th, td) {
+  padding: 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.collection-table thead {
+  color: var(--muted);
+  background: #f2f5f0;
+}
+.collection-table tr > :first-child {
+  text-align: left;
+}
+.collection-table small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.collection-problem {
+  color: #a03d24;
+  font-weight: 700;
+}
+.collection-issues {
+  margin: 12px 0;
+}
+.collection-issues summary {
+  color: var(--green);
+  font-weight: 600;
+}
+.collection-issues h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.collection-issues ul {
+  padding-left: 20px;
+  margin: 0;
+}
+.collection-trace {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.collection-meta {
+  margin: 12px 0 0;
+}
+.collection-progress {
+  min-width: 0;
+}
+.collection-cards {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 10px;
+  margin: 16px 0 20px;
+}
+.collection-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.collection-card[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--green);
+  border-color: var(--green);
+  background: #edf5f0;
+}
+.collection-card strong {
+  font-size: 16px;
+}
+.collection-card span {
+  font-size: 13px;
+}
+.collection-card .collection-primary-count {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.collection-card progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--green);
+}
+.collection-progress h3 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+}
+.collection-stocks td small {
+  max-width: 22em;
+  white-space: normal;
+}
+.collection-attempts {
+  padding: 0 8px 10px;
+}
+.collection-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.collection-pagination span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 13px;
 }

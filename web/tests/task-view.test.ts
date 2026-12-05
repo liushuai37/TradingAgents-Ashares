@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import type { EventEnvelope } from "../../src/contracts/events";
 import { datasetHref, overviewFacts, workspacePage } from "../src/task-data";
 
-test("the market monitor can be opened independently of research tasks", () => {
-  expect(workspacePage("monitor", true)).toBe("monitor");
-  expect(workspacePage("monitor", false)).toBe("monitor");
+test("market and service monitoring have separate routes independent of research tasks", () => {
+  for (const view of ["monitor", "service-metrics"]) {
+    expect(workspacePage(view, true)).toBe(view);
+    expect(workspacePage(view, false)).toBe(view);
+  }
 });
 
 test("data navigation works on an empty desk and preserves a saved query's date range", () => {

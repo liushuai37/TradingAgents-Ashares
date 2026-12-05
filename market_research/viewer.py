@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .experiment import LAYERS, encode
+from .morphology import analyze_stroke_structure
 
 
 def observation(db, variant, day=None):
@@ -48,6 +49,12 @@ def observation(db, variant, day=None):
             raise KeyError("实验组无可用结果")
         result = json.loads(row[0])
     report = json.loads(db.execute("SELECT json FROM manifest").fetchone()[0])
+    # These archives specify the confirmed-stroke and chain-boundary contract.
+    # Derive from this T0/T1 only, so old snapshots can be opened read-only.
+    if report["geometry_version"].startswith("chan-l0-strict/"):
+        result["stroke_structure"] = analyze_stroke_structure(
+            result["strokes"], active_chain_start=result.get("active_chain_start")
+        )
     start = report["experiments"][variant]["actual_start"]
     result["bars"] = [
         json.loads(r[0])

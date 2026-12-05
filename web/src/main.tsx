@@ -5,6 +5,7 @@ import {
   BarChartOutlined,
   BookOutlined,
   BranchesOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
   HeatMapOutlined,
   HistoryOutlined,
@@ -49,8 +50,10 @@ const ReplayPage = lazy(() => import("./ReplayPage").then((m) => ({ default: m.R
 const PortfolioPage = lazy(() => import("./PortfolioPage").then((m) => ({ default: m.PortfolioPage })));
 const RuntimeLogs = lazy(() => import("./RuntimeLogs"));
 const MarketMonitor = lazy(() => import("./MarketMonitor"));
+const ServiceMetricsMonitor = lazy(() => import("./ServiceMetricsMonitor"));
 const pageTitles = {
   monitor: "全市场监控驾驶舱",
+  "service-metrics": "服务运行监控",
   logs: "运行日志",
   replay: "历史回放与评估",
   portfolio: "交易复盘与组合",
@@ -169,6 +172,10 @@ function App() {
               <MonitorOutlined />
               全市场监控驾驶舱
             </a>
+            <a href="#view=service-metrics" aria-current={page === "service-metrics" ? "page" : undefined}>
+              <DashboardOutlined aria-hidden="true" />
+              服务运行监控
+            </a>
             <a
               href={id ? taskHref(id) : "#view=overview"}
               aria-current={page === "task" ? "page" : undefined}
@@ -274,6 +281,11 @@ function App() {
           {page === "monitor" && (
             <Suspense fallback={<p role="status">正在打开全市场监控驾驶舱…</p>}>
               <MarketMonitor key={hash} stock={params.get("symbol")} />
+            </Suspense>
+          )}
+          {page === "service-metrics" && (
+            <Suspense fallback={<p role="status">正在打开服务运行监控…</p>}>
+              <ServiceMetricsMonitor hash={hash} />
             </Suspense>
           )}
           {page === "replay" && (

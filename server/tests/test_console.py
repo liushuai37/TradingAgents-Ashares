@@ -132,6 +132,70 @@ class ConsoleTest(unittest.TestCase):
                 return frames
             return json.load(response)
 
+    def test_daily_collection_proxies_selected_day_and_distinguishes_service_failure(self):
+        day = "2026-12-02"
+        report = {"tradeDate": day, "feedState": "disabled", "datasets": []}
+        metrics = {"service": "market-data-service", "http": {"requests": 7}}
+        calls = []
+
+        class Market(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                calls.append((self.path, self.headers.get("Authorization")))
+                if self.path.endswith(day) or self.path == "/v1/market/service-metrics":
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps(report if self.path.endswith(day) else metrics).encode())
+                else:
+                    self.send_error(503, "upstream unavailable")
+
+        with HTTPServer(("127.0.0.1", 0), Market) as market:
+            thread = Thread(target=market.serve_forever)
+            thread.start()
+            try:
+                with patch.dict(os.environ, MARKET_DATA_URL=f"http://127.0.0.1:{market.server_port}",
+                                MARKET_READ_TOKEN="mock-read-token"):
+                    url = self.url.split("/api/")[0] + "/api/market-monitor/daily-collection?date="
+                    with urlopen(url + day, timeout=5) as response:
+                        self.assertEqual(json.load(response), report)
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual(calls, [("/v1/market/daily-collection?tradeDate=" + day,
+                                              "Bearer mock-read-token")])
+                    with self.assertRaises(HTTPError) as unavailable:
+                        urlopen(url + "2026-12-03", timeout=5)
+                    self.assertEqual(unavailable.exception.code, 503)
+                    with self.assertRaises(HTTPError) as invalid:
+                        urlopen(url + "bogus", timeout=5)
+                    self.assertEqual(invalid.exception.code, 422)
+                    self.assertEqual(len(calls), 2)
+                    with urlopen(self.url.split("/api/")[0] + "/api/market-monitor/service-metrics", timeout=5) as response:
+                        self.assertEqual(json.load(response), metrics)
+                    self.assertEqual(calls[-1], ("/v1/market/service-metrics", "Bearer mock-read-token"))
+            finally:
+                market.shutdown()
+                thread.join()
+
+    def test_collection_progress_validates_and_forwards_each_page(self):
+        origin = self.url.split("/api/")[0]
+        path = origin + "/api/market-monitor/collection-progress"
+        report = {"tradeDate": "2026-12-02", "dataset": "minute", "rows": []}
+        with patch("server.market_collection._read_monitor", return_value=report) as read:
+            with urlopen(path + "?dataset=minute&date=2026-12-02&symbol=601398.sh&offset=5&limit=0&result=failed") as response:
+                self.assertEqual(json.load(response), report)
+            self.assertEqual(read.call_args.args[0], "collection-progress")
+            self.assertEqual(read.call_args.args[2], {"tradeDate": "2026-12-02", "dataset": "minute",
+                                                    "symbol": "601398.SH", "offset": 5, "limit": 0, "result": "failed"})
+            for query in ("dataset=invalid", "dataset=daily&limit=51", "dataset=minute&symbol=60%25"):
+                with self.assertRaises(HTTPError) as invalid:
+                    urlopen(path + "?" + query)
+                self.assertEqual(invalid.exception.code, 422)
+            self.assertEqual(read.call_count, 1)
+            with self.assertRaises(HTTPError) as mismatch:
+                urlopen(path + "?dataset=daily&date=2026-12-02")
+            self.assertEqual(mismatch.exception.code, 503)
+
     def test_published_market_experiment_viewer_reads_selected_snapshot_and_day(self):
         origin = self.url.split("/api/")[0]
         stock_path = "/api/market-monitor/stocks/601398.SH/experiments"

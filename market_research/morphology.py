@@ -1,9 +1,10 @@
 """Price structure on a single instrument, sampling period and data vintage."""
 
 from decimal import Decimal
-from itertools import groupby, pairwise
+from itertools import groupby, pairwise, takewhile
 
 RULE_VERSION = "chan-centers-v2"
+STROKE_STRUCTURE_VERSION = "chan-stroke-centers/1"
 BROKEN_STATUSES = {"invalidated", "revised", "interrupted", "unresolved"}
 
 
@@ -11,15 +12,12 @@ def _bounds(component):
     return Decimal(component["low"]), Decimal(component["high"])
 
 
-def _eligible(components, level):
+def _eligible(components, expected_kind, child_level):
     """Accept a contiguous confirmed prefix. Never bridge an unresolved child."""
-    if level < 1:
-        raise ValueError("center level must be positive")
-    expected_kind = "segment" if level == 1 else "move"
     used = set()
     ready = []
     for child in components:
-        if child["level"] != level - 1 or child["kind"] != expected_kind:
+        if child["level"] != child_level or child["kind"] != expected_kind:
             raise ValueError("center components must belong to the immediate lower level")
         if child["status"] == "forming" or child["status"] in BROKEN_STATUSES:
             break
@@ -34,7 +32,7 @@ def _eligible(components, level):
                 or not low <= min(start, end) <= max(start, end) <= high
                 or start == end or child["direction"] != ("up" if end > start else "down")):
             raise ValueError("invalid component range or direction")
-        if level > 1 and (child.get("classification") not in {"range", "up", "down"}
+        if expected_kind == "move" and (child.get("classification") not in {"range", "up", "down"}
                           or not child.get("center_ids") or not child.get("boundary_evidence")
                           or not child.get("decomposition_id")):
             raise ValueError("higher levels require a classified move and its decomposition evidence")
@@ -147,39 +145,45 @@ def _current_move(centers, relations):
     }]
 
 
-def analyze_level(components, *, level):
-    """Compute one level from an ordered, point-in-time lower-level decomposition."""
-    ready = _eligible(components, level)
+def _analyze_components(components, level, component_kind):
+    ready = _eligible(components, component_kind, max(0, level - 1))
     centers = _centers(ready, level)
     relations = [_relation(a, b) for a, b in pairwise(centers)]
     return {
         "centers": centers, "moves": _current_move(centers, relations),
-        "relations": relations, "max_level": level if centers else level - 1,
+        "relations": relations, "max_level": level if centers else max(0, level - 1),
         "stop_reason": ("move_completion_unverified" if centers else "no_eligible_center"),
-        "rule_version": RULE_VERSION,
     }
 
 
-def analyze_morphology(segments, *, active_chain_start=None):
-    """Compute independently for each contiguous L0 chain, preserving historical evidence."""
-    groups = [(key, list(rows)) for key, rows in groupby(segments, key=lambda item: item.get("chain_start"))]
+def analyze_level(components, *, level):
+    """Compute one level from an ordered, point-in-time lower-level decomposition."""
+    if level < 1:
+        raise ValueError("center level must be positive")
+    result = _analyze_components(components, level, "segment" if level == 1 else "move")
+    return {**result, "rule_version": RULE_VERSION}
+
+
+def _analyze_chains(components, active_chain_start, *, component_kind, level):
+    groups = [(key, list(rows)) for key, rows in groupby(components, key=lambda item: item.get("chain_start"))]
     if active_chain_start is None and groups:
         active_chain_start = groups[-1][0]
-    # A recent break may have no certified segments yet. It is still the active chain.
+    # A recent break may have no confirmed components yet. It is still the active chain.
     if not groups or groups[-1][0] != active_chain_start:
         groups.append((active_chain_start, []))
     if len(groups) > 1 and any(a is None or b is None or a >= b for (a, _), (b, _) in pairwise(groups)):
         raise ValueError("expected strictly ordered, distinct chain starts")
     result = {
         "centers": [], "moves": [], "relations": [], "chains": [], "max_level": 0,
-        "rule_version": RULE_VERSION, "active_chain_start": active_chain_start,
+        "rule_version": STROKE_STRUCTURE_VERSION if component_kind == "stroke" else RULE_VERSION,
+        "active_chain_start": active_chain_start,
     }
     for chain, rows in groups:
-        local = analyze_level(rows, level=1)
+        local = _analyze_components(rows, level, component_kind)
         active = chain == active_chain_start
         unresolved = any(row["status"] in BROKEN_STATUSES for row in rows)
         interrupted = not active or unresolved
-        stop_reason = "unresolved_segment_boundary" if unresolved else local["stop_reason"]
+        stop_reason = f"unresolved_{component_kind}_boundary" if unresolved else local["stop_reason"]
         for center in local["centers"]:
             if interrupted and center["lifecycle"] == "open":
                 center["lifecycle"] = "interrupted"
@@ -190,7 +194,7 @@ def analyze_morphology(segments, *, active_chain_start=None):
             for record in local[layer]:
                 record["chain_start"] = chain
             result[layer].extend(local[layer])
-        confirmed = [row for row in rows if row["status"] == "confirmed"]
+        confirmed = list(takewhile(lambda row: row["status"] == "confirmed", rows))
         result["chains"].append({
             "start": chain, "active": active, "max_level": local["max_level"],
             "coverage_end": rows[-1]["end"] if rows else None,
@@ -200,4 +204,19 @@ def analyze_morphology(segments, *, active_chain_start=None):
         result["max_level"] = max(result["max_level"], local["max_level"])
         if active:
             result.update(active_max_level=local["max_level"], stop_reason=stop_reason)
+    return result
+
+
+def analyze_morphology(segments, *, active_chain_start=None):
+    """Compute independently for each contiguous L0 chain, preserving historical evidence."""
+    return _analyze_chains(segments, active_chain_start, component_kind="segment", level=1)
+
+
+def analyze_stroke_structure(strokes, *, active_chain_start=None):
+    """Observe L0 stroke overlaps without inserting them in the recursive segment hierarchy."""
+    result = _analyze_chains(strokes, active_chain_start, component_kind="stroke", level=0)
+    result["basis"] = "stroke"
+    for layer in ("centers", "moves", "relations"):
+        for record in result[layer]:
+            record["basis"] = "stroke"
     return result

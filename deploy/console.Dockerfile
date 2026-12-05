@@ -25,6 +25,7 @@ COPY licenses ./licenses
 COPY src ./src
 COPY scripts ./scripts
 COPY specs ./specs
+COPY market_research ./market_research
 COPY server ./server
 COPY deploy/entrypoint.sh /usr/local/bin/research-entrypoint
 USER research

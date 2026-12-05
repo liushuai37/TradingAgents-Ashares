@@ -39,9 +39,11 @@
 
 ## Quick start
 
+Windows 本机双击仓库根目录的 [start-all.cmd](start-all.cmd)，即可启动共享行情服务和研究 Web 控制台。启动器检查数据库与服务是否就绪，复用已运行的实例，然后打开控制台。命令行执行 `.\start-all.cmd -NoBrowser` 可跳过打开浏览器。[本机配置与端口](docs/ashares-console.md#一键启动全部服务)
+
 此仓库在 `develop` 上同时维护 v1 Web 控制台、Python LangGraph 引擎和独立行情研究引擎。Python CLI、API 与 Docker 用法见 [Python 版说明](README.python.md)。行情快照、缠论计算与逐日回放见[工商银行实验](docs/icbc-experiment.md)。
 
-全市场观察平台已确定采用独立的 Java / Spring Boot 行情服务，共享当日分钟行情并在收盘后归档历史日线。缠论计算、Agent 研究和 Web 控制台继续在本仓库开发。先在 Windows 本地用工商银行联调，远程部署时再使用 Docker Compose。[开发主规划与验收顺序](docs/market-research-engine.md) · [行情服务分工与拟定接口](docs/market-research-engine.md#行情服务与研究项目的分工)
+独立的 Java 行情服务位于 `market-data-service/`。Spring Boot 管理应用和 JDBC 事务，Reactor Netty 提供 HTTP 接口，PostgreSQL 按证券分表保存行情。Windows 本机可导入工商银行冻结数据，研究端通过 `MARKET_DATA_URL` 读取同一发布版本。[启动、查询与多账号配置](market-data-service/README.md) · [HTML 架构设计](docs/market-data-service-architecture.html) · [开发主规划](docs/market-research-engine.md)
 
 本 Fork 的 A 股 Web 控制台可用离线样本发起研究、查看事件和阅读报告。正式行情通过 Tushare Pro 提供。[控制台启动与验证](docs/ashares-console.md)
 

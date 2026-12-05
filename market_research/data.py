@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import tempfile
 from dataclasses import dataclass
@@ -146,7 +147,7 @@ def _validated(payload):
     return Snapshot(tuple(bars), meta)
 
 
-def write_snapshot(path, symbol, start, end, source, tables):
+def write_snapshot(path, symbol, start, end, source, tables, *, market_data_version=None):
     """Validate then atomically publish a version with the source tables embedded."""
     if not source or len(source) > 120:
         raise ValueError("provide a short source identifier")
@@ -166,6 +167,9 @@ def write_snapshot(path, symbol, start, end, source, tables):
     snapshot = _validated(payload)
     envelope = {"retrieved_at": datetime.now(UTC).isoformat(),
                 "data_version": snapshot.metadata["data_version"], "payload": payload}
+    if market_data_version is not None:
+        envelope["market_data_version"] = market_data_version
+        snapshot.metadata["market_data_version"] = market_data_version
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -185,6 +189,8 @@ def load_snapshot(path):
     snapshot = _validated(envelope["payload"])
     if snapshot.metadata["data_version"] != envelope["data_version"]:
         raise ValueError("snapshot checksum mismatch")
+    if "market_data_version" in envelope:
+        snapshot.metadata["market_data_version"] = envelope["market_data_version"]
     snapshot.metadata["snapshot_created_at"] = envelope["retrieved_at"]
     return snapshot
 
@@ -206,8 +212,8 @@ def _csv_tables(folder):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
-    fetch = commands.add_parser("fetch", help="download from a Tushare-compatible HTTPS endpoint")
-    fetch.add_argument("--source", default="tushare-pro")
+    fetch = commands.add_parser("fetch", help="read published tables from MARKET_DATA_URL or a Tushare-compatible endpoint")
+    fetch.add_argument("--source", help="provider name; shared-service exports retain their recorded source")
     fetch.add_argument("--check-suspensions", action="store_true", help="include suspend_d evidence in the snapshot")
     imp = commands.add_parser("import", help="import daily.csv, adj_factor.csv and trade_cal.csv")
     imp.add_argument("--directory", required=True)
@@ -221,9 +227,22 @@ def main():
     if not args.start <= args.end <= cutoff():
         cli.exit(2, "invalid date range or incomplete session\n")
     try:
-        tables = (fetch_tables(args.symbol, args.start, args.end, check_suspensions=args.check_suspensions) if args.command == "fetch"
-                  else _csv_tables(args.directory))
-        snapshot = write_snapshot(args.output, args.symbol, args.start, args.end, args.source, tables)
+        source = args.source
+        market_version = None
+        if args.command == "import":
+            tables = _csv_tables(args.directory)
+        elif service_url := os.environ.get("MARKET_DATA_URL"):
+            from .shared_market import read_source_tables
+            recorded, tables, market_version = read_source_tables(
+                service_url, args.symbol, args.start, args.end, check_suspensions=args.check_suspensions)
+            if source and source != recorded:
+                raise ValueError("--source differs from the published market source")
+            source = recorded
+        else:
+            source = source or "tushare-pro"
+            tables = fetch_tables(args.symbol, args.start, args.end, check_suspensions=args.check_suspensions)
+        snapshot = write_snapshot(args.output, args.symbol, args.start, args.end, source, tables,
+                                  market_data_version=market_version)
     except (ValueError, KeyError, OSError) as exc:
         cli.exit(2, f"{exc}\n")
     print(json.dumps({"bars": len(snapshot.bars), **snapshot.metadata}, ensure_ascii=False))
