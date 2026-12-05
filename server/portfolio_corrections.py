@@ -8,6 +8,7 @@ from sqlalchemy import insert, select
 from .portfolio import (UNASSIGNED_STRATEGY, Fill, checked_fill, fill_data, fills, ledger_query,
                         public_fill, strategy_holdings)
 from .portfolio_ledger import corrections, cutoff_time, original_query
+from .portfolio_distributions import distribution_movements, merge_movements, validate_distributions
 from .portfolio_sessions import _change_monitor, balance, entry_instant, trade_links, utc_stamp, visible_trade_rows
 from .store import request_hash, session_archives
 
@@ -87,7 +88,8 @@ def session_trade_messages(conn, session_id, day, known_at):
 
 
 def _validate_inventory(conn, mode, symbol, strategy, change):
-    rows = conn.execute(ledger_query(mode).where(fills.c.symbol == symbol)).mappings().all()
+    rows = merge_movements(conn.execute(ledger_query(mode).where(fills.c.symbol == symbol)).mappings(),
+                           distribution_movements(conn, mode, symbol=symbol))
     sleeve = [r for r in rows if r["payload"].get("strategy", UNASSIGNED_STRATEGY) == strategy]
     strategy_holdings(sleeve)  # Replay all subsequent sales, including same-day T+1 availability.
     owner, quantity = None, 0
@@ -98,6 +100,7 @@ def _validate_inventory(conn, mode, symbol, strategy, change):
         quantity += balance(row)
     if quantity and conn.scalar(select(session_archives.c.session_id).where(session_archives.c.session_id == owner)):
         raise HTTPException(409, "此次更正会在已归档会话中留下未平仓股数，请核对后续成交。")
+    validate_distributions(conn, mode, symbol)
     if sum(balance(r) for r in rows) > 0:
         _change_monitor(conn, mode, symbol, True, "correction", change["date"], change["trade"],
                         recorded_at=change["recorded_at"])

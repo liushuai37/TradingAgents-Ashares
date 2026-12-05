@@ -26,8 +26,8 @@ from sqlalchemy import (
 )
 
 from .market_collection import SHANGHAI
-from .portfolio import UNASSIGNED_STRATEGY, Mode, check_day, fills, ledger_query
-from .portfolio_sessions import balance
+from .portfolio import UNASSIGNED_STRATEGY, Mode, check_day
+from .portfolio_sessions import balance, position_rows
 from .store import schema
 
 router = APIRouter(prefix="/api/research/portfolio")
@@ -145,7 +145,10 @@ def _positions(rows, at):
             p["verified"] = False
             continue
         if p["quantity"] == 0:
-            p.update(cycle=row["id"], session=row["session_id"], lastTrade=None)
+            credit = row["payload"]["side"] == "distribution"
+            p.update(cycle=row.get("cycle_id") or row["id"], session=row["session_id"], lastTrade=None,
+                     openingDate=row["date"], openingRecordedAt=_instant(row["recorded_at"]) or recorded,
+                     openingDistributionId=row["payload"].get("distributionId") if credit else None)
         if not row["session_id"] or row["session_id"] != p["session"]:
             p["verified"] = False
         p["quantity"] += balance(row)
@@ -158,8 +161,7 @@ def _positions(rows, at):
 
 
 def _load_positions(conn, mode, symbols, day, at):
-    q = ledger_query(mode, at, through=day.isoformat()).where(fills.c.symbol.in_(symbols))
-    return _positions(conn.execute(q).mappings(), at)
+    return _positions(position_rows(conn, mode, symbols=symbols, through=day.isoformat(), known_at=at), at)
 
 
 def _latest(conn, table, group, values, at):

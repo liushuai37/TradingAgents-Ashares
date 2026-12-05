@@ -8,6 +8,7 @@ import { registerRiskReader, riskDraftInput } from "./position-risk.js";
 import { registerExitReaders, exitDraftInput } from "./dynamic-exit.js";
 import { registerDisclosureReader } from "./position-disclosures.js";
 import { registerAnnouncementReader } from "./position-announcements.js";
+import { checkDistribution, distributionInput, registerDistributionReaders } from "./broker-distributions.js";
 import {
   archiveDay,
   archiveId,
@@ -231,6 +232,7 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
   registerExitReaders(server, origin, { ...scope, ...(historyMode ? {mode:historyMode}:{}),
     ...(historySymbol ? {symbol:historySymbol}:{}) }, lease, boundedJson);
   const positionScope = { ...scope, ...(historyMode ? {mode:historyMode}:{}), ...(historySymbol ? {symbol:historySymbol}:{}) };
+  registerDistributionReaders(server, origin, positionScope, lease, response => boundedJson(response, 256 * 1024));
   for (const register of [registerDisclosureReader, registerAnnouncementReader])
     register(server, origin, positionScope, lease, response => boundedJson(response, 256 * 1024));
   server.registerTool("update_skill_text", {
@@ -281,6 +283,7 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
     }),
     close_research_cycle: z.strictObject({reviewId: archiveId, reason: note}),
     correct_trade: z.strictObject(correction),
+    record_distribution: distributionInput,
     record_trade: z.strictObject({
       ...execution,
       strategy: z.string().trim().min(1).max(80),
@@ -309,7 +312,8 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
       },
       async (args: z.infer<(typeof schemas)[keyof typeof schemas]>, { signal }: { signal: AbortSignal }) => {
         if (("date" in args && args.date > scope.asOf) || ("asOf" in args && args.asOf > scope.asOf) ||
-            ("replacement" in args && args.replacement && args.replacement.date > scope.asOf))
+            ("replacement" in args && args.replacement && args.replacement.date > scope.asOf) ||
+            ("creditDate" in args && args.creditDate > scope.asOf))
           throw new Error("业务日期晚于本轮研究截止日。");
         const path = cycle ? "/cycle/proposals/" : "/proposals/";
         const response = await fetch(new URL(base + path + name, origin), {
@@ -323,10 +327,11 @@ if (lease && process.env.RESEARCH_HISTORY_ONLY !== "1") {
           await response.body?.cancel();
           throw new Error(`提案未被受理（HTTP ${response.status}）。`);
         }
-        const raw = await boundedJson(response);
+        const raw = await boundedJson(response, name === "record_distribution" ? 256 * 1024 : undefined);
         const receipt = proposalReceipt.parse(raw);
         if (receipt.sessionId !== scope.sessionId || receipt.operation !== name)
           throw new Error("提案回执与会话不符。");
+        if ("creditDate" in args) checkDistribution(raw.payload, args, positionScope);
         if ("replacement" in args) {
           const booked = z.object({ ...correction, replacement: z.object(execution).nullable(),
             mode: z.enum(["tushare", "offline"]), symbol: z.string() }).parse(raw.payload);

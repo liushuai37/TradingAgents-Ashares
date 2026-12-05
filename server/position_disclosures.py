@@ -30,7 +30,9 @@ from market_research.tushare import _NoRedirect
 from . import position_risk as risk
 from .held_disclosure_tables import DisclosureSource, ledger_tables
 from .market_collection import SHANGHAI
-from .portfolio import fills, ledger_query
+from .portfolio import ledger_query
+from .portfolio_distributions import receipts
+from .portfolio_sessions import balance
 
 log = logging.getLogger(__name__)
 SOURCE = "fina_audit"
@@ -342,7 +344,7 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
             )
         )
     }
-    opening = conn.execute(ledger_query("tushare", risk._instant(stamp)).where(fills.c.id == cycle)).one()
+    opening_day = p["openingDate"]
     had_cover = (
         conn.scalar(
             select(links.c.seq)
@@ -375,9 +377,9 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
         material = severity in feed.material_classes
         related = (prior.get("alertId") or prior.get("relatedAlertId")) if prior else None
         first_seen = prior["firstSeenAt"] if absent else firsts[risk._hash(raw)]
-        known_before_open = risk._instant(first_seen) <= risk._instant(opening.recorded_at or opening.corrected_at)
-        opened_before = not known_before_open and ann > opening.date
-        new_evidence = ann >= opening.date and first_seen == stamp
+        known_before_open = risk._instant(first_seen) <= p["openingRecordedAt"]
+        opened_before = not known_before_open and ann > opening_day
+        new_evidence = ann >= opening_day and first_seen == stamp
         if absent:
             status = "missing"
         elif old_material and not material:
@@ -400,7 +402,7 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
         value = {
             "id": ident,
             "mode": "tushare",
-            "symbol": opening.symbol,
+            "symbol": raw["ts_code"],
             "strategy": strategy,
             "cycleId": cycle,
             "sessionId": p["session"],
@@ -417,11 +419,11 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
             "priorClassification": old_severity,
             "status": status,
             "absent": absent,
-            "openingDate": opening.date,
+            "openingDate": opening_day,
             "announcementRelation": "earlier_day"
-            if ann < opening.date
+            if ann < opening_day
             else "later_day"
-            if ann > opening.date
+            if ann > opening_day
             else "same_day",
             "riskSince": (prior["riskSince"] if prior and old_severity == severity else stamp)
             if material
@@ -437,7 +439,7 @@ def _record_rows(conn, poll, cov, raw_rows, firsts, cycle, strategy, p, stamp, *
         conn.execute(
             insert(records).values(
                 id=ident,
-                symbol=opening.symbol,
+                symbol=raw["ts_code"],
                 strategy=strategy,
                 cycle=cycle,
                 session=p["session"],
@@ -651,14 +653,18 @@ def held_symbols(store, at):
     imported = (
         select(f.symbol).where((func.length(recorded) != 27) | (~recorded.endswith("Z")))
     )
+    credited = select(receipts.c.symbol).where(
+        receipts.c.mode == "tushare",
+        receipts.c.credit_date <= day,
+        receipts.c.recorded_at <= risk._stamp(at),
+        receipts.c.payload["bonusShares"].as_integer() > 0,
+    )
     with store.db.connect() as conn:
-        rows = conn.execute(
-            select(ledger).where(f.symbol.in_(open_symbols.union(imported))).order_by(f.date, f.time, f.seq)
-        ).mappings()
+        symbols = set(conn.scalars(open_symbols.union(imported, credited)))
         return sorted(
             {
                 sym
-                for (sym, _), p in risk._positions(rows, at).items()
+                for (sym, _), p in risk._load_positions(conn, "tushare", symbols, local.date(), at).items()
                 if p["verified"] and p["cycle"] and p["quantity"] > 0
             }
         )
@@ -887,8 +893,8 @@ def _intervals(session, rows, as_of, now):
             uncertain.add(strategy)
             continue
         cycle, qty = held.get(strategy, (None, 0))
-        if qty == 0 and r["payload"]["side"] == "buy":
-            cycle = r["id"]
+        if qty == 0 and balance(r) > 0:
+            cycle = r.get("cycle_id") or r["id"]
             cycles[cycle] = {
                 "cycleId": cycle,
                 "sessionId": session["id"],
@@ -898,7 +904,7 @@ def _intervals(session, rows, as_of, now):
                 "openedRecordedAt": risk._stamp(known),
                 "closedAt": None,
             }
-        qty += r["payload"]["quantity"] * (1 if r["payload"]["side"] == "buy" else -1)
+        qty += balance(r)
         if qty == 0 and cycle:
             cycles[cycle]["closedAt"] = risk._stamp(at)
         if qty < 0:

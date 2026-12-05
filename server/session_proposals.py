@@ -14,7 +14,7 @@ from .portfolio_cash import CashMovement, record_movement
 from .store import schema, session_archives
 
 router = APIRouter(prefix="/api/research/sessions")
-Operation = Literal["record_trade", "correct_trade", "record_cash_flow", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]
+Operation = Literal["record_trade", "correct_trade", "record_cash_flow", "record_distribution", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]
 CycleOperation = Literal["record_decision", "record_review", "close_research_cycle"]
 Status = Literal["pending", "confirmed", "rejected", "expired"]
 proposals = Table("research_ledger_proposals", schema,
@@ -73,6 +73,11 @@ def draft_payload(operation, supplied, job):
 @router.post("/{session_id}/archive/{anchor_id}/proposals/{operation}")
 def propose(session_id: str, anchor_id: str, operation: Operation, supplied: dict, request: Request,
             lease: str = Header(alias="X-Research-Run-Lease", min_length=1, max_length=160)):
+    if operation == "record_distribution":
+        from .distribution_api import draft
+        store = request.app.state.store
+        return create_draft(store, session_id, anchor_id, operation, lease,
+                            lambda conn, job: draft(conn, store, job, supplied))
     if operation == "correct_trade":
         from .trade_correction_api import active_version, correction_payload, trade_history
         store = request.app.state.store
@@ -145,6 +150,9 @@ def decide(session_id: str, proposal_id: str, decision: Literal["confirm", "reje
 
 
 def book_ledger(conn, store, row, key):
+    if row["operation"] == "record_distribution":
+        from .distribution_api import apply_proposal
+        return apply_proposal(conn, store, row, key)
     if row["operation"] == "correct_trade":
         from .trade_correction_api import apply_proposal
         return apply_proposal(conn, store, row, key)

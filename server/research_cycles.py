@@ -132,8 +132,19 @@ def _runs(conn, sid, run_id=None):
 
 
 def _ledger(conn, session):
-    return conn.execute(ledger_query(session["mode"]).where(trade_links.c.session_id == session["id"],
-                       fills.c.symbol == session["symbol"])).mappings().all()
+    from .portfolio_distributions import distribution_movements, merge_movements
+    sid = session["id"]
+    trades = conn.execute(ledger_query(session["mode"]).where(trade_links.c.session_id == sid,
+                         fills.c.symbol == session["symbol"])).mappings().all()
+    credits = []
+    for row in distribution_movements(conn, session["mode"], symbol=session["symbol"], include_cash_only=True):
+        entry = row["payload"]
+        # Cash belongs to the registration-day owner. Shares can join a different live cycle in the same strategy.
+        amount = entry["cashAmount"] if entry["sourceSessionId"] == sid else "0.00"
+        shares = entry["quantity"] if row["session_id"] == sid else 0
+        if shares or Decimal(amount):
+            credits.append({**row, "session_id": sid, "payload": {**entry, "quantity": shares, "cashAmount": amount}})
+    return merge_movements(trades, credits)
 
 
 def _report(runs, rid):
@@ -219,19 +230,25 @@ def _risk_samples(conn, session, rows, as_of, now):
 
 
 def _evidence(conn, session, runs, rows, day, now):
+    from .portfolio_distributions import distribution_receipts
     selected = {r["runId"]: r for r in runs if r["date"] and r["date"] <= day}
     ids = tuple(selected)
-    disclosure_coverage = session_disclosure_coverage(conn, session, rows, day, now)
-    announcement_coverage = session_announcement_coverage(conn, session, rows, day, now)
+    shares = [row for row in rows if balance(row)]
+    disclosure_coverage = session_disclosure_coverage(conn, session, shares, day, now)
+    announcement_coverage = session_announcement_coverage(conn, session, shares, day, now)
     evidence = {"asOf": day, "knownAt": now.isoformat(), "runs": list(selected.values()),
-                "trades": [public_fill(r) for r in rows], "signals": [], "frameworks": [],
+                "trades": [public_fill(r) for r in rows if r["payload"]["side"] != "distribution"], "signals": [], "frameworks": [],
                 "materials": [], "observations": [], "cockpits": [], "evaluations": [],
                 "disclosureCoverage": disclosure_coverage,
                 "announcementCoverage": announcement_coverage,
-                "monitorAlerts": (_risk_samples(conn, session, rows, day, now)
-                                  + position_alerts(conn, session, rows, day, now)
-                                  + session_disclosures(conn, session, rows, day, now, coverage=disclosure_coverage)
-                                  + session_announcements(conn, session, rows, day, now, coverage=announcement_coverage))}
+                "monitorAlerts": (_risk_samples(conn, session, shares, day, now)
+                                  + position_alerts(conn, session, shares, day, now)
+                                  + session_disclosures(conn, session, shares, day, now, coverage=disclosure_coverage)
+                                  + session_announcements(conn, session, shares, day, now, coverage=announcement_coverage))}
+    receipts = distribution_receipts(conn, session["mode"], symbol=session["symbol"], through=day,
+                                     known_at=now, session_id=session["id"])
+    if receipts:
+        evidence["distributions"] = receipts
     evidence["coverage"] = {"reports": "captured" if any(r["reportAvailable"] for r in selected.values()) else "unrecorded",
                             "initialSignal": "unrecorded"}
     if not ids:
@@ -310,7 +327,7 @@ def _metrics(conn, session, rows, day, now):
 
 def _basis(runs, rows, did):
     # Initial fills retain the fingerprint used by reviews saved before trade revisions existed.
-    trades = [r["id"] if r["revision"] == 1 else [r["id"], r["revision"]] for r in rows]
+    trades = [r["id"] if r.get("revision", 1) == 1 else [r["id"], r["revision"]] for r in rows]
     return request_hash([[(r["runId"], r["status"], r["reportDigest"]) for r in runs],
                          trades, did], None)
 

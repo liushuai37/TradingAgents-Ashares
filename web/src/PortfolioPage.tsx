@@ -18,6 +18,7 @@ import {
 import { type ResearchSession, sessionHref, sessionsApi } from "./session-data";
 import { TradeChart } from "./TradeChart";
 import { TradeCorrections } from "./TradeCorrections";
+import { DistributionEntry, DistributionHistory } from "./PortfolioDistributions";
 import { api, modeText, request, type Task, taskHref } from "./task-data";
 import "./review-desk.css";
 
@@ -45,7 +46,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff, openTrade }: {
           浮动盈亏: t.unrealized,
           合计盈亏: t.pnl,
           累计费用: t.fees,
-          成交净现金流: t.netCashFlow,
+          ...(t.dividendCash != null ? { 到账净分红: t.dividendCash, 成交及分红净现金流: t.netCashFlow } : { 成交净现金流: t.netCashFlow }),
         }).map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
@@ -105,6 +106,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff, openTrade }: {
         ])}
       />
       <TradeChart portfolio={p} />
+      {p.distributions && <DistributionHistory events={p.distributions} boundary={{ asOf:p.asOf,knownAt:p.knownAt }}/>}
       {p.strategyPositions && p.strategyPositions.length > 0 && (
         <MethodTable
           caption="按策略核算的仓位与成本"
@@ -114,6 +116,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff, openTrade }: {
             "持仓 / 可卖（股）",
             "剩余成本（元）",
             "平均成本",
+            ...(t.dividendCash != null ? ["到账净分红（元）"] : []),
             "已实现 / 浮动盈亏（元）",
             "策略风控",
           ]}
@@ -123,6 +126,7 @@ export function PortfolioResult({ snapshot: p, riskCutoff, openTrade }: {
             `${h.quantity} / ${h.sellableQuantity}`,
             shown(h.cost),
             shown(h.averageCost),
+            ...(t.dividendCash != null ? [shown(h.dividendCash)] : []),
             shown(h.realized) + " / " + shown(h.unrealized),
             riskCutoff ? <StrategyRiskLinks key="risk" scope={{
               mode:p.mode==="offline"?"offline":"tushare",symbol:h.symbol,strategy:h.strategy,
@@ -543,6 +547,10 @@ function PortfolioDesk({ params }: { params: URLSearchParams }) {
           if (date > day) setDay(date);
         }}
       />
+      <DistributionEntry key={`distribution-${mode}`} mode={mode} onSaved={(date) => {
+        setRevision(n=>n+1);
+        if (date>day) setDay(date);
+      }}/>
       <section className="paper review-section">
         <h2>记录人工成交</h2>
         <label className="review-field">

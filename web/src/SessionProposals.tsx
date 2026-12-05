@@ -5,6 +5,8 @@ import { priceText } from "./risk-data";
 import { exitConditions } from "./dynamic-exit-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
 import { FillTerms, isFillTerms } from "./TradeCorrections";
+import { isDistributionPreview } from "./distribution-data";
+import { DistributionAllocation } from "./DistributionAllocation";
 
 const states = { pending: "待确认", confirmed: "已确认", rejected: "已拒绝", expired: "已过期" };
 type Proposal = {
@@ -15,6 +17,7 @@ type Proposal = {
     | "record_trade"
     | "correct_trade"
     | "record_cash_flow"
+    | "record_distribution"
     | "set_stop_loss"
     | "set_take_profit"
     | "set_dynamic_exit";
@@ -30,6 +33,7 @@ const operations = {
   record_trade: "实际成交",
   correct_trade: "成交更正",
   record_cash_flow: "资金流水",
+  record_distribution: "分红送转",
   set_stop_loss: "止损价调整",
   set_take_profit: "止盈价调整",
   set_dynamic_exit: "动态退出条件调整",
@@ -59,6 +63,8 @@ export function ProposalReview({
   const trade = item.operation === "record_trade";
   const correction = item.operation === "correct_trade";
   const payload = item.payload;
+  const distribution = item.operation === "record_distribution";
+  const allocation = distribution && isDistributionPreview(payload) ? payload : null;
   const completeCorrection =
     isFillTerms(payload.previous) &&
     (payload.replacement === null || isFillTerms(payload.replacement)) &&
@@ -88,7 +94,14 @@ export function ProposalReview({
   const kind = kinds[payload.kind as keyof typeof kinds] ?? value(payload, "kind");
   const fields = [
     ["账户", account(payload.mode)],
-    ...(correction
+    ...(distribution ? [
+      ["证券", value(payload, "symbol")],
+      ["股权登记日", value(payload, "recordDate")],
+      ["实际到账日", value(payload, "creditDate")],
+      ["到账净现金（元）", value(payload, "cashAmount")],
+      ["到账送转股数", value(payload, "bonusShares")],
+      ["券商流水凭据", value(payload, "reference")],
+    ] : correction
       ? [
           ["成交编号", value(payload, "tradeId")],
           ["标的", value(payload, "symbol")],
@@ -154,7 +167,9 @@ export function ProposalReview({
     <details className="session-proposal">
       <summary>
         {states[item.status]} · {operations[item.operation] || item.operation} ·{" "}
-        {correction
+        {distribution
+          ? `${value(payload, "symbol")} · 净现金 ${value(payload, "cashAmount")} 元 · 送转 ${value(payload, "bonusShares")} 股`
+          : correction
           ? value(payload, "symbol") + " · " + (payload.replacement === null ? "作废" : "修改交割明细")
           : dynamic
             ? value(payload, "symbol") + " · " + value(payload, "strategy") + " · " + dynamicCondition
@@ -178,6 +193,9 @@ export function ProposalReview({
           </div>
         ))}
       </dl>
+      {distribution && (allocation
+        ? <DistributionAllocation item={allocation}/>
+        : <p role="alert">提案缺少可核对的到账明细或策略分摊。</p>)}
       {correction && (
         <>
           <p>
@@ -211,10 +229,12 @@ export function ProposalReview({
       </details>
       {inSession && item.status === "pending" && operations[item.operation] && (
         <div className="session-decision">
-          {!archived && (!correction || completeCorrection) && (
+          {!archived && (!correction || completeCorrection) && (!distribution || allocation) && (
             <>
               <p>
-                {correction ? (
+                {distribution ? (
+                  "请核对券商实收金额、股数和分摊明细。确认后计入到账日的账户资金与各策略持仓。"
+                ) : correction ? (
                   "确认后将记录本次更正并按修订后的交割记录重算持仓与现金。"
                 ) : dynamic ? (
                   "确认后按所示框架条件监控本次持仓周期，触发时记录退出提醒。"

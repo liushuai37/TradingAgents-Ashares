@@ -1,21 +1,78 @@
+import type { ReactNode } from "react";
 import { isCalendarDate } from "../../src/contracts/dates";
 import { shanghaiToday } from "./dataset-query";
+import type { Distribution } from "./distribution-data";
+import { MethodTable } from "./MethodReadout";
 import { reviewLink, type Trade } from "./review-data";
 import { sessionHref, type sessionRoute } from "./session-data";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
 
 type SessionLedger = {
+  sessionId?: string;
   asOf: string;
   knownAt?: string | null;
   sessionQuantity: number | null;
   stockQuantity: number | null;
   unknownRecordedAtCount?: number;
   trades: (Trade & { actualAt: string; recordedAt: string | null })[];
+  distributions?: Distribution[];
   voidedTrades?: Trade[];
   messages: { type: string; tradeId: string; actualAt: string; recordedAt: string | null; text: string }[];
 };
 function shares(quantity: number | null) {
   return quantity === null ? "数量待核实" : `${quantity.toLocaleString("zh-CN")} 股`;
+}
+function SessionDistributions({ data }: { data: SessionLedger }) {
+  if (!data.sessionId || !data.distributions?.length) return null;
+  const rows: ReactNode[][] = [];
+  for (const event of data.distributions) {
+    for (const allocation of event.allocations) {
+      const ownsEntitlement: boolean = allocation.sessionId === data.sessionId;
+      const receivesShares: boolean = allocation.creditSessionId === data.sessionId;
+      if (!ownsEntitlement && !receivesShares) continue;
+
+      const otherSession: string | null = ownsEntitlement ? allocation.creditSessionId : allocation.sessionId;
+      let link: ReactNode = "—";
+      if (otherSession && otherSession !== data.sessionId) {
+        const href = sessionHref({
+          symbol: event.symbol,
+          session: otherSession,
+          asOf: data.asOf,
+          knownAt: data.knownAt ?? undefined,
+        });
+        link = <a href={href}>{ownsEntitlement ? "到账持仓会话" : "登记日持仓会话"}</a>;
+      }
+      const role = ownsEntitlement && receivesShares ? "登记与到账" : ownsEntitlement ? "登记日归属" : "到账承接";
+      rows.push([
+        event.creditDate,
+        event.reference,
+        allocation.strategy,
+        event.recordDate,
+        ownsEntitlement ? allocation.recordShares : "—",
+        ownsEntitlement ? allocation.cashAmount : "—",
+        receivesShares ? allocation.bonusShares : "—",
+        role,
+        link,
+      ]);
+    }
+  }
+  return (
+    <MethodTable
+      caption="本会话关联的分红送转"
+      headings={[
+        "到账日",
+        "券商流水凭据",
+        "策略",
+        "登记日",
+        "本会话登记股数",
+        "归属本会话净现金（元）",
+        "入本会话持仓（股）",
+        "关联方式",
+        "关联的其他会话",
+      ]}
+      rows={rows}
+    />
+  );
 }
 export function LedgerFacts({ data }: { data: SessionLedger }) {
   return (
@@ -27,6 +84,7 @@ export function LedgerFacts({ data }: { data: SessionLedger }) {
       {!!data.unknownRecordedAtCount && (
         <p>有 {data.unknownRecordedAtCount} 笔旧成交缺少录入时刻，无法核实在该时点是否已知。</p>
       )}
+      <SessionDistributions data={data} />
       {data.trades.length ? (
         <div className="session-trade-table">
           <table>
@@ -120,14 +178,14 @@ export function SessionTrades({ route }: { route: ReturnType<typeof sessionRoute
       <h2>实际持仓与成交</h2>
       {route.knownAt ? (
         <p>
-          研究截止 {date}，仅含报告生成时已知的成交（{route.knownAt}）。{" "}
+          研究截止 {date}，仅含报告生成时已知的成交及分红送转（{route.knownAt}）。{" "}
           <a className="text-action" href={sessionHref({ ...route, asOf: "", knownAt: "" })}>
             查看当前持仓
           </a>
         </p>
       ) : (
         <label className="session-asof">
-          成交截止日
+          流水截止日
           <input
             type="date"
             value={valid ? date : ""}

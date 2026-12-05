@@ -12,6 +12,7 @@ import { riskReader } from "./position-risk.js";
 import { dynamicExitTools } from "./dynamic-exit.js";
 import { disclosureReader } from "./position-disclosures.js";
 import { announcementReader } from "./position-announcements.js";
+import { distributionReaders } from "./broker-distributions.js";
 import { historyTools, renderHistoryRead, renderHistorySearch, type HistoryScope } from "./history-retrieval.js";
 import { archiveScope, archiveTools, editMaterialDescription, editMaterialReceipt, proposalReceipt, proposalTools } from "./session-archive.js";
 
@@ -241,6 +242,8 @@ export function openSessionMcp(
   }));
   if (process.env.RESEARCH_PROPOSAL_LEASE && !selection?.historyOnly) {
     const stock = !selection || history;
+    if (stock) for (const [name, reader] of Object.entries(distributionReaders))
+      bindings.push({name,remote:name,...reader,source:"MCP:portfolio-distributions"});
     if (stock) bindings.push({name:"query_position_risk", remote:"query_position_risk", ...riskReader,
       source:"MCP:position-risk-archive"});
     if (stock) for (const [name, reader] of Object.entries(dynamicExitTools))
@@ -253,13 +256,13 @@ export function openSessionMcp(
       source:"MCP:material-edit-proposal", output:editMaterialReceipt, draft:true});
     for (const [name, description] of Object.entries(proposalTools)) {
       const risk = name === "set_stop_loss" || name === "set_take_profit" || name === "set_dynamic_exit";
-      if ((risk || name === "correct_trade") && !stock) continue;
+      if ((risk || name === "correct_trade" || name === "record_distribution") && !stock) continue;
       bindings.push({
         name,
         remote: name,
         description,
         source: risk ? "MCP:position-risk-proposal"
-          : ["record_trade", "correct_trade", "record_cash_flow"].includes(name) ? "MCP:ledger-proposal" : "MCP:cycle-proposal",
+          : ["record_trade", "correct_trade", "record_cash_flow", "record_distribution"].includes(name) ? "MCP:ledger-proposal" : "MCP:cycle-proposal",
         output: proposalReceipt,
         draft: true,
       });

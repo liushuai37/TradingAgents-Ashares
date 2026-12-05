@@ -12,6 +12,8 @@ from sqlalchemy import JSON, Column, ForeignKey, Integer, MetaData, String, Tabl
 
 from .snapshots import retain_snapshot
 from .portfolio_cash import account_cash, flows, known_by
+from .portfolio_distributions import (distribution_movements, portfolio_distributions, merge_movements,
+                                      validate_distributions)
 from .portfolio_ledger import ledger_query, original_query, partition_ledger
 from .portfolio_sessions import link_fill, read_monitors, session_trades, set_monitor
 from .store import events, price_series, run_checkpoints, schema, task_states, tasks
@@ -136,12 +138,20 @@ class Holding:
     realized: Decimal = Decimal(0)
     fees: Decimal = Decimal(0)
     net_cash: Decimal = Decimal(0)
+    dividend_cash: Decimal = Decimal(0)
 
     def apply(self, fill):
         day, quantity = fill["date"], fill["quantity"]
-        amount, fees_paid = quantity * Decimal(fill["price"]), Decimal(fill["fees"])
         if day != self.day:
             self.day, self.today_buys = day, 0
+        if fill["side"] == "distribution":
+            cash = Decimal(fill["cashAmount"])
+            self.quantity += quantity
+            self.dividend_cash += cash
+            self.net_cash += cash
+            self.realized += cash
+            return
+        amount, fees_paid = quantity * Decimal(fill["price"]), Decimal(fill["fees"])
         self.fees += fees_paid
         if fill["side"] == "buy":
             self.quantity += quantity
@@ -184,6 +194,7 @@ def account_holdings(strategies):
         total.realized += holding.realized
         total.fees += holding.fees
         total.net_cash += holding.net_cash
+        total.dividend_cash += holding.dividend_cash
     return positions
 
 
@@ -219,11 +230,13 @@ def record_fill(store, key, fill, *, connection=None):
             return public_fill(existing)
         row = dict(id=str(uuid4()), request_key=key, mode=fill.mode, symbol=fill.symbol,
                    **checked_fill(conn, fill, data))
-        conn.execute(insert(fills).values(**row))
-        # Recheck every later sale too. The existing write transaction serializes concurrent fills.
-        rows = conn.execute(ledger_query(fill.mode).where(fills.c.symbol == fill.symbol)).mappings().all()
-        strategy_holdings(rows)
-        link = link_fill(conn, store, row, rows)
+        with conn.begin_nested():
+            conn.execute(insert(fills).values(**row))
+            rows = conn.execute(ledger_query(fill.mode).where(fills.c.symbol == fill.symbol)).mappings()
+            rows = merge_movements(rows, distribution_movements(conn, fill.mode, symbol=fill.symbol))
+            strategy_holdings(rows)
+            link = link_fill(conn, store, row, rows)
+            validate_distributions(conn, fill.mode, fill.symbol)
         return public_fill({**row, **link})
 
 
@@ -289,6 +302,7 @@ def position(symbol, holding, mark, value, portfolio_value):
     weight = value * 100 / portfolio_value if portfolio_value else None
     return {"symbol": symbol, "quantity": holding.quantity, "cost": rounded(holding.cost),
             "averageCost": rounded(average, "0.0001"), "realized": rounded(holding.realized),
+            "dividendCash": rounded(holding.dividend_cash),
             "unrealized": rounded(profit), "value": rounded(value), "mark": mark,
             "weightPct": rounded(weight, "0.0001")}
 
@@ -298,7 +312,8 @@ def report_positions(book, quotes):
     market_value = None if None in values.values() else sum(values.values(), Decimal(0))
     result = [position(s, book[s], quotes.get(s), values[s], market_value) for s in sorted(book)]
     totals = {label: sum((getattr(h, field) for h in book.values()), Decimal(0))
-              for label, field in (("cost", "cost"), ("realized", "realized"), ("fees", "fees"), ("netCashFlow", "net_cash"))}
+              for label, field in (("cost", "cost"), ("realized", "realized"), ("fees", "fees"),
+                                   ("netCashFlow", "net_cash"), ("dividendCash", "dividend_cash"))}
     unrealized = None if market_value is None else market_value - totals["cost"]
     totals.update(value=market_value, unrealized=unrealized,
                   pnl=None if unrealized is None else totals["realized"] + unrealized)
@@ -313,7 +328,8 @@ def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quote
     with transaction as conn:
         rows, unknown, voids = partition_ledger(conn, ledger_query(mode, known_at, through=as_of, include_voids=True), known_at)
         uncertain_strategies = {strategy_key(r) for r in unknown}
-        strategies = strategy_holdings(r for r in rows if strategy_key(r) not in uncertain_strategies)
+        distributions, movements = portfolio_distributions(conn, mode, as_of, known_at)
+        strategies = strategy_holdings(r for r in merge_movements(rows, movements) if strategy_key(r) not in uncertain_strategies)
         book = account_holdings(strategies)
         quotes = marks(conn, mode, as_of, [symbol for symbol, h in book.items() if h.quantity], known_at)
         for symbol, quote in (monitor_quotes or {}).items():
@@ -332,7 +348,7 @@ def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quote
             # A known sale may have been funded by an older un-timestamped buy.
             # Neither its cost nor broker inventory at this knowledge boundary can be reconstructed.
             uncertain_symbols = {symbol for symbol, _ in uncertain_strategies}
-            empty = dict.fromkeys(("quantity", "cost", "averageCost", "realized", "unrealized", "value", "mark", "weightPct"))
+            empty = dict.fromkeys(("quantity", "cost", "averageCost", "realized", "unrealized", "value", "mark", "weightPct", "dividendCash"))
             positions = [p for p in positions if p["symbol"] not in uncertain_symbols]
             positions.extend({"symbol": symbol, **empty} for symbol in sorted(uncertain_symbols))
             previously_visible = uncertain_strategies.intersection(strategy_key(r) for r in rows)
@@ -343,12 +359,12 @@ def portfolio(store, mode, day, *, known_at=None, connection=None, monitor_quote
             totals = dict.fromkeys(totals)
         payload = {"version": "2.0.0", "mode": mode, "asOf": as_of, "trades": [public_fill(r) for r in rows],
             "voidedTrades": [public_fill(r) for r in voids],
-            "account": account_cash(conn, mode, as_of, totals, known_at),
+            "account": account_cash(conn, mode, as_of, totals, known_at), "distributions": distributions,
             "strategyPositions": strategy_positions,
             "positions": positions, "totals": totals, "notes": [
                 "人民币现货按策略分别计算移动平均成本和 T+1 可售数量。买入费用计入对应策略成本，卖出费用从该策略回款扣除。账户按证券汇总各策略，历史未标注策略的成交归入“未分配”。",
                 "估值采用研究截止日内已保存的未复权人民币日线，显示报价日和自然日滞后。缺少任何在仓标的报价时，组合总市值、未实现盈亏和权重均未知。",
-                "账户现金按期初资金加转入、减转出、加成交净现金流计算。期初资金缺失时现金和总资产未知。分红、送转及其他公司行为需按交割记录另行核对。",
+                "账户现金包括外部资金流水、成交净现金流和券商实际到账的净分红。现金分红计入策略已实现收益，送转股摊薄策略平均成本。期初资金缺失时现金和总资产未知。",
                 "成交来自人工录入的交割记录，停牌、节假日和成交明细请按交割单核实。研究实际在成交后才完成时，绑定的报告仅供事后复盘。",
                 "日线快照按研究截止日筛选，历史数据可能经供应商修订。快照编号固定本次账本、估值和所用证据。"]}
         if known_at is not None:

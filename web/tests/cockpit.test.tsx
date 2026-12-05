@@ -193,6 +193,7 @@ test("each held strategy opens its recorded session at the frozen cutoff", () =>
   const positions = [
     { ...legacy!, strategy:"趋势", sessionId:"trend-session", sessionSource:"AUTO_SIGNAL", sessionLinkReason:"explicit", openingTradeId:"open-trend" },
     { ...legacy!, strategy:"价值", sessionId:"value-session", sessionSource:"TRADE_IMPORT", sessionLinkReason:"trade-import", openingTradeId:"open-value" },
+    { ...legacy!, strategy:"送转承接", sessionId:"bonus-session", sessionSource:"TRADE_IMPORT", sessionLinkReason:"distribution", openingDistributionId:"bonus-event" },
     { ...legacy!, strategy:"旧仓位" },
     { ...legacy!, strategy:"平仓", quantity:0 },
   ];
@@ -200,7 +201,7 @@ test("each held strategy opens its recorded session at the frozen cutoff", () =>
     ...stock, strategies:positions, sessionIds:["unrelated-stock-session"],
     signal:{ ...stock.signal!, sessionId:"latest-signal-session" },
   }]}} editable={false} onChange={() => {}} />);
-  for (const id of ["trend-session","value-session"]) {
+  for (const id of ["trend-session","value-session","bonus-session"]) {
     const url = Array.from(html.matchAll(/href="([^"]+)"/g), m => new URLSearchParams(m[1]!.slice(1).replaceAll("&amp;", "&")))
       .find(q => q.get("session") === id);
     expect(url?.get("asOf")).toBe(portfolio.asOf);
@@ -208,6 +209,8 @@ test("each held strategy opens its recorded session at the frozen cutoff", () =>
     expect(url?.get("symbol")).toBe(stock.symbol);
   }
   expect(html).toContain("自动研究信号 · 会话");
+  expect(html).toContain("本持仓周期的送转股回执 bonus-event");
+  expect(html).toContain("送转股到账时承接");
   expect(html).toContain("成交补录 · 会话");
   expect(html).toContain("未留存归属");
   expect(html).toContain("已平仓");

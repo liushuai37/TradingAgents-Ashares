@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Overlay, Signal } from "../../src/methods/contract";
 import type { EvidenceSeries } from "./evidence-bars";
+import type { Distribution } from "./distribution-data";
 import { api, request, type Task } from "./task-data";
 
 export type Replay = {
@@ -89,6 +90,7 @@ type Holding = {
   cost: number;
   averageCost: number | null;
   realized: number;
+  dividendCash?: number;
   unrealized: number | null;
   value: number | null;
   weightPct: number | null;
@@ -107,6 +109,7 @@ export type Portfolio = {
   mode: string;
   snapshotId?: string;
   trades: Trade[];
+  distributions?: Distribution[];
   voidedTrades?: Trade[];
   positions: Holding[];
   strategyPositions?: (Holding & { strategy: string; sellableQuantity: number })[];
@@ -115,6 +118,7 @@ export type Portfolio = {
     openingKnown: boolean;
     cash: number | null;
     netFunding: number;
+    dividendCash?: number;
     totalAssets: number | null;
     cashFlows: {
       id: string;
@@ -125,6 +129,7 @@ export type Portfolio = {
     }[];
   };
   totals: {
+    dividendCash?: number;
     fees: number;
     netCashFlow: number;
     cost: number;

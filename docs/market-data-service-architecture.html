@@ -68,6 +68,7 @@ figure{margin:1rem 0}.diagram-scroll img{display:block;width:100%;min-width:760p
 <li><a href="#trade-corrections">23. 成交更正与账本回放</a></li>
 <li><a href="#historical-stock">24. 从驾驶舱回看一只股票</a></li>
 <li><a href="#minute-receipts">25. 逐分钟轮询范围、额度与到达时间</a></li>
+<li><a href="#broker-distributions">26. 券商到账与策略分摊</a></li>
 </ol></nav><main id="content" tabindex="-1">
 <section aria-labelledby="storage"><h2 id="storage">1. 先决定数据放在哪里</h2>
 <p><strong>建议首版仅引入 PostgreSQL 作为行情在线存储。</strong> Windows 上直接运行一个 Spring Boot 进程，复用已有 PostgreSQL 实例，单建 <code>marketdata</code> 数据库、<code>md</code> schema 和应用角色。按股票编码做一致性哈希，日线、复权因子、停复牌和分钟行情四类事实各固定分为 128 张物理子表。同一只股票在各类事实中使用同一个桶号。全库共享发布水位，行情与研究之间只走 HTTP。</p>
@@ -872,6 +873,22 @@ JOIN md.minute_rev <span class="keyword">AS</span> m
 <p>12 月 5 日取得的 <code>stk_mins</code> 历史补采覆盖 2026-12-02 的 240 个分钟。12 月 6 日 05:01（上海）另对已配置的兼容源查询工行，两个接口的 HTTP 状态均为 200。批量接口返回业务码 503；逐股接口返回业务码 0 和 226 条，时间范围却是 11 月 12 日 09:30–14:45。调度器按请求交易日和已闭合时段筛选记录。这批旧行情无法用于核实 12 月 2 日的实时到达时间，也没有写入行情库。</p>
 <p>另取 11 月 12 日同源历史分钟共 240 条，原始标签为 09:30–14:59。将累计接口标签与早一分钟的历史标签对齐，得到 225 对样本。开高低收一致的有 224 对，成交量一致的有 224 对，成交额一致的也有 224 对。按相同标签对齐时，225 对的成交量均有差异。该样本支持两个接口分别配置标签，完整交易日的实时源还须在开市时核实。</p>
 <p>本机控制台核验时，工行回补包显示上海时间 12 月 5 日 19:17:36 取得，研究端在 19:21:07 留存。新增的行情服务监控在 12 月 6 日 05:21:33 首次独立确认该包已提交。回看交易日 16:00 时，240 条回补均尚不可见。按后来可用的资料查看 12 月 2 日 09:31，全市场已登记 5,582 只，应收 5,575 只，能核实 1 只历史回补，另有 5,574 只缺口。该时点没有已核实的实时回执。<a href="http://127.0.0.1:8000/#view=monitor&amp;symbol=601398.SH&amp;minuteDate=2026-12-02&amp;minuteView=recovery">工行历史回补详情</a></p>
+</section>
+<a class="back" href="#top">返回顶部</a>
+<section aria-labelledby="broker-distributions"><h2 id="broker-distributions">26. 券商到账与策略分摊</h2>
+<p>上市公司公告可用于核对登记日和派息日。在「交易复盘与组合 → 记录分红送转」填入券商实际到账记录，系统按股权登记日收盘的各策略股数分摊实收净现金和送转股数。登记日后卖出的策略仍保有登记日的权益。<a href="http://127.0.0.1:8000/#view=portfolio">打开组合账本</a></p>
+<p>研究库 <code>research_portfolio_distributions</code> 以数据模式、证券和券商流水凭据识别同笔到账，保存登记日、到账日、录入时刻及冻结的策略股数、持仓周期、归属会话与分配结果。<code>research_distribution_requests</code> 关联提交键与到账回执。核对、入账和幂等登记共用写事务。现金只增加一次账户余额，分策略计入已实现收益。送转股增加本策略股数，原持仓总成本继续分摊在到账后的股数上。</p>
+<p>现金按分、股票按整股分别分摊。各策略先取整数部分，剩余单位优先给余数较大的策略，余数相同按策略名升序。<code>POST /api/research/portfolio/distributions/preview</code> 返回逐策略预览，确认时提交同一组明细。若登记日持仓或到账归属已变，服务返回 409，需重新核对。查询按 <code>asOf</code> 和 <code>knownAt</code> 限定业务日期与知识时点。会话可用 <code>preview_distribution</code>、<code>query_distributions</code> 核对，<code>record_distribution</code> 生成待本人确认的提案。</p>
+<p>券商流水只提供日期。系统将晚于登记日的到账排在到账日成交之前。同日登记并到账时，排在上海时间 15:00 与当日已知最后成交时间中较晚者的成交之后。同一登记日收盘后派发的股份不参与该日其他分配。查询历史还会检查首次录入时间。</p>
+<p>现金收入归登记日持仓会话。若到账时同一策略已在新会话重新持仓，新增股份进入新周期。若登记日会话已归档且没有在仓周期，系统为到账股份建立承接会话。会话明细同时保留登记和承接关系。</p>
+<h3>工行 2024 年末期现金分红</h3>
+<p>工商银行披露，A 股股权登记日为 2025-07-11，派息日为 2025-07-14，每 10 股税前现金股息为 1.646 元。个人账户的净额及实际到账日以各自券商流水为准。<a href="https://www.icbc-ltd.com/column/1438058343720960038.html">工商银行投资者关系 · 历次分红情况</a></p>
+<p>以下为假设到账的演算。策略甲、乙在登记日分别持有 100、200 股，假设券商实收合计 49.37 元、送转 0 股。将 4,937 分按 1∶2 分摊，先分 1,645 分和 3,291 分，余下 1 分归余数较大的策略甲。</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">策略</th><th scope="col">登记股数</th><th scope="col">权重</th><th scope="col">实收净现金分摊</th></tr></thead><tbody>
+<tr><th scope="row">甲</th><td>100</td><td>1/3</td><td>16.46 元</td></tr>
+<tr><th scope="row">乙</th><td>200</td><td>2/3</td><td>32.91 元</td></tr>
+<tr><th scope="row">合计</th><td>300</td><td>100%</td><td>49.37 元</td></tr>
+</tbody></table></div>
 </section>
 </main></div>
 </body>

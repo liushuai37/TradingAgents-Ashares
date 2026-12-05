@@ -238,7 +238,7 @@ test("archive MCP pins its external scope, rejects later dates and bounds conten
           await assert.rejects(rule.run({strategy:"趋势",asOf:"2026-12-03"},ctx));
           assert.equal(requests.length,baselineCalls);
           const drafts = supervised.tools.filter((tool) => tool.name.startsWith("record_"));
-          assert.deepEqual(drafts.map((tool) => tool.name).sort(), ["record_cash_flow", "record_decision", "record_review", "record_trade"]);
+          assert.deepEqual(drafts.map((tool) => tool.name).sort(), ["record_cash_flow", "record_decision", "record_distribution", "record_review", "record_trade"]);
           const cycle = drafts.find(t => t.name === "record_review")!;
           const savedCycle = await cycle.run({decisionId:"decision-a",asOf,followupRunId:"run-now",summary:"复核原判断",
             issues:{algorithm:"一致",rule:"待增加样本",analysis:"有引用",execution:"放弃交易"}},

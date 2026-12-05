@@ -28,7 +28,7 @@ def pick(record, names):
 
 def scoped_position(scope, position):
     fields = ("symbol", "strategy", "quantity", "cost", "averageCost", "sellableQuantity",
-              "realized", "unrealized", "value", "weightPct")
+              "realized", "unrealized", "value", "weightPct", "dividendCash")
     item = {"scope": scope, **pick(position, fields)}
     if mark := position.get("mark"):
         item["mark"] = pick(mark, ("price", "date", "source", "staleDays"))
@@ -108,7 +108,7 @@ def read_portfolio_archive(request: Request, session_id: str, anchor_id: str, as
         view = portfolio(store, mode, asOf, known_at=known)
         scope = "account"
         items = [{"scope": scope, **pick(view["account"], ("currency", "openingKnown", "cash", "netFunding", "totalAssets",
-                                                          "unknownRecordedAtCount")),
+                                                          "unknownRecordedAtCount", "dividendCash")),
                   **pick(view["totals"], ("cost", "value", "realized", "unrealized", "fees", "pnl"))}]
     elif resource == "monitor_status":
         scope = "stock"

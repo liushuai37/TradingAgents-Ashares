@@ -84,7 +84,7 @@ export type CockpitStock = {
   frameworks: { frameworkId: string; samplingPeriod: string; instanceId: string }[];
   strategies: { strategy: string; quantity: MaybeNumber; cost: MaybeNumber; sellableQuantity: MaybeNumber;
     sessionId?: string | null; sessionSource?: string | null; sessionLinkReason?: string | null;
-    openingTradeId?: string | null }[];
+    openingTradeId?: string | null; openingDistributionId?: string | null }[];
   monitorStatus: string | null;
   required: boolean | null;
   sessionIds: string[];

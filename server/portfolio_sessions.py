@@ -51,7 +51,22 @@ def _change_monitor(conn, mode, symbol, enabled, origin, day, trade=None, *, rec
 
 def balance(row):
     fill = row["payload"]
-    return fill["quantity"] if fill["side"] == "buy" else -fill["quantity"]
+    return -fill["quantity"] if fill["side"] == "sell" else fill["quantity"]
+
+
+def position_rows(conn, mode, *, symbols=None, through=None, known_at=None):
+    """Effective share movements, including credited stock distributions, in brokerage order."""
+    from .portfolio import fills, ledger_query
+    from .portfolio_distributions import distribution_movements, merge_movements
+
+    query = ledger_query(mode, known_at, through=through)
+    if symbols is not None:
+        if not symbols:
+            return []
+        query = query.where(fills.c.symbol.in_(symbols))
+    trades = conn.execute(query).mappings().all()
+    credits = distribution_movements(conn, mode, symbols=symbols, through=through, known_at=known_at)
+    return merge_movements(trades, credits)
 
 
 def _cycle(rows, trade, strategy):
@@ -88,10 +103,12 @@ def link_fill(conn, store, fill, rows, *, migration=False):
         reason = "research"
     if not session_id and not migration:
         # An unassigned, unarchived research conversation can be used unambiguously only once.
+        credited_sessions = {r["session_id"] for r in rows if r["payload"]["side"] == "distribution"}
         candidates = list(conn.scalars(select(research_sessions.c.id).where(
             research_sessions.c.symbol == symbol, research_sessions.c.mode == mode,
             ~research_sessions.c.id.in_(select(session_archives.c.session_id)),
             ~research_sessions.c.id.in_(select(trade_links.c.session_id)),
+            ~research_sessions.c.id.in_(credited_sessions),
         ).order_by(research_sessions.c.id).limit(2)))
         if len(candidates) > 1:
             raise HTTPException(409, "该股有多个尚未关联成交的会话，请指定 sessionId。")
@@ -117,19 +134,22 @@ def link_fill(conn, store, fill, rows, *, migration=False):
 
 
 def backfill_trade_sessions(conn, store):
-    from .portfolio import fills, ledger_query
+    from .portfolio import fills
     pending = select(fills).outerjoin(trade_links, trade_links.c.trade == fills.c.id).where(trade_links.c.trade.is_(None))
     # Import in execution order. The original trade and task references stay intact.
     for fill in conn.execute(pending.order_by(fills.c.mode, fills.c.symbol, fills.c.date, fills.c.time,
                                               fills.c.seq)).mappings().all():
-        rows = conn.execute(ledger_query(fill["mode"]).where(fills.c.symbol == fill["symbol"])).mappings().all()
+        rows = position_rows(conn, fill["mode"], symbols=[fill["symbol"]])
         link_fill(conn, store, fill, rows, migration=True)
 
 
 def session_has_open_position(conn, session_id):
-    from .portfolio import ledger_query
-    rows = conn.execute(ledger_query().where(trade_links.c.session_id == session_id)).mappings()
-    return sum(balance(row) for row in rows) > 0
+    session = conn.execute(select(research_sessions.c.mode, research_sessions.c.symbol)
+                           .where(research_sessions.c.id == session_id)).first()
+    if not session or not session.symbol:
+        return False
+    rows = position_rows(conn, session.mode, symbols=[session.symbol])
+    return sum(balance(row) for row in rows if row["session_id"] == session_id) > 0
 
 
 def visible_trade_rows(rows, known_at):
@@ -163,6 +183,7 @@ def session_trades(store, session_id, as_of, known_at=None):
     from .portfolio import check_day, fills, ledger_query, public_fill
     from .portfolio_corrections import session_trade_messages
     from .portfolio_ledger import partition_ledger
+    from .portfolio_distributions import distribution_movements, distribution_receipts
     check_day(as_of)
     with store.db.connect() as conn:
         session = conn.execute(select(research_sessions).where(research_sessions.c.id == session_id)).mappings().first()
@@ -172,24 +193,27 @@ def session_trades(store, session_id, as_of, known_at=None):
         rows, unknown, voids = partition_ledger(conn, query.where(fills.c.symbol == session["symbol"]), known_at)
         linked = [r for r in rows if r["session_id"] == session_id]
         trades = [public_fill(r) for r in linked]
+        credits = distribution_movements(conn, session["mode"], symbol=session["symbol"],
+                                         through=as_of.isoformat(), known_at=known_at)
+        receipts = distribution_receipts(conn, session["mode"], symbol=session["symbol"],
+                                         through=as_of.isoformat(), known_at=known_at, session_id=session_id)
         messages = session_trade_messages(conn, session_id, as_of.isoformat(), known_at)
         return {"sessionId": session_id, "symbol": session["symbol"], "mode": session["mode"], "asOf": as_of.isoformat(),
                 "knownAt": known_at.isoformat() if known_at else None,
-                "stockQuantity": None if unknown else sum(balance(r) for r in rows),
-                "sessionQuantity": None if any(r["session_id"] == session_id for r in unknown) else sum(balance(r) for r in linked),
+                "stockQuantity": None if unknown else sum(balance(r) for r in (*rows, *credits)),
+                "sessionQuantity": None if any(r["session_id"] == session_id for r in unknown) else
+                    sum(balance(r) for r in linked) + sum(balance(r) for r in credits if r["session_id"] == session_id),
+                "distributions": receipts,
                 "unknownRecordedAtCount": len(unknown), "trades": trades, "messages": messages,
                 "voidedTrades": [public_fill(row) for row in voids if row["session_id"] == session_id]}
 
 
 def _monitor_records(conn, mode, symbol=None):
-    from .portfolio import fills, ledger_query
     query = select(monitors).where(monitors.c.mode == mode)
-    holdings = ledger_query(mode)
     if symbol:
         query = query.where(monitors.c.symbol == symbol)
-        holdings = holdings.where(fills.c.symbol == symbol)
     by_symbol = {}
-    for row in conn.execute(holdings).mappings():
+    for row in position_rows(conn, mode, symbols=[symbol] if symbol else None):
         accounts = by_symbol.setdefault(row["symbol"], {})
         sid = row["session_id"]
         accounts[sid] = accounts.get(sid, 0) + balance(row)
@@ -224,7 +248,6 @@ def sample_state(enabled, sample, at, changed_at):
 
 
 def monitor_at(store, mode, symbol, as_of, known_at):
-    from .portfolio import fills, ledger_query
     if isinstance(as_of, str):
         as_of = date.fromisoformat(as_of)
     if isinstance(known_at, str):
@@ -233,8 +256,7 @@ def monitor_at(store, mode, symbol, as_of, known_at):
         raise HTTPException(422, "历史监控需要指定带时区的已知时点。")
     stamp = known_at.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     with store.db.connect() as conn:
-        rows = conn.execute(ledger_query(mode, known_at, through=as_of.isoformat())
-                            .where(fills.c.symbol == symbol)).mappings().all()
+        rows = position_rows(conn, mode, symbols=[symbol], through=as_of.isoformat(), known_at=known_at)
         visible, missing = visible_trade_rows(rows, known_at)
         balances = {}
         for row in visible:

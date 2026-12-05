@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException
 
 from .portfolio import Holding, UNASSIGNED_STRATEGY, rounded
+from .portfolio_distributions import merge_movements
 
 
 ZERO = Decimal(0)
@@ -50,6 +51,8 @@ class Strategy:
     def apply(self, fill):
         self.holding.apply(fill)
         self.exposure.observe(self.holding.quantity, fill["date"])
+        if fill["side"] == "distribution":
+            return
         amount = fill["quantity"] * fill["price"]
         if fill["side"] == "buy":
             self.buy_amount += amount
@@ -68,7 +71,7 @@ def _executions(rows, as_of):
     result = []
     symbols = set()
     ids = set()
-    for row in rows:
+    for row in merge_movements(rows, []):
         day = date.fromisoformat(row["date"]).isoformat()
         if day > as_of:
             continue
@@ -78,7 +81,15 @@ def _executions(rows, as_of):
             raise ValueError("成交归属或标识无效")
         ids.add(trade_id)
         symbols.add(row["symbol"])
-        qty, price, fees = data["quantity"], _number(data["price"]), _number(data["fees"])
+        qty = data["quantity"]
+        if data["side"] == "distribution":
+            cash = _number(data["cashAmount"])
+            if type(qty) is not int or qty < 0 or cash < 0 or not (qty or cash) or data["date"] != day:
+                raise ValueError("分红送转的份额或日期无效")
+            result.append({**data, "seq": row["seq"], "id": row["id"], "time": time.fromisoformat(row["time"]),
+                           "cashAmount": cash})
+            continue
+        price, fees = _number(data["price"]), _number(data["fees"])
         if (type(qty) is not int or qty <= 0 or price <= 0 or fees < 0 or data["side"] not in ("buy", "sell")
                 or data.get("date", day) != day):
             raise ValueError("成交数量、日期、方向或金额无效")
@@ -87,7 +98,7 @@ def _executions(rows, as_of):
                        "quantity": qty, "price": price, "fees": fees, "side": data["side"]})
     if len(symbols) > 1:
         raise ValueError("会话内存在多个标的")
-    return sorted(result, key=lambda f: (f["date"], f["time"], f["seq"]))
+    return result
 
 
 def _close(closes, day):
@@ -142,7 +153,11 @@ def cycle_metrics(rows, closes, trading_days, *, as_of, ledger_complete=True, ca
     quantity, net, reserve = 0, ZERO, ZERO
     try:
         executions = _executions(rows, as_of)
-        result["tradeIds"] = [f["id"] for f in executions]
+        result["tradeIds"] = [f["id"] for f in executions if f["side"] != "distribution"]
+        receipts = [f for f in executions if f["side"] == "distribution"]
+        if receipts:
+            result["distributionIds"] = list(dict.fromkeys(f["distributionId"] for f in receipts))
+            result["methodology"]["distributions"] = "到账日计入实收红利和送转股。红利计入净现金流和已实现收益，送转股沿用原策略剩余总成本。"
         if not ledger_complete:
             raise ValueError("成交历史不完整")
         for fill in executions:
@@ -216,6 +231,8 @@ def cycle_metrics(rows, closes, trading_days, *, as_of, ledger_complete=True, ca
         h = book.holding
         values = _summary(book.buy_amount, book.sell_amount, h.fees, h.net_cash, h.realized,
                           h.quantity, last_price, book.exposure.summary(as_of))
+        if receipts:
+            values["dividendCash"] = rounded(h.dividend_cash)
         result["strategies"].append({"strategy": name, **values})
         buy += book.buy_amount
         sell += book.sell_amount
@@ -223,4 +240,6 @@ def cycle_metrics(rows, closes, trading_days, *, as_of, ledger_complete=True, ca
         realized += h.realized
     result.update(status=status, totals=_summary(buy, sell, fees, net, realized, quantity,
                                                  last_price, exposure.summary(as_of)))
+    if receipts:
+        result["totals"]["dividendCash"] = rounded(sum(f["cashAmount"] for f in receipts))
     return result

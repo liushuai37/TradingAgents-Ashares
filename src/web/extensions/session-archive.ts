@@ -38,6 +38,7 @@ const position = z.object({
   cost: amount,
   averageCost: amount,
   sellableQuantity: amount,
+  dividendCash: amount,
   realized: amount,
   unrealized: amount,
   value: amount,
@@ -51,6 +52,7 @@ const assets = z.object({
   unknownRecordedAtCount: z.int().nonnegative().optional(),
   cash: amount,
   netFunding: amount,
+  dividendCash: amount,
   totalAssets: amount,
   value: amount,
   cost: amount,
@@ -163,7 +165,7 @@ export const proposalReceipt = z.object({
   id: archiveId,
   sessionId: archiveId,
   runId: archiveId,
-  operation: z.enum(["record_trade", "correct_trade", "record_cash_flow", "record_decision", "record_review", "close_research_cycle", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]),
+  operation: z.enum(["record_trade", "correct_trade", "record_cash_flow", "record_distribution", "record_decision", "record_review", "close_research_cycle", "set_stop_loss", "set_take_profit", "set_dynamic_exit"]),
   status: z.enum(["pending", "confirmed", "rejected", "expired"]),
   requestedAt: z.string(),
   expiresAt: z.string(),
@@ -171,6 +173,7 @@ export const proposalReceipt = z.object({
   resultId: archiveId.nullable(),
 });
 export const proposalTools = {
+  record_distribution: "按用户提供的券商流水、登记日、到账日、实际净现金及送转股数提交分配提案。先用 preview_distribution 核对各策略权益，用户在会话页确认后才记账。",
   set_dynamic_exit: "按用户指示为本会话策略持仓提交动态退出监控草稿。先用 query_dynamic_exit 取得实例及 revision；引用研究报告时用 query_exit_sources 选择证据。仅用户确认后启用提醒。",
   set_stop_loss: "按用户指示对本会话持仓策略的未复权人民币止损价提出变更。先读取当前规则的 expectedRevision，price=null 表示撤销止损。仅在用户确认后更新监控。",
   set_take_profit: "按用户指示对本会话持仓策略的未复权人民币止盈价提出变更。先读取当前规则的 expectedRevision，price=null 表示撤销止盈。仅在用户确认后更新监控。",

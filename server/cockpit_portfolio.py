@@ -181,28 +181,29 @@ _WARNINGS = {
 def _strategy_sessions(conn, mode, day, at, strategies):
     symbols = {p["symbol"] for p in strategies if (p["quantity"] or 0) > 0}
     positions = _load_positions(conn, mode, symbols, day, at) if symbols else {}
-    cycles = {p["cycle"] for p in positions.values() if p["verified"] and p["cycle"]}
-    sessions = {}
-    if cycles:
-        details = select(trade_links.c.trade, trade_links.c.reason, research_sessions).join(
-            research_sessions, research_sessions.c.id == trade_links.c.session_id
-        ).where(trade_links.c.trade.in_(cycles), research_sessions.c.mode == mode)
-        sessions = {row.trade: row for row in conn.execute(details)}
+    active = [p for p in positions.values() if p["verified"] and p["cycle"]]
+    sessions = {row.id: row for row in conn.execute(select(research_sessions).where(
+        research_sessions.c.mode == mode, research_sessions.c.id.in_({p["session"] for p in active})))}
+    links = {row.trade: row for row in conn.execute(select(trade_links).where(
+        trade_links.c.trade.in_({p["cycle"] for p in active if not p["openingDistributionId"]})))}
     grouped = defaultdict(list)
     for strategy in strategies:
         symbol = strategy["symbol"]
         current = positions.get((symbol, strategy["strategy"]))
-        owner = None
+        owner = reason = opening_trade = distribution = None
         if current and current["verified"] and current["quantity"] == strategy["quantity"]:
-            row = sessions.get(current["cycle"])
-            if row and row.id == current["session"] and row.symbol == symbol:
+            row = sessions.get(current["session"])
+            if row and row.symbol == symbol:
                 created = _ts(row.created_at)
                 if created and created <= at:
-                    owner = row
+                    if current["openingDistributionId"]:
+                        owner, reason, distribution = row, "distribution", current["openingDistributionId"]
+                    elif (link := links.get(current["cycle"])) and link.session_id == row.id:
+                        owner, reason, opening_trade = row, link.reason, link.trade
         grouped[symbol].append({**strategy, "sessionId": owner.id if owner else None,
                                 "sessionSource": owner.source if owner else None,
-                                "sessionLinkReason": owner.reason if owner else None,
-                                "openingTradeId": owner.trade if owner else None})
+                                "sessionLinkReason": reason, "openingTradeId": opening_trade,
+                                **({"openingDistributionId": distribution} if distribution else {})})
     return grouped
 
 

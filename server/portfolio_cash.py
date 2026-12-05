@@ -81,7 +81,8 @@ def account_cash(conn, mode, day, totals, known_at=None):
     known = any(r["kind"] == "opening" for r in rows)
     cash = settlements + Decimal(str(totals["netCashFlow"])) if known and totals["netCashFlow"] is not None else None
     nav = cash + Decimal(str(totals["value"])) if cash is not None and totals["value"] is not None else None
-    return {"currency": "CNY", "openingKnown": known, "cash": float(cash) if cash is not None else None,
+    return {"currency": "CNY", "openingKnown": known, "dividendCash": totals["dividendCash"],
+            "cash": float(cash) if cash is not None else None,
             "netFunding": float(settlements), "totalAssets": float(nav) if nav is not None else None,
             "cashFlows": [public_movement(r) for r in rows]}
 
