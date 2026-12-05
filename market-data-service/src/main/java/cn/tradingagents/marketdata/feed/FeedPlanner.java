@@ -29,6 +29,16 @@ final class FeedPlanner {
         return new FeedTask(c.source(),api,scope,from,to,slot,round,priority);
     }
     void plan(LocalDateTime now) {
+        planStockMinutes(now);
+        planBackground(now);
+    }
+    void planStockMinutes(LocalDateTime now) {
+        String liveApi=MinutePolling.liveApi(c,q.enabled);
+        if(liveApi!=null && MinutePolling.latest(now)!=null) {
+            for(String ex:exchanges())if(q.open(ex,now.toLocalDate())) scheduleMinutes(ex,now,liveApi);
+        }
+    }
+    void planBackground(LocalDateTime now) {
         LocalDate day=now.toLocalDate(), first=beginning(day);
         q.once("prune-recovery:"+day+"T"+now.getHour(),()->
                 q.db.update("update md.feed_minute_recovery set payload=null where expires_at<=now() and payload is not null"));
@@ -45,9 +55,6 @@ final class FeedPlanner {
                 }
             }
         });
-        if(!c.labelFor("rt_min").equals("unverified")||!c.labelFor("rt_min_daily").equals("unverified")){
-            for(String ex:exchanges)if(q.open(ex,day)) scheduleMinutes(ex,now);
-        }
         LocalDate end=now.toLocalTime().isBefore(DAILY_CUTOFF)?day.minusDays(1):day;
         planMarketClose(end);
         planHistory(first,end);
@@ -263,18 +270,17 @@ final class FeedPlanner {
             },ex,from,to);
         return count[0]==to.toEpochDay()-from.toEpochDay()+1?days:null;
     }
-    private void scheduleMinutes(String ex, LocalDateTime now) {
-        var day=now.toLocalDate();var last=now.minusSeconds(2).toLocalTime().withSecond(0).withNano(0);
-        if(last.isBefore(LocalTime.of(9,31)))return;
-        if(last.isAfter(LocalTime.of(15,0)))last=LocalTime.of(15,0);
-        if(last.isAfter(LocalTime.of(11,30))&&last.isBefore(LocalTime.of(13,1)))last=LocalTime.of(11,30);
-        LocalTime target=last;
-        if(authorized("rt_min_daily") && !c.labelFor("rt_min_daily").equals("unverified") && !now.toLocalTime().isBefore(LocalTime.of(15,5))) {
+    void scheduleMinutes(String ex, LocalDateTime now, String liveApi) {
+        var day=now.toLocalDate();
+        LocalTime target=MinutePolling.latest(now);
+        if(target==null)return;
+        boolean cumulative=MinutePolling.available(c,q.enabled,"rt_min_daily");
+        if(cumulative && !now.toLocalTime().isBefore(LocalTime.of(15,5))) {
             String key="minutes-review:"+day+":"+ex;
             if(!q.planned(key)){
                 var stocks=q.targets(day,day).stream().filter(t->ex.equals(FeedTask.exchange(t.symbol()))).toList();
-                if(!stocks.isEmpty())q.once(key,()->stocks.forEach(t->
-                        q.add(task("rt_min_daily",t.symbol(),day,day,"09:31/15:00","close-review",24))));
+                if(!stocks.isEmpty())q.once(key,()->q.addAll(stocks.stream().map(t->
+                        task("rt_min_daily",t.symbol(),day,day,"09:31/15:00","close-review",24)).toList()));
             }
         }
         var prevRow=q.db.query("select scheduled_through from md.feed_minute_clock where source=? and exchange=? and trade_date=?",
@@ -287,15 +293,17 @@ final class FeedPlanner {
             var previous=q.db.queryForObject("select scheduled_through from md.feed_minute_clock where source=? and exchange=? and trade_date=? for update",
                     LocalTime.class,c.source(),ex,day);
             if(!previous.isBefore(target))return;
-            LocalTime lower=previous.plusMinutes(1),upper=target.minusMinutes(1);
-            if(!c.labelFor("rt_min_daily").equals("unverified")&&!upper.isBefore(lower))for(String sym:symbols){
-                q.add(task("rt_min_daily",sym,day,day,lower+"/"+upper,"gap",24));
+            LocalTime lower=MinutePolling.next(previous),upper=MinutePolling.previous(target);
+            if(cumulative && !upper.isBefore(lower)) {
+                q.addAll(symbols.stream().map(sym -> task("rt_min_daily",sym,day,day,lower+"/"+upper,"gap",24)).toList());
             }
-            if(!c.labelFor("rt_min").equals("unverified")){
-                for(int i=0;i<symbols.size();i+=100)q.add(task("rt_min",String.join(",",symbols.subList(i,Math.min(i+100,symbols.size()))),
-                        day,day,target.toString(),"closed",1));
-            }else for(String symbol:symbols)
-                q.add(task("rt_min_daily",symbol,day,day,target.toString(),"closed",1));
+            int size=MinutePolling.batchSize(liveApi);
+            List<FeedTask> live=new ArrayList<>();
+            for(int i=0;i<symbols.size();i+=size) {
+                String scope=String.join(",",symbols.subList(i,Math.min(i+size,symbols.size())));
+                live.add(task(liveApi,scope,day,day,target.toString(),"closed",1));
+            }
+            q.addAll(live);
             q.db.update("update md.feed_minute_clock set scheduled_through=? where source=? and exchange=? and trade_date=?",target,c.source(),ex,day);
         });
     }

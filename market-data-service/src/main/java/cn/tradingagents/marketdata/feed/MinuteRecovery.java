@@ -79,10 +79,10 @@ final class MinuteRecovery {
         try{
             String json=mapper.writeValueAsString(rows);
             q.db.update("""
-                insert into md.feed_minute_recovery(attempt_id,source,symbol,trade_date,minute_label,digest,row_count,payload)
-                select attempt_id,?,?,?,?,encode(sha256(convert_to(?,'UTF8')),'hex'),?,? from md.feed_attempt
+                insert into md.feed_minute_recovery(attempt_id,source,symbol,trade_date,minute_label,digest,row_count,payload,receipt_slots)
+                select attempt_id,?,?,?,?,encode(sha256(convert_to(?,'UTF8')),'hex'),?,?,md.recovery_minute_slots(?) from md.feed_attempt
                 where job_key=? and generation=?
-                """,task.source(),task.scope(),task.from(),q.config.labelFor("stk_mins"),json,rows.size(),json,task.key(),lease.generation());
+                """,task.source(),task.scope(),task.from(),q.config.labelFor("stk_mins"),json,rows.size(),json,json,task.key(),lease.generation());
         }catch(JsonProcessingException e){throw new IllegalArgumentException("invalid minute projection",e);}
     }
     private static BigDecimal decimal(Map<String,String> row,String key){

@@ -125,6 +125,45 @@ test("expired readings preserve unknown values without a zero percent progress b
   expect(card).not.toContain("<progress");
   expect(card).not.toContain("0%");
 });
+test("registered polling demand stays distinct from received quotes and displayed stock filters", () => {
+  const html = renderToStaticMarkup(
+    <StockProgress
+      report={{
+        ...minute,
+        pollingPlan: {
+          scope: "all",
+          configuredStocks: null,
+          listedStocks: 5582,
+          openStocks: 5225,
+          unknownCalendarStocks: 357,
+          mode: "disabled",
+          api: "rt_min",
+          batchSize: 100,
+          accounts: 3,
+          quotaGroups: 2,
+          workers: 4,
+          requestsPerRound: 54,
+          requestsPerDay: 12960,
+          minuteCeiling: 65,
+          dayCeiling: 18000,
+          assessment: "calendar_incomplete",
+          venues: [{ exchange: "BSE", calendar: "unknown", listedStocks: 357, requestsPerRound: null }],
+        },
+      }}
+    />,
+  );
+  for (const label of [
+    "分钟轮询配置与额度",
+    "自动采集已关闭",
+    "5,225",
+    "12,960",
+    "18,000",
+    "北交所",
+    "待核实",
+  ]) {
+    expect(html).toContain(label);
+  }
+});
 test("an imported daily bar can exist before a stock has ever been collected", () => {
   const daily: CollectionGroup = {
     ...minute,

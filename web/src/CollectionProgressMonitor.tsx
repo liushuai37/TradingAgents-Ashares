@@ -9,6 +9,8 @@ import {
   collectionDatasets as labels,
 } from "./collection-route";
 import { shanghaiToday } from "./dataset-query";
+import { MinutePollingPlan, type MinutePollingPlanData } from "./MinutePollingPlan";
+import MinuteReceiptPanel from "./MinuteReceiptPanel";
 import { useMonitorSnapshot } from "./useMonitorSnapshot";
 
 const datasets = Object.keys(labels) as Dataset[];
@@ -70,6 +72,7 @@ export type CollectionGroup = Timing &
     phase: string;
     feedState: string;
     matchedSymbols: number;
+    pollingPlan?: MinutePollingPlanData | null;
     rows: Stock[];
   };
 
@@ -217,6 +220,7 @@ export function StockProgress({ report }: { report: CollectionGroup }) {
         {" · "}开始 <Timestamp value={report.startedAt} /> · 结束 <Timestamp value={report.finishedAt} /> ·
         历时 {duration(report.elapsedMs)}
       </p>
+      {minute && report.pollingPlan && <MinutePollingPlan plan={report.pollingPlan} />}
       <section className="collection-table-scroll" aria-label={`${labels[report.dataset]}逐股采集明细`}>
         <table className="collection-table collection-stocks">
           <caption>
@@ -399,6 +403,14 @@ export function CollectionProgressMonitor({ hash }: { hash: string }) {
             })}
           </fieldset>
           <div id="stock-collection-detail">
+            {selection.dataset === "minute" && (
+              <MinuteReceiptPanel
+                key={selection.date + selection.symbol}
+                date={selection.date}
+                today={today}
+                selectedSymbol={selection.symbol}
+              />
+            )}
             <form
               className="collection-toolbar"
               onSubmit={(event) => {

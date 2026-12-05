@@ -8,6 +8,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.slf4j.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.core.env.Environment;
@@ -25,6 +26,7 @@ public final class FeedScheduler implements SmartLifecycle {
     private final ObjectMapper mapper;
     private final Environment env;
     private final FeedQueue queue;
+    private final Clock clock;
     private final FeedPlanner planner;
     private final boolean closeBackfillOnly;
     private final FeedTelemetry telemetry;
@@ -32,8 +34,14 @@ public final class FeedScheduler implements SmartLifecycle {
     private volatile boolean running;
     private ScheduledThreadPoolExecutor scheduler;
     private TuShareFeed feed;
+    @Autowired
     public FeedScheduler(FeedProperties properties, MarketPublisher publisher, JdbcTemplate db,
                          PlatformTransactionManager manager,ObjectMapper mapper,Environment env,OpenTelemetry telemetry) {
+        this(properties,publisher,db,manager,mapper,env,telemetry,Clock.system(FeedTask.SHANGHAI));
+    }
+    FeedScheduler(FeedProperties properties, MarketPublisher publisher, JdbcTemplate db,
+                  PlatformTransactionManager manager,ObjectMapper mapper,Environment env,OpenTelemetry telemetry,Clock clock) {
+        this.clock=clock.withZone(FeedTask.SHANGHAI);
         this.publisher=publisher;this.mapper=mapper;this.env=env;
         this.openTelemetry=telemetry;
         this.telemetry=new FeedTelemetry(telemetry);
@@ -61,26 +69,26 @@ public final class FeedScheduler implements SmartLifecycle {
         return value==null||value.isBlank()?null:value.trim();
     }
     boolean minuteAccountAvailable() {
-        return queue.enabled.stream().map(config.accounts()::get).anyMatch(account ->
-                account.apis().stream().anyMatch(api -> (api.equals("rt_min") || api.equals("rt_min_daily"))
-                        && !config.labelFor(api).equals("unverified")));
+        return MinutePolling.liveApi(config,queue.enabled)!=null;
     }
     @Override public synchronized void start(){
         if(running||!config.enabled())return;
         if(queue.enabled.isEmpty()){LOG.info("Feed idle: no configured account with a credential");return;}
         queue.bindSource();
         feed=new TuShareFeed(config,mapper,openTelemetry);
-        scheduler=new ScheduledThreadPoolExecutor(config.parallelism()+1, r->{
+        scheduler=new ScheduledThreadPoolExecutor(config.parallelism()+2, r->{
             Thread t=new Thread(r,"market-feed-worker");t.setDaemon(true);return t;
         });
         scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         scheduler.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
         running=true;
-        if (!closeBackfillOnly)
-            scheduler.scheduleWithFixedDelay(()->safe(()->planner.plan(LocalDateTime.now(FeedTask.SHANGHAI))),0,3,TimeUnit.SECONDS);
+        if (!closeBackfillOnly) {
+            scheduler.scheduleWithFixedDelay(()->safe(()->planner.planStockMinutes(LocalDateTime.now(clock))),0,3,TimeUnit.SECONDS);
+            scheduler.scheduleWithFixedDelay(()->safe(()->planner.planBackground(LocalDateTime.now(clock))),0,3,TimeUnit.SECONDS);
+        }
         for(int i=0;i<config.parallelism();i++){
             final boolean reserve=i==0&&config.parallelism()>2;
-            scheduler.scheduleWithFixedDelay(()->safe(()->work(reserve)),1,1,TimeUnit.SECONDS);
+            scheduler.schedule(()->work(reserve),1,TimeUnit.SECONDS);
         }
     }
     private void safe(Runnable action) {
@@ -93,13 +101,26 @@ public final class FeedScheduler implements SmartLifecycle {
         }
     }
     private void work(boolean reserve){
-        var now=LocalDateTime.now(FeedTask.SHANGHAI);
-        processOne(reserve,now,feed);
+        if(!running)return;
+        boolean processed=false;
+        try {
+            processed=processOne(reserve,LocalDateTime.now(clock),feed);
+        } catch(FeedQueue.StaleLease expired) {
+            LOG.debug("Discarded expired feed lease");
+        } catch(RuntimeException error) {
+            LOG.warn("Feed tick failed ({})",error.getClass().getSimpleName());
+        }
+        // Back off only when no work can be admitted. Each worker has at most one successor.
+        if(running) try {
+            scheduler.schedule(()->work(reserve),processed?0:1,TimeUnit.SECONDS);
+        } catch(RejectedExecutionException stopping) {
+            if(running)throw stopping;
+        }
     }
-    void processOne(boolean reserve,LocalDateTime now,TuShareFeed client){
+    boolean processOne(boolean reserve,LocalDateTime now,TuShareFeed client){
         var lease=queue.claim(!closeBackfillOnly && reserve && FeedTask.isTradingMinute(now.toLocalTime()),
-                now.toLocalDate(),closeBackfillOnly);
-        if(lease==null)return;
+                now,closeBackfillOnly);
+        if(lease==null)return false;
         long started = System.nanoTime();
         Span span = telemetry.start(lease);
         String outcome = "error";
@@ -114,6 +135,7 @@ public final class FeedScheduler implements SmartLifecycle {
         } finally {
             telemetry.finish(span, lease.task().api(), outcome, started);
         }
+        return true;
     }
 
     private String collect(FeedQueue.Lease lease, LocalDateTime now, TuShareFeed client, Span span) {
@@ -186,26 +208,34 @@ public final class FeedScheduler implements SmartLifecycle {
             received.computeIfAbsent(symbol,k->new HashSet<>()).add(end.toLocalTime());
         }
         var bounds=t.slot().split("/");var start=LocalTime.parse(bounds[0]);var stop=LocalTime.parse(bounds[bounds.length-1]);
+        List<Object[]> cleared=new ArrayList<>(), missing=new ArrayList<>();
+        List<FeedTask> repairs=new ArrayList<>();
+        int attempt=t.round().startsWith("miss-")?Integer.parseInt(t.round().substring(5)):0;
+        boolean canRepair=!t.api().equals("stk_mins") && MinutePolling.available(config,queue.enabled,"rt_min_daily")
+                && attempt<Math.min(3,config.maxAttempts());
         for(String sym:t.scope().split(",")){
-            var present=received.getOrDefault(sym,Set.of());var absent=new ArrayList<LocalDateTime>();
+            var present=received.getOrDefault(sym,Set.of());
+            boolean hasGap=false;
             for(var m=start;!m.isAfter(stop);m=m.plusMinutes(1)){
-                if(FeedTask.isTradingMinute(m)&&!present.contains(m))absent.add(t.from().atTime(m));
+                if(!FeedTask.isTradingMinute(m)) continue;
+                if(present.contains(m)) cleared.add(new Object[]{t.source(),sym,t.from().atTime(m)});
+                else {
+                    missing.add(new Object[]{t.source(),sym,t.from().atTime(m),"no_closed_quote"});
+                    hasGap=true;
+                }
             }
-            if(!present.isEmpty()){
-                var args=present.stream().map(m->new Object[]{t.source(),sym,t.from().atTime(m)}).toList();
-                queue.db.batchUpdate("delete from md.feed_missing_minute where source=? and symbol=? and minute_end=?",args);
-            }
-            if(absent.isEmpty())continue;
-            var args=absent.stream().map(m->new Object[]{t.source(),sym,m,"no_closed_quote"}).toList();
-            queue.db.batchUpdate("insert into md.feed_missing_minute values(?,?,?,?) on conflict do nothing",args);
-            int attempt=t.round().startsWith("miss-")?Integer.parseInt(t.round().substring(5)):0;
-            if(!t.api().equals("stk_mins")&&!config.labelFor("rt_min_daily").equals("unverified")&&attempt<Math.min(3,config.maxAttempts())){
-                var next=new FeedTask(t.source(),"rt_min_daily",sym,t.from(),t.to(),t.slot(),"miss-"+(attempt+1),26);
-                queue.add(next);
-                queue.db.update("update md.feed_job set due_at=greatest(due_at,now()+interval '20 seconds') where job_key=? and state='ready'",
-                        next.key());
-            }
+            if(hasGap && canRepair) repairs.add(new FeedTask(t.source(),"rt_min_daily",sym,t.from(),t.to(),t.slot(),"miss-"+(attempt+1),26));
         }
+        if(!cleared.isEmpty()) queue.db.batchUpdate("delete from md.feed_missing_minute where source=? and symbol=? and minute_end=?",cleared);
+        if(!missing.isEmpty()) queue.db.batchUpdate("insert into md.feed_missing_minute values(?,?,?,?) on conflict do nothing",missing);
+        if(!repairs.isEmpty()) {
+            queue.addAll(repairs);
+            queue.db.batchUpdate("update md.feed_job set due_at=greatest(due_at,now()+interval '20 seconds') where job_key=? and state='ready'",
+                    repairs.stream().map(job->new Object[]{job.key()}).toList());
+        }
+    }
+    MinutePollingPlan minutePollingPlan(Map<String, Boolean> calendar, Map<String, Integer> listings) {
+        return MinutePollingPlan.calculate(config, queue.enabled, closeBackfillOnly, calendar, listings);
     }
     /** Explicit, versioned recovery for a consumer whose prior intraday cursor has expired. */
     public Map<String,Object> requestMinuteRecovery(String symbol,LocalDate from,LocalDate to){

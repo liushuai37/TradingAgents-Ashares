@@ -13,7 +13,8 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.*;
 
 class MinuteCollectionMonitorTest {
     @Test void countsOnlyDueSessionMinutesAfterTheSchedulerGracePeriod() {
@@ -36,7 +37,10 @@ class MinuteCollectionMonitorTest {
         String source="minute-monitor-test", a="600991.SH", b="600992.SH";
         var config=new FeedProperties(false,source,URI.create("https://api.tushare.pro"),false,
                 2,3,65536,3,null,List.of(a,b),"end",Map.of(),List.of(),Map.of());
-        var monitor=new MinuteCollectionMonitor(db,config,mock(FeedScheduler.class));
+        var scheduler=mock(FeedScheduler.class);
+        when(scheduler.minutePollingPlan(anyMap(),anyMap())).thenAnswer(invocation ->
+                MinutePollingPlan.calculate(config,List.of(),false,invocation.getArgument(0),invocation.getArgument(1)));
+        var monitor=new MinuteCollectionMonitor(db,config,scheduler);
         new TransactionTemplate(new DataSourceTransactionManager(ds)).executeWithoutResult(tx->{
             tx.setRollbackOnly();
             for(String code:List.of(a,b)){
@@ -78,6 +82,9 @@ class MinuteCollectionMonitorTest {
             assertEquals(all.expected(),failures.expected());
             assertEquals(all.succeeded(),failures.succeeded());
             var only=monitor.readGroup(day,b,0,5);
+            assertEquals(2,only.pollingPlan().listedStocks());
+            assertEquals(2,only.pollingPlan().openStocks());
+            assertEquals("disabled",only.pollingPlan().mode());
             assertEquals(480,only.expected());
             assertEquals(1,only.matchedSymbols());
             var stock=only.rows().get(0);

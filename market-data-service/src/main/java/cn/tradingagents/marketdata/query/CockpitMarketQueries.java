@@ -29,15 +29,7 @@ public class CockpitMarketQueries {
         var time=day.equals(local.toLocalDate()) ? local.toLocalTime() : LocalTime.MAX;
         var bind=new MapSqlParameterSource("day",day).addValue("known",known).addValue("clock",time)
                 .addValue("afterClose",!time.isBefore(LocalTime.of(15,0))).addValue("codes",BENCHMARKS);
-        var head=sql.queryForMap("""
-            SELECT h.epoch::text,p.release_id,p.visibility_observed_at FROM md.publish_head h CROSS JOIN LATERAL (
-                SELECT min(release_id) AS blocked FROM md.publication WHERE release_id<=h.release_id
-                  AND (visibility_observed_at IS NULL OR visibility_observed_at>:known)
-            ) fence CROSS JOIN LATERAL (
-                SELECT max(release_id) release_id,max(visibility_observed_at) visibility_observed_at FROM md.publication
-                WHERE release_id<=h.release_id AND (fence.blocked IS NULL OR release_id<fence.blocked)
-            ) p WHERE singleton
-            """,bind);
+        var head=PublicationVisibility.head(sql,bind);
         var result=new LinkedHashMap<String,Object>();
         result.put("tradeDate",day.toString());
         result.put("knownAt",known.toInstant().toString());

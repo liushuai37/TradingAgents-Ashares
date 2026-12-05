@@ -127,12 +127,15 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318'
 .\.venv\Scripts\python.exe -m market_research.minute_feed --db .research/minute-evidence.sqlite --symbol 601398.SH --day 2026-12-02 --consumer research --follow
 ```
 
+分钟组的 `pollingPlan` 按当前装载的账户及接口配置估算，沿用调度器相同的选路和分批策略。按所选日期的本地上市登记及交易日历统计范围，按共享额度组封顶。旧交易日的实收证据可从 `minute-receipts` 按知识时点查询。[完整口径与工行验证](../docs/market-data-service-architecture.html#minute-receipts)
+
 | 方法和路径 | 参数与行为 |
 | --- | --- |
 | GET `/health` | 检查进程与数据库连接 |
 | GET `/v1/market/service-metrics` | 读取当前进程内的 OpenTelemetry 系统指标快照，无需查询数据库 |
 | GET `/v1/market/daily-collection` | `tradeDate=YYYY-MM-DD`。读取采集器、交易所日历、三类日终任务的完成进度、库存和异常样本 |
 | GET `/v1/market/collection-progress` | `tradeDate,dataset`，类型取 `daily,adj_factor,suspend_d,minute` 之一。可按完整股票代码或数字前缀 `symbol`、结果 `result=all/success/failed/unfinished` 筛选，`offset,limit` 分页（默认 20，上限 50，0 只取概览）。返回全组进度及当页逐股的执行结果、时间和最近五次尝试。 |
+| GET `/v1/market/minute-receipts` | `tradeDate,knownAt` 指定交易日和含时区的知识时点。可传完整 A 股代码 `symbol`、收盘分钟 `minute=HH:mm`。全市场默认返回最近到期分钟，指定股票默认返回全天。各分钟列出实时、迟到、当日补采、历史与缺口。 |
 | GET `/v1/market/daily-bars` | `symbols,from,to`。返回原价、成交股数、元、复权因子和覆盖情况。单股加 `projection=source-tables-v1&part=daily` 可取冻结源表字段，另支持 `trade_cal,adj_factor,suspend_d` |
 | GET `/v1/market/daily-bars?projection=observed-bars-v1` | 单股按 `dataVersion` 读取实际发布的未复权 OHLC、成交股数和手数、人民币成交额。每行带来源、修订号和首次可见时刻。缺少交易所日历时也能读取已发布的报价；停牌和缺数日不会生成价格行。交易日覆盖率另由默认日线视图核对。 |
 | GET `/v1/market/intraday-minutes` | `tradeDate,symbols,mode=snapshot`。读取全部快照页后，用末页 `resumeCursor` 作 `mode=changes` 的 `cursor`，按发布顺序读取新增、更正和撤回 |

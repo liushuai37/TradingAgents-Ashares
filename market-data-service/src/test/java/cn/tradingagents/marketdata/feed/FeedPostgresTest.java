@@ -503,6 +503,66 @@ class FeedPostgresTest {
             assertEquals("63a51c05a5efc8672d99f6bfa219b545934cfaa6ae85dc94c38b5e8c22685a27",checksum);
         } finally {upstreamFrozen.disposeNow();}
     }
+    @Test void minuteClaimsPrioritizeFreshQuotesAndRepairExpiredLatestWithoutChargingTokens(){
+        try(var f=fixture(20)){
+            var q=f.queue;
+            String source=f.config.source(), stock="601398.SH";
+            var expired=new FeedTask(source,"rt_min",stock,D,D,"09:31","closed",1);
+            var current=new FeedTask(source,"rt_min",stock,D,D,"09:32","closed",1);
+            q.add(expired);
+            q.add(current);
+            var now=D.atTime(9,32,4);
+            var first=q.claim(false,now,false);
+            assertEquals(current,first.task());
+            q.tx.executeWithoutResult(s->q.complete(first,()->{}));
+            q.claim(false,now,false);
+            assertEquals("live_window_elapsed",db.queryForObject("select reason from md.feed_job where job_key=?",String.class,expired.key()));
+            assertEquals(0,db.queryForObject("select count(*) from md.feed_attempt where job_key=?",Integer.class,expired.key()));
+            var recovered=q.claim(false,now,false);
+            assertEquals("rt_min_daily",recovered.task().api());
+            assertEquals("09:31/09:31",recovered.task().slot());
+        }
+    }
+    @Test void cooledLatestEndpointDoesNotIdleAnotherAuthorizedEndpoint(){
+        try(var f=fixture(20)){
+            var q=f.queue;
+            String source=f.config.source(), stock="601398.SH";
+            q.enabled.forEach(name->db.update("insert into md.feed_cooldown values(?,now()+interval '1 minute','RATE')",
+                    "api:"+name+":rt_min"));
+            var fresh=new FeedTask(source,"rt_min",stock,D,D,"10:00","closed",1);
+            var daily=new FeedTask(source,"daily",stock,D,D,"","eod",25);
+            q.addAll(List.of(fresh,daily));
+            assertEquals(daily,q.claim(false,D.atTime(10,0,4),false).task());
+            assertEquals(0,db.queryForObject("select attempts from md.feed_job where job_key=?",Integer.class,fresh.key()));
+        }
+    }
+    @Test void cumulativeOnlyPlannerUsesActualEntitlementAndSkipsLunchAcrossRestart(){
+        try(var f=fixture(20)){
+            String source=f.config.source();
+            var account=new FeedProperties.Account("MOCK_A",f.config.endpoint(),source,Set.of("rt_min_daily"),
+                    1,20,100,20,100,Map.of());
+            var config=new FeedProperties(true,source,f.config.endpoint(),true,3,4,1048576,3,D,
+                    List.of("601398.SH"),"end",Map.of("only",account),List.of(),Map.of());
+            var q=new FeedQueue(db,f.queue.tx,config,List.of("only"));
+            assertNull(MinutePolling.liveApi(config,List.of()));
+            publisher.publish(source,"stock_basic",List.of(Map.of("ts_code","601398.SH","name","ICBC",
+                    "exchange","SSE","list_status","L","list_date","20061027")));
+            publisher.publish(source,"trade_cal",List.of(Map.of("exchange","SSE","cal_date","20261130","is_open","1")));
+            var morning=new FeedPlanner(q,publisher);
+            morning.planStockMinutes(D.atStartOfDay());
+            assertEquals(0,db.queryForObject("select count(*) from md.feed_minute_clock where source=?",Integer.class,source));
+            morning.planStockMinutes(D.atTime(11,30,3));
+            var restarted=new FeedPlanner(q,publisher);
+            restarted.planStockMinutes(D.atTime(13,1,1));
+            restarted.planStockMinutes(D.atTime(13,1,2));
+            restarted.planStockMinutes(D.atTime(13,1,5));
+            assertEquals(List.of("11:30","13:01"),db.queryForList("""
+                    select slot from md.feed_job where source=? and api='rt_min_daily' and priority=1 order by slot
+                    """,String.class,source));
+            assertEquals(List.of("09:31/11:29"),db.queryForList("select slot from md.feed_job where source=? and round='gap'",String.class,source));
+            assertEquals(0,db.queryForObject("select count(*) from md.feed_job where source=? and api='rt_min'",Integer.class,source));
+        }
+    }
     @Test void plannerQueuesOnlyClosedMinutesAndFormalDayDataIdempotently(){
         try(var f=fixture(20)){
             var q=f.queue;

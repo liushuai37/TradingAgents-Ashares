@@ -23,6 +23,8 @@ export const collectionReasons: Record<string, string> = {
   calendar_unknown: "交易日历待确认",
   history_expired: "历史分钟已过期，缺少监控记录",
   rolled_to_history: "已转入历史补采",
+  live_window_elapsed: "该分钟的实时请求窗口已结束",
+  overlapping_lease: "等待覆盖同一时段的任务完成",
   session_complete: "应到分钟已收齐",
   market_closed: "所选日期休市",
   full_day_suspension: "已核实全天停牌",

@@ -196,6 +196,30 @@ class ConsoleTest(unittest.TestCase):
                 urlopen(path + "?dataset=daily&date=2026-12-02")
             self.assertEqual(mismatch.exception.code, 503)
 
+    def test_minute_receipts_retain_the_requested_knowledge_time_scope_and_slot(self):
+        path = self.url.split("/api/")[0] + "/api/market-monitor/minute-receipts?"
+        params = {"date": "2026-01-05", "symbol": "601398.sh", "minute": "09:32",
+                  "knownAt": "2026-01-05T09:32:12.123456+08:00"}
+        report = {"tradeDate": params["date"], "symbol": "601398.SH",
+                  "knownAt": "2026-01-05T01:32:12.123456Z", "rows": [{"minute": "09:32"}]}
+        with patch("server.market_collection._read_monitor", return_value=report) as read:
+            with urlopen(path + urlencode(params), timeout=5) as response:
+                self.assertEqual(json.load(response), report)
+            self.assertEqual(read.call_args.args[0], "minute-receipts")
+            self.assertEqual(read.call_args.args[2], {"tradeDate": params["date"], "knownAt": params["knownAt"],
+                                                    "minute": "09:32", "symbol": "601398.SH"})
+            for invalid in ({"minute": "12:00"}, {"symbol": "900001.SH"}, {"knownAt": "2026-01-04T10:00:00+08:00"}):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(path + urlencode(params | invalid), timeout=5)
+                self.assertEqual(error.exception.code, 422)
+            self.assertEqual(read.call_count, 1)
+            for mismatch in ({"knownAt": "2026-01-05T01:32:13Z"}, {"symbol": "000001.SZ"},
+                             {"rows": [{"minute": "09:33"}]}):
+                read.return_value = report | mismatch
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(path + urlencode(params), timeout=5)
+                self.assertEqual(error.exception.code, 503)
+
     def test_published_market_experiment_viewer_reads_selected_snapshot_and_day(self):
         origin = self.url.split("/api/")[0]
         stock_path = "/api/market-monitor/stocks/601398.SH/experiments"

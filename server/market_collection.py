@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import AwareDatetime
 
 from market_research.tushare import _NoRedirect
 
@@ -61,6 +62,39 @@ def daily_collection(response: Response, trade_date: date | None = Query(None, a
 @router.get("/service-metrics")
 def service_metrics(response: Response):
     return _read_monitor("service-metrics", response)
+
+
+@router.get("/minute-receipts")
+def minute_receipts(
+    response: Response,
+    trade_date: date = Query(alias="date"),
+    known_at: AwareDatetime | None = Query(None, alias="knownAt"),
+    symbol: str | None = Query(None, pattern=r"(?i)^[0-9]{6}\.(SH|SZ|BJ)$"),
+    minute: str | None = Query(None, pattern=r"^(?:09:(?:3[1-9]|[45][0-9])|10:[0-5][0-9]|11:(?:[0-2][0-9]|30)|13:(?:0[1-9]|[1-5][0-9])|14:[0-5][0-9]|15:00)$"),
+):
+    now = datetime.now(timezone.utc)
+    boundary = known_at or now
+    if boundary > now or trade_date > boundary.astimezone(SHANGHAI).date():
+        raise HTTPException(422, "观察时刻必须介于交易日开始和当前时间之间。")
+    code = symbol.upper() if symbol else None
+    if code and ((code.startswith("900") and code.endswith(".SH")) or (code.startswith("200") and code.endswith(".SZ"))):
+        raise HTTPException(422, "请输入 A 股证券代码。")
+    params = {"tradeDate": trade_date.isoformat(), "knownAt": boundary.isoformat()}
+    if code:
+        params["symbol"] = code
+    if minute:
+        params["minute"] = minute
+    report = _read_monitor("minute-receipts", response, params)
+    try:
+        observed = datetime.fromisoformat(report["knownAt"].replace("Z", "+00:00"))
+        rows = report["rows"]
+        valid_slots = isinstance(rows, list) and (minute is None or [row["minute"] for row in rows] == [minute])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(503, "行情服务返回的分钟回执格式无效。") from None
+    if (report.get("tradeDate") != trade_date.isoformat() or report.get("symbol") != code
+            or observed != boundary or not valid_slots):
+        raise HTTPException(503, "行情服务返回的分钟回执范围与查询条件不一致。")
+    return report
 
 
 @router.get("/collection-progress")

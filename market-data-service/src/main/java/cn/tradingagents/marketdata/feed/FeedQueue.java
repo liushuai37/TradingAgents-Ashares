@@ -15,11 +15,18 @@ final class FeedQueue {
     FeedQueue(JdbcTemplate db,TransactionTemplate tx,FeedProperties config,List<String> enabled){
         this.db=db;this.tx=tx;this.config=config;this.enabled=List.copyOf(enabled);
     }
-    void add(FeedTask t){
-        db.update("""
+    private static final String INSERT_JOB = """
             insert into md.feed_job(job_key,source,api,scope,from_day,to_day,slot,round,priority)
             values(?,?,?,?,?,?,?,?,?) on conflict(job_key) do nothing
-            """,t.key(),t.source(),t.api(),t.scope(),t.from(),t.to(),t.slot(),t.round(),t.priority());
+            """;
+    private static Object[] jobArgs(FeedTask t) {
+        return new Object[]{t.key(),t.source(),t.api(),t.scope(),t.from(),t.to(),t.slot(),t.round(),t.priority()};
+    }
+    void add(FeedTask t){
+        db.update(INSERT_JOB,jobArgs(t));
+    }
+    void addAll(List<FeedTask> tasks) {
+        if(!tasks.isEmpty()) db.batchUpdate(INSERT_JOB,tasks.stream().map(FeedQueue::jobArgs).toList());
     }
     void bindSource(){
         // One logical provider must retain its upstream identity across restarts and replicas.
@@ -36,12 +43,17 @@ final class FeedQueue {
     }
     private record Candidate(FeedTask task,long generation,int attempts){}
     Lease claim(boolean liveOnly){
-        return claim(liveOnly,LocalDate.now(FeedTask.SHANGHAI));
+        return claim(liveOnly,LocalDateTime.now(FeedTask.SHANGHAI),false);
     }
     Lease claim(boolean liveOnly,LocalDate today){
         return claim(liveOnly,today,false);
     }
     Lease claim(boolean liveOnly,LocalDate today,boolean closeBackfillOnly){
+        return claim(liveOnly,today.atStartOfDay(),closeBackfillOnly);
+    }
+    Lease claim(boolean liveOnly,LocalDateTime now,boolean closeBackfillOnly){
+        LocalDate today=now.toLocalDate();
+        LocalTime target=MinutePolling.latest(now);
         return tx.execute(status->{
             // Serialize only admission and reservation, never the upstream HTTP request.
             db.execute("select pg_advisory_xact_lock(907401117)");
@@ -49,15 +61,28 @@ final class FeedQueue {
                 select count(*) from md.feed_job where source=? and state='running' and lease_until>clock_timestamp()
                 """,Integer.class,config.source());
             if(active>=config.parallelism())return null;
-            var jobs=db.query("""
-                select * from md.feed_job where source=? and
-                ((state in ('ready','blocked') and due_at<=now()) or (state='running' and lease_until<now()))
-                and (?=false or priority<50) and (not ? or scope=? and api in ('daily','stk_limit','suspend_d'))
-                order by priority,due_at,job_key limit 12 for update skip locked
-                """,(r,i)->new Candidate(new FeedTask(r.getString("source"),r.getString("api"),r.getString("scope"),
-                    r.getObject("from_day",LocalDate.class),r.getObject("to_day",LocalDate.class),r.getString("slot"),
-                    r.getString("round"),r.getInt("priority")),r.getLong("generation"),r.getInt("attempts")),
-                    config.source(),liveOnly,closeBackfillOnly,MarketCloseRequests.SCOPE);
+            if(!closeBackfillOnly && target!=null) {
+                // The provider's latest quote stops serving this minute as soon as the next one closes.
+                // Rotate the order between minutes so a persistent shortfall does not favor low symbols.
+                var fresh=candidates("""
+                    AND state IN ('ready','running','blocked') AND priority=1 AND api IN ('rt_min','rt_min_daily') AND from_day=? AND slot=?
+                    ORDER BY hashtextextended(scope,?),job_key
+                    """,config.source(),today,target.toString(),today.toEpochDay()*1440L+target.toSecondOfDay()/60);
+                var lease=admit(fresh,today,target);
+                if(lease!=null)return lease;
+            }
+            // One API's exhausted quota must not idle accounts entitled to other work.
+            // Fresh slots have already received first refusal, so skip them in this pass.
+            var jobs=candidates("""
+                AND (?=false OR priority<50) AND (NOT ? OR scope=? AND api IN ('daily','stk_limit','suspend_d'))
+                AND NOT (priority=1 AND api IN ('rt_min','rt_min_daily') AND from_day=? AND slot=?)
+                ORDER BY priority,due_at,job_key
+                """,config.source(),liveOnly,closeBackfillOnly,MarketCloseRequests.SCOPE,today,target==null?"":target.toString());
+            return admit(jobs,today,target);
+        });
+    }
+    private Lease admit(List<Candidate> jobs,LocalDate today,LocalTime target){
+            Map<String,Boolean> unavailable=new HashMap<>();
             for(var j:jobs){
                 var t=j.task();
                 db.update("""
@@ -74,11 +99,29 @@ final class FeedQueue {
                     defer(t.key(),"done","rolled_to_history",0);
                     continue;
                 }
+                if(t.api().equals("rt_min") && target!=null && t.from().equals(today) && !t.slot().contains("/")
+                        && LocalTime.parse(t.slot()).isBefore(target)){
+                    // A latest-only response can no longer satisfy this lease. The repair endpoint
+                    // returns today's accumulated quotes; one request covers all older queued slots
+                    // for the same stock. The job key prevents duplicate recovery at this boundary.
+                    if(MinutePolling.available(config,enabled,"rt_min_daily")) {
+                        String slot="09:31/"+MinutePolling.previous(target);
+                        addAll(Arrays.stream(t.scope().split(",")).map(symbol->new FeedTask(t.source(),
+                                "rt_min_daily",symbol,t.from(),t.to(),slot,"late",24)).toList());
+                    }
+                    defer(t.key(),"failed","live_window_elapsed",0);
+                    continue;
+                }
                 if(j.attempts()>=config.maxAttempts()){
                     defer(t.key(),"failed","attempt_limit",0);continue;
                 }
                 if(t.minutes() && config.labelFor(t.api()).equals("unverified")){
                     defer(t.key(),"blocked","minute_label_unverified",300);continue;
+                }
+                Boolean unavailableWithCredentials=unavailable.get(t.api());
+                if(unavailableWithCredentials!=null){
+                    deferUnavailable(t,unavailableWithCredentials);
+                    continue;
                 }
                 if(t.api().equals("stk_mins")){
                     var day=db.queryForList("""
@@ -101,7 +144,11 @@ final class FeedQueue {
                         and (slot='' or split_part(slot,'/',1)<=? and
                           coalesce(nullif(split_part(slot,'/',2),''),split_part(slot,'/',1))>=?))
                         """,Boolean.class,t.source(),t.key(),t.to(),t.from(),t.api(),t.minutes(),t.indexMinutes(),t.scope(),t.scope(),
-                        t.slot().substring(t.slot().lastIndexOf('/')+1),t.slot().split("/",-1)[0])))continue;
+                        t.slot().substring(t.slot().lastIndexOf('/')+1),t.slot().split("/",-1)[0]))){
+                    if(t.api().equals("rt_min") || t.api().equals("rt_min_daily"))
+                        defer(t.key(),"ready","overlapping_lease",1);
+                    continue;
+                }
                 String alias=null;double best=-1;boolean capable=false;
                 for(String name:enabled){
                     var a=config.accounts().get(name);
@@ -129,7 +176,8 @@ final class FeedQueue {
                     if(score>best || alias==null){alias=name;best=score;}
                 }
                 if(alias==null){
-                    defer(t.key(),capable?"ready":"blocked",capable?"quota_or_concurrency":"no_authorized_account",capable?2:300);
+                    unavailable.put(t.api(),capable);
+                    deferUnavailable(t,capable);
                     continue;
                 }
                 long gen=j.generation()+1;
@@ -144,7 +192,18 @@ final class FeedQueue {
                 return new Lease(t,alias,gen,j.attempts()+1);
             }
             return null;
-        });
+    }
+    private void deferUnavailable(FeedTask task,boolean capable) {
+        defer(task.key(),capable?"ready":"blocked",capable?"quota_or_concurrency":"no_authorized_account",capable?2:300);
+    }
+    private List<Candidate> candidates(String selection,Object... args){
+        return db.query("""
+                SELECT * FROM md.feed_job WHERE source=? AND
+                ((state IN ('ready','blocked') AND due_at<=now()) OR (state='running' AND lease_until<now()))
+                """+selection+" LIMIT 12 FOR UPDATE SKIP LOCKED",
+                (r,i)->new Candidate(new FeedTask(r.getString("source"),r.getString("api"),r.getString("scope"),
+                        r.getObject("from_day",LocalDate.class),r.getObject("to_day",LocalDate.class),r.getString("slot"),
+                        r.getString("round"),r.getInt("priority")),r.getLong("generation"),r.getInt("attempts")),args);
     }
     private static long count(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
     private void defer(String key,String state,String reason,int seconds){

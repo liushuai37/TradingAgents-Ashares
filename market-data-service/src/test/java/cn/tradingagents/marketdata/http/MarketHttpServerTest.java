@@ -4,6 +4,7 @@ import cn.tradingagents.marketdata.feed.DailyCollectionMonitor;
 import cn.tradingagents.marketdata.feed.FeedScheduler;
 import cn.tradingagents.marketdata.feed.CollectionMonitorData;
 import cn.tradingagents.marketdata.feed.MinuteCollectionMonitor;
+import cn.tradingagents.marketdata.feed.MinuteReceiptMonitor;
 import cn.tradingagents.marketdata.http.route.MarketRoute;
 import cn.tradingagents.marketdata.query.MarketQueries;
 import cn.tradingagents.marketdata.query.bo.DailyBarsQuery;
@@ -11,6 +12,7 @@ import cn.tradingagents.marketdata.query.bo.IndexCatalogQuery;
 import cn.tradingagents.marketdata.query.bo.IndexDailyQuery;
 import cn.tradingagents.marketdata.query.bo.IndustryMembershipQuery;
 import cn.tradingagents.marketdata.query.bo.MinuteBarsQuery;
+import cn.tradingagents.marketdata.query.bo.MinuteReceiptQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -41,6 +43,11 @@ class MarketHttpServerTest {
         var day = LocalDate.of(2026, 12, 2);
         var monitor = mock(DailyCollectionMonitor.class);
         var minutes = mock(MinuteCollectionMonitor.class);
+        var receipts = mock(MinuteReceiptMonitor.class);
+        var receiptQuery = MinuteReceiptQuery.from(Map.of("tradeDate", day.toString(), "knownAt",
+                "2026-12-02T07:01:00Z", "symbol", "601398.SH", "minute", "15:00"));
+        when(receipts.read(receiptQuery)).thenReturn(new MinuteReceiptMonitor.Report(day.toString(),
+                "2026-12-02T07:01:00Z", null, "601398.SH", 1, 0, 240, false, false, 60, java.util.List.of()));
         for (String dataset : java.util.List.of("daily", "adj_factor", "suspend_d", "minute")) {
             var group = new CollectionMonitorData.Group(dataset, day.toString(), "test", "now", "due",
                     "disabled", 1, 0L, 0L, null, null, null, 1, java.util.List.of());
@@ -70,6 +77,7 @@ class MarketHttpServerTest {
             context.registerBean(FeedScheduler.class, () -> feed);
             context.registerBean(DailyCollectionMonitor.class, () -> monitor);
             context.registerBean(MinuteCollectionMonitor.class, () -> minutes);
+            context.registerBean(MinuteReceiptMonitor.class, () -> receipts);
             context.registerBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.scan(MarketHttpServer.class.getPackageName());
@@ -84,6 +92,10 @@ class MarketHttpServerTest {
             assertTrue(get(collection, true).body().contains("\"feedState\":\"disabled\""));
             assertEquals(400, get(collection + "&extra=1", true).statusCode());
             String progress = market + "/collection-progress?tradeDate=" + day;
+            String receiptUrl = market + "/minute-receipts?tradeDate=" + day + "&knownAt=2026-12-02T07:01:00Z&symbol=601398.SH";
+            assertEquals(401, get(receiptUrl, false).statusCode());
+            assertEquals(400, get(receiptUrl + "&minute=12:00", true).statusCode());
+            assertTrue(get(receiptUrl + "&minute=15:00", true).body().contains("\"symbol\":\"601398.SH\""));
             for (String dataset : java.util.List.of("daily", "adj_factor", "suspend_d", "minute")) {
                 assertTrue(get(progress + "&dataset=" + dataset + "&symbol=601398&limit=0&result=failed", true).body()
                         .contains("\"dataset\":\"" + dataset + "\""));

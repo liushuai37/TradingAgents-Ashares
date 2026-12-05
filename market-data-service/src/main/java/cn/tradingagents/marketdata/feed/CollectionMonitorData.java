@@ -18,7 +18,15 @@ public final class CollectionMonitorData {
 
     public record Group(String dataset, String tradeDate, String source, String asOf, String phase,
                         String feedState, long expected, Long succeeded, Long failed, String startedAt,
-                        String finishedAt, Long elapsedMs, int matchedSymbols, List<Stock> rows) {}
+                        String finishedAt, Long elapsedMs, int matchedSymbols, List<Stock> rows,
+                        MinutePollingPlan pollingPlan) {
+        public Group(String dataset, String tradeDate, String source, String asOf, String phase,
+                     String feedState, long expected, Long succeeded, Long failed, String startedAt,
+                     String finishedAt, Long elapsedMs, int matchedSymbols, List<Stock> rows) {
+            this(dataset, tradeDate, source, asOf, phase, feedState, expected, succeeded, failed,
+                    startedAt, finishedAt, elapsedMs, matchedSymbols, rows, null);
+        }
+    }
 
     public record Stock(String symbol, String state, String reason, long expected, Long succeeded,
                         Long failed, Long stored, String startedAt, String finishedAt, Long elapsedMs,

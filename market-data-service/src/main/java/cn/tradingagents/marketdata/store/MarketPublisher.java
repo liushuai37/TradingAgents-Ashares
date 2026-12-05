@@ -210,6 +210,16 @@ public class MarketPublisher {
             FROM pending WHERE p.release_id=pending.release_id
             """);
             db.update("""
+                UPDATE md.minute_day SET expiry_observed_at=clock_timestamp()
+                WHERE state='expired' AND expiry_observed_at IS NULL
+                """);
+            db.update("""
+                WITH pending AS (SELECT attempt_id FROM md.feed_minute_recovery WHERE visibility_observed_at IS NULL
+                                 ORDER BY attempt_id LIMIT 512 FOR UPDATE SKIP LOCKED)
+                UPDATE md.feed_minute_recovery r SET visibility_observed_at=clock_timestamp()
+                FROM pending p WHERE r.attempt_id=p.attempt_id
+                """);
+            db.update("""
                 with pending as (select job_key from md.market_close_receipt where available_at is null
                                  order by attempt_id limit 128 for update skip locked)
                 update md.market_close_receipt r set available_at=clock_timestamp()
@@ -268,6 +278,10 @@ public class MarketPublisher {
             db.update("DELETE FROM md.minute_change WHERE trade_date=?",day);
         });
         // The expiry flag is committed first. A stopped cleanup can be called again; writes stay fenced.
+        db.update("""
+            UPDATE md.minute_day SET expiry_observed_at=clock_timestamp()
+            WHERE trade_date=? AND expiry_observed_at IS NULL
+            """,day);
         for(int bucket=0;bucket<128;bucket++) {
             final int shard=bucket;
             tx.executeWithoutResult(status->db.update("DELETE FROM md.minute_rev WHERE shard_id=? AND trade_date=?",shard,day));

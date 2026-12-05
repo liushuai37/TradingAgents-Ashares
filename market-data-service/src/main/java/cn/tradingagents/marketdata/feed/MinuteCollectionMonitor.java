@@ -24,10 +24,10 @@ public class MinuteCollectionMonitor {
             FROM md.instrument_listing_rev l JOIN md.instrument i USING(instrument_id)
             WHERE :all OR i.symbol IN (:symbols) ORDER BY i.instrument_id,l.release_id DESC
         ), stocks AS (
-            SELECT symbol FROM listing WHERE NOT is_retracted AND list_date<=:day
+            SELECT symbol,true AS registered FROM listing WHERE NOT is_retracted AND list_date<=:day
             AND (delist_date IS NULL OR delist_date>=:day)
             UNION
-            SELECT f.symbol FROM md.frozen_import f WHERE NOT :all AND f.symbol IN (:symbols)
+            SELECT f.symbol,false FROM md.frozen_import f WHERE NOT :all AND f.symbol IN (:symbols)
             AND :day BETWEEN f.range_start AND f.range_end AND NOT EXISTS
                 (SELECT FROM listing l WHERE l.symbol=f.symbol)
         ), suspension AS (
@@ -35,7 +35,7 @@ public class MinuteCollectionMonitor {
             FROM md.fact_head f JOIN stocks USING(symbol)
             WHERE f.dataset='suspend_d' AND f.trade_date=:day AND NOT f.is_retracted GROUP BY f.symbol
         )
-        SELECT s.symbol,c.slots::text AS slots,(coalesce(p.full_day,false) AND d.symbol IS NULL) full_day
+        SELECT s.symbol,s.registered,c.slots::text AS slots,(coalesce(p.full_day,false) AND d.symbol IS NULL) full_day
         FROM stocks s LEFT JOIN md.feed_minute_coverage c ON c.symbol=s.symbol AND c.source=:source AND c.trade_date=:day
         LEFT JOIN suspension p ON p.symbol=s.symbol
         LEFT JOIN md.fact_head d ON d.dataset='daily' AND d.symbol=s.symbol AND d.trade_date=:day
@@ -123,8 +123,12 @@ public class MinuteCollectionMonitor {
             SELECT exists(SELECT FROM md.minute_day WHERE trade_date=:day AND NOT coverage_known)
             """,params,Boolean.class));
         var activity=new TreeMap<String,Activity>();
-        db.query(STOCKS,params,(RowCallbackHandler)r->activity.put(r.getString("symbol"),
-                new Activity(r.getString("slots"),r.getBoolean("full_day"))));
+        var listedByVenue = new HashMap<String,Integer>();
+        db.query(STOCKS,params,(RowCallbackHandler)r->{
+            String code = r.getString("symbol");
+            activity.put(code, new Activity(r.getString("slots"),r.getBoolean("full_day")));
+            if (r.getBoolean("registered")) listedByVenue.merge(FeedTask.exchange(code), 1, Integer::sum);
+        });
         loadJobs(params,activity);
         int due=dueMinutes(day,observed);
         Set<String> exchanges=new HashSet<>();
@@ -167,7 +171,7 @@ public class MinuteCollectionMonitor {
         return new Group("minute",day.toString(),config.source(),iso(now),phase,feed,expected,unknown?null:success,
                 unknown?null:failed,iso(first),iso(end),
                 duration(first,end!=null?end:!timingIncomplete && day.equals(observed.toLocalDate())?now:null),
-                matched,withAttempts(page,params,now));
+                matched,withAttempts(page,params,now),scheduler.minutePollingPlan(calendar,listedByVenue));
     }
     private void loadJobs(Map<String,Object> params,Map<String,Activity> activity) {
         if(activity.isEmpty()) return;
@@ -220,7 +224,7 @@ public class MinuteCollectionMonitor {
                 !unknown && missing<expected?minuteLabel(missing):null,
                 !unknown && !covered.isEmpty()?minuteLabel(covered.length()-1):null);
     }
-    private static String minuteLabel(int index) {
+    static String minuteLabel(int index) {
         return index<120?LocalTime.of(9,31).plusMinutes(index).toString():
                 LocalTime.of(13,1).plusMinutes(index-120).toString();
     }
