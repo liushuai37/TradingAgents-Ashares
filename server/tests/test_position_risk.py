@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select, update
 
 from server import position_monitor as monitor, position_risk as risk
-from server.portfolio import Fill, fills, record_fill
+from server.portfolio import Fill, fills, ledger_query, record_fill
 from server.portfolio_sessions import trade_links
 from server.store import Store
 from server.tests.test_research_search import private_pg
@@ -118,6 +118,13 @@ class PositionRiskTests(unittest.TestCase):
         self.assertEqual(
             tick(quotedAt=(self.start - timedelta(minutes=1)).isoformat())["state"], "waiting_quote"
         )
+        # A Shanghai timestamp can sort after the later UTC row even though it arrived out of order.
+        late = self.start + timedelta(seconds=30)
+        with store._write() as conn:
+            rows = conn.execute(ledger_query(self.mode)).mappings().all()
+            sample = {"checkedAt": late.isoformat(), "asOf": late.date().isoformat()}
+            risk.evaluate_rules(conn, self.mode, self.symbol, sample, rows)
+            self.assertEqual(conn.scalar(select(func.count()).select_from(risk.evaluations)), 1)
         self.assertEqual(
             tick(availableAt=(self.start + timedelta(days=1)).isoformat())["state"], "waiting_quote"
         )

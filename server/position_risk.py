@@ -537,7 +537,7 @@ def evaluate_rules(conn, mode, symbol, sample, rows):
             select(evaluations.c.seq)
             .where(
                 evaluations.c.revision == rule["revision"],
-                evaluations.c.recorded >= sample["checkedAt"],
+                evaluations.c.recorded >= _stamp(at),
             )
             .limit(1)
         ):
