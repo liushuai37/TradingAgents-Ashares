@@ -20,8 +20,9 @@ def _point(time, price):
 
 def chart_layers(snapshot):
     result = []
-    for group, name in GROUPS.items():
-        for row in snapshot.get(group, []):
+    for source, name in {**GROUPS, "stroke_centers": "笔级中枢", "stroke_moves": "笔级走势"}.items():
+        group = source.removeprefix("stroke_")
+        for row in snapshot.get(source, []):
             label = name
             end = row["endpoint_at"]
             start = row.get("start_at")
@@ -37,6 +38,8 @@ def chart_layers(snapshot):
                 kind = "line"
                 if row.get("start_price") is not None and row.get("end_price") is not None:
                     points = [_point(start, row["start_price"]), _point(end, row["end_price"])]
+                elif row.get("display_price") is not None:
+                    points = [_point(start, row["display_price"]), _point(end, row["display_price"])]
                 label = {"up": "上行", "down": "下行"}.get(row.get("direction"), "") + name
             else:
                 if group == "fractals":
@@ -58,6 +61,6 @@ def chart_layers(snapshot):
                 "nestedIds": [entry["id"] for entry in row.get("nested_evidence", [])],
                 "basis": {k: str(row[k]) for k in ("zd", "zg", "dd", "gg", "boundary_case",
                          "quality", "reference_area", "terminal_area", "area_ratio", "seed_type",
-                         "kind", "type", "phase", "reason") if row.get(k) is not None},
+                         "kind", "type", "phase", "reason", "basis", "monitor_status") if row.get(k) is not None},
             })
     return result

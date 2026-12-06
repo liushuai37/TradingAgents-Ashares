@@ -48,7 +48,8 @@ export const chanLayer = z.object({
 });
 export type ChanLayer = z.infer<typeof chanLayer>;
 export const statusLabel = (status: string) =>
-  ({ confirmed: "已确认", candidate: "候选", revoked: "已撤销", unknown: "证据不足" })[status] ?? status;
+  ({ confirmed: "已确认", candidate: "候选", revoked: "已撤销", unknown: "证据不足",
+    unresolved: "待裁决", interrupted: "已中断", observed: "已观察" })[status] ?? status;
 
 const colors: Record<ChanGroup, string> = {
   merged_bars: "#758279",

@@ -5,7 +5,7 @@ import unittest
 
 from server.chanlun.centers import hierarchy
 from server.chanlun.domain import Bar
-from server.chanlun.engine import analyze
+from server.chanlun.engine import LIBRARY_RULE, analyze
 from server.chanlun.signals import _nested_evidence, evaluate_signals
 from test_chanlun_centers import children
 
@@ -105,7 +105,7 @@ class SignalTests(unittest.TestCase):
         self.assertFalse(any(p["kind"] in ("B1", "S1") for p in result["signals"]))
 
     def test_closed_bars_to_recursive_structures_and_mirrored_first_second_third_points(self):
-        cfg = dict(symbol="SYNTHETIC", period="1h", price_basis="raw", data_version="engineering-fixture")
+        cfg = dict(symbol="SYNTHETIC", period="1h", price_basis="raw", data_version="engineering-fixture", rule_version=LIBRARY_RULE)
         for mirror, kinds in [(False, ("B1", "B2", "S3")), (True, ("S1", "S2", "B3"))]:
             bars = synthetic_bars(23, 350, mirror)
             complete = analyze(bars, as_of=bars[-1].ts, **cfg)

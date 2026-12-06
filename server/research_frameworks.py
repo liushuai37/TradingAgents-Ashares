@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import AwareDatetime
 
 from market_research.frameworks import registry
-from .chanlun.engine import RULE_VERSION as LIBRARY_RULE
+from .chanlun.engine import LIBRARY_RULE
 from .market_experiments import SYMBOL
 
 router = APIRouter(prefix="/api/research/frameworks")

@@ -23,6 +23,8 @@ def method_result(snapshot):
     date = snapshot["as_of"][:10]
     kinds = (("fractals", "分型"), ("strokes", "笔"), ("segments", "线段"),
              ("centers", "中枢"), ("moves", "走势"), ("divergences", "背驰"), ("signals", "买卖点"))
+    if "stroke_centers" in snapshot:
+        kinds += (("stroke_centers", "笔级中枢"), ("stroke_moves", "笔级走势"))
     counts = {key: {status: sum(row["status"] == status for row in snapshot[key])
                     for status in ("confirmed", "candidate")} for key, _ in kinds}
     text = "、".join(f"{counts[key]['confirmed']} 个{label}" for key, label in kinds)
@@ -34,7 +36,11 @@ def method_result(snapshot):
     ]
     if snapshot["coverage"]["macd"] == "insufficient_history":
         notes.append("MACD 柱的预热需要 34 根已收盘日线；本次可见样本未满足。")
-    if not snapshot["centers"]:
+    if "stroke_centers" in snapshot:
+        notes.append(f"全市场监控规则：{len(snapshot['stroke_centers'])} 个笔级中枢，"
+                     f"{counts['stroke_moves']['candidate']} 个形成中的笔级走势。走势横线标记观察区间，"
+                     "纵向位置取末个中枢上界。背驰和买卖点按线段级证据核对。")
+    elif not snapshot["centers"]:
         notes.append("目前的同级已完成构件不足以形成中枢，走势级别及其背驰和买卖点仍缺少依据。")
     if snapshot.get("validation", {}).get("original_chart_review") == "awaiting_double_annotation":
         notes.append("笔采用工程口径，线段及以上级别为实验性结构，原著图例尚待人工双人标注核验。")

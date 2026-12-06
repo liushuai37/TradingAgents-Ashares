@@ -7,9 +7,9 @@ ENTITY_GROUPS = ("merged_bars", "fractals", "strokes", "segments", "centers", "r
 
 
 def changes(previous, current):
-    for group in ENTITY_GROUPS:
+    for group in (*ENTITY_GROUPS, "stroke_centers", "stroke_moves"):
         before = {row["id"]: row for row in (previous or {}).get(group, [])}
-        after = {row["id"]: row for row in current[group]}
+        after = {row["id"]: row for row in current.get(group, [])}
         for key in dict.fromkeys((*before, *after)):
             old, new = before.get(key), after.get(key)
             if old == new:

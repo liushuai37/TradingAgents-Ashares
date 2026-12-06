@@ -60,7 +60,7 @@
     {
       "id": "chan-theory",
       "label": "缠论结构研究",
-      "description": "按资料空间规则计算冻结日线，核对分型、笔、线段、中枢、背驰和买卖点的证据及确认时间。",
+      "description": "按全市场监控规则计算冻结日线，核对分型、笔、线段、笔级和线段级中枢及走势。",
       "version": "2.0.0",
       "scope": "stock",
       "minSteps": 5,
@@ -76,7 +76,7 @@
         },
         {
           "id": "analyze_chan",
-          "label": "计算资料空间结构快照",
+          "label": "计算全市场监控结构快照",
           "tool": "analyze_chan"
         },
         {
@@ -255,7 +255,7 @@
     {
       "id": "chan_researcher",
       "label": "缠论结构研究员",
-      "description": "解释资料空间规则产生的冻结证据，分列已确认、候选及待评审结构。"
+      "description": "解释监控规则产生的冻结证据，分列已确认、形成中及待裁决结构。"
     },
     {
       "id": "dragon_researcher",
@@ -294,7 +294,7 @@
     {
       "id": "chan-theory",
       "label": "缠论结构研究",
-      "description": "依资料空间规则核对结构、级别、依据、确认时间及覆盖状态。",
+      "description": "依快照规则核对结构、级别、依据、确认时间及覆盖状态。",
       "version": "2.0.0"
     },
     {
@@ -367,7 +367,7 @@
     },
     {
       "id": "analyze_chan",
-      "label": "计算资料空间结构快照",
+      "label": "计算全市场监控结构快照",
       "description": "以研究截止时点可见的日线计算版本化结构快照。",
       "kind": "local"
     },

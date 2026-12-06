@@ -50,7 +50,7 @@ for (const [id, compute] of [
       expect(result.payload).toMatchObject({
         version: "2.0.0",
         details: {
-          rule_version: "chanlun-library-v2",
+          rule_version: "chan-l0-strict/1+chan-centers-v2+chan-stroke-centers/1",
           snapshot: { evidence_ids: [prices[0]!.evidence], bar_count: prices[0]!.bars.length },
         },
       });

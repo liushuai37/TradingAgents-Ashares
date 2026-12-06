@@ -15,6 +15,8 @@ const groups = [
   "centers",
   "relations",
   "moves",
+  "stroke_centers",
+  "stroke_moves",
   "divergences",
   "signals",
 ] as const;
@@ -39,6 +41,8 @@ const snapshotForLookup = z.object({
   data_version: z.string(),
   rule_references: z.record(z.string(), rule),
   merged_bars: z.array(entity),
+  stroke_centers: z.array(entity).default([]),
+  stroke_moves: z.array(entity).default([]),
   fractals: z.array(entity),
   strokes: z.array(entity),
   segments: z.array(entity),
@@ -71,7 +75,7 @@ function snapshotRecord(scope: EvidenceScope | undefined, id: string) {
 function analysisTool(ctx: WorkflowContext) {
   return defineTool({
     name: "analyze_chan",
-    description: "按资料空间规则核对指定冻结日线，返回截止时点可见的全部结构、版本和规则覆盖。",
+    description: "按全市场监控规则核对指定冻结日线，区分笔级和线段级结构，返回截止时点的证据与版本。",
     kind: "compute",
     parallelSafe: true,
     input: z.object({ evidenceId: z.string() }),
@@ -85,7 +89,7 @@ function analysisTool(ctx: WorkflowContext) {
         payload,
         summary: payload.summary,
         provenance: {
-          source: "资料空间缠论计算引擎 " + payload.details.rule_version,
+          source: "全市场监控缠论计算 " + payload.details.rule_version,
           subject: series.symbol,
           as_of: ctx.input.date,
         },
@@ -131,7 +135,7 @@ const evidenceTool = defineTool({
         structures,
         parents,
       },
-      provenance: { source: "资料空间缠论结构证据" },
+      provenance: { source: "冻结的缠论结构证据" },
       summary: `已核对 ${structures.length} 个结构及 ${parents.length} 个直接父结构。`,
     };
   },

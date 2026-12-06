@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from . import Bar, RULE_VERSION, analyze
 from .rules import RULES
+from market_research import geometry, morphology
 
 SHANGHAI = timezone(timedelta(hours=8))
 
@@ -45,7 +46,14 @@ def snapshot_inputs(series: dict, day: date, captured_at: datetime | None = None
 def daily_snapshot(series: dict, day: date, captured_at: datetime | None = None, *, rule_version=RULE_VERSION) -> dict:
     bars, context = snapshot_inputs(series, day, captured_at)
     result = analyze(bars, **context, rule_version=rule_version)
+    references = dict(RULES)
+    if rule_version == RULE_VERSION:
+        for key, title, source in (
+                (geometry.RULE_VERSION, "全市场包含、分型、笔及线段", "market_research/geometry.py"),
+                (morphology.RULE_VERSION, "基于线段的递归结构", "market_research/morphology.py"),
+                (morphology.STROKE_STRUCTURE_VERSION, "笔级中枢与走势", "market_research/morphology.py")):
+            references[key] = dict(id=key, title=title, source=source, lessons="", review="全市场监控计算规则")
     result.update(evidence_ids=[series["evidence"]], source=series.get("source"),
-                  rule_references=RULES,
+                  rule_references=references,
                   availability_basis="冻结日线按上海交易日 15:00 收盘回放，原始快照未提供逐条供应商发布时间。")
     return json.loads(json.dumps(result, ensure_ascii=False, default=_json_value, allow_nan=False))

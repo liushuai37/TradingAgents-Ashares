@@ -2,7 +2,7 @@
 
 name: chan_researcher
 label: 缠论结构研究员
-description: 依据资料空间缠论规则核对冻结结构、形成日期、确认日期和失效条件。
+description: 依据全市场监控的缠论快照核对结构级别、端点、确认日期和失效条件。
 tier: quick
 steps: 5
 tools: [price_history, analyze_chan, get_chanlun_evidence, get_chanlun_theory]

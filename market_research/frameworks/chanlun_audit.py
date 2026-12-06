@@ -9,7 +9,7 @@ from decimal import Decimal
 from server.chanlun import centers
 from server.chanlun.comparison_diff import match_unique
 from server.chanlun.domain import Bar
-from server.chanlun.engine import LEGACY_RULE_VERSION, RULE_VERSION as LIBRARY_RULE, SUPPORTED_RULE_VERSIONS, analyze
+from server.chanlun.engine import LEGACY_RULE_VERSION, LIBRARY_RULE, LIBRARY_VERSIONS, analyze
 from server.chanlun.segments import RULE as SEGMENT_RULE
 from server.chanlun.strokes import RULE as STROKE_RULE
 
@@ -171,6 +171,8 @@ def _layer(layer, label, note, strict, library, limit):
 
 
 def _compute(state, library_version):
+    if library_version not in LIBRARY_VERSIONS:
+        raise ValueError("请选择已归档的资料库规则版本。")
     if ((state["ruleVersion"], state["morphologyVersion"]) != (geometry.RULE_VERSION, morphology.RULE_VERSION)
             or state["samplingPeriod"] != "1d" or state["parameters"].get("adjustment") != PRICE_BASIS):
         raise ValueError("当前双引擎校勘支持已发布的严格日线规则及原价乘复权因子的冻结行情")
@@ -183,7 +185,7 @@ def _compute(state, library_version):
     strict.update(strokeCenters=stroke_structure["centers"], strokeMoves=stroke_structure["moves"])
     identity = {
         **{k: v for k, v in state.items() if k not in ("snapshot", "summary")},
-        "auditVersion": AUDIT_VERSION, "libraryVersions": list(SUPPORTED_RULE_VERSIONS),
+        "auditVersion": AUDIT_VERSION, "libraryVersions": list(LIBRARY_VERSIONS),
         "rules": {"strict": geometry.RULE_VERSION, "library": library["rule_version"]},
         "ruleDetails": {"strict": {"geometry": geometry.RULE_VERSION, "recursive": morphology.RULE_VERSION,
                                    "strokeStructure": morphology.STROKE_STRUCTURE_VERSION},

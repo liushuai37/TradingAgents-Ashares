@@ -24,7 +24,7 @@ export function ChanlunChart({
   readoutOpen?: boolean;
 }) {
   const { data, error, path, retry } = useChanlunSnapshot(taskId, evidence, symbol, asOf);
-  const [hidden, setHidden] = useState<ChanGroup[]>(["merged_bars", "moves"]);
+  const [hidden, setHidden] = useState<ChanGroup[]>(["merged_bars"]);
   const [candidates, setCandidates] = useState(true);
   const [selected, setSelected] = useState("");
   const [details, setDetails] = useState(readoutOpen);
@@ -58,7 +58,7 @@ export function ChanlunChart({
             <h4>专项图层</h4>
             <span>{data?.rule_version}</span>
           </div>
-          {archived && <p className="ev-note">此图按资料空间规则重算。原报告保留生成时的 V1 结论。</p>}
+          {archived && <p className="ev-note">图中标注了本次计算的规则版本。原报告保留生成时的 V1 结论。</p>}
           {error ? (
             <p role="alert">
               {error}{" "}

@@ -103,7 +103,7 @@ function RangeBars({ side, panel }: { side: Side; panel: ComparisonResult["basel
 export function RangeResults({ result }: { result: ComparisonResult }) {
   const [layout, setLayout] = useState<"overlay" | "split">("overlay");
   const [shown, setShown] = useState({ baseline: true, comparison: true });
-  const [hidden, setHidden] = useState<ChanGroup[]>(["merged_bars", "moves"]);
+  const [hidden, setHidden] = useState<ChanGroup[]>(["merged_bars"]);
   const [candidate, setCandidate] = useState(true);
   const [selected, setSelected] = useState("");
   const [focus, setFocus] = useState<{ date: string }>();

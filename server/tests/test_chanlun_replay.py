@@ -35,7 +35,7 @@ class LibraryReplayTest(unittest.TestCase):
         top = [events for _, events in frames]
         self.assertTrue(any(e["group"] == "fractals" and e["status"] == "candidate" for e in top[3]))
         self.assertTrue(any(e["group"] == "fractals" and e["action"] == "confirmed" for e in top[4]))
-        self.assertEqual(frozen["details"]["snapshot"]["validation"]["upper_levels"], "experimental")
+        self.assertEqual(frozen["details"]["snapshot"]["validation"]["upper_levels"], "strict")
 
     def test_earlier_review_replays_a_saved_v1_method(self):
         from server.chanlun.engine import LEGACY_RULE_VERSION
