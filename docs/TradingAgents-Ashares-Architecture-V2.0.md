@@ -1,5 +1,7 @@
 # TradingAgents-Ashares 整体架构设计 V2.0
 
+[查看 V2 十个阶段的实施进度与剩余事项（HTML）](v2-progress.html)
+
 - 日期：2026-12-05
 - 状态：总体设计基线，待模块详细设计与实施验证
 - 工程基线：[develop@c7dc435](https://github.com/liushuai37/TradingAgents-Ashares/tree/c7dc435e84046d9f3f135abfe4c14174ec5d2c9c)

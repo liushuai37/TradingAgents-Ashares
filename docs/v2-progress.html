@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V2 实施进度 · A 股投研工作台</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; color: #22313a; }
+    body { max-width: 76rem; margin: auto; padding: 1.5rem clamp(1rem, 4vw, 4rem) 3rem; line-height: 1.65; }
+    h1, h2 { line-height: 1.3; } h2 { margin-top: 2rem; }
+    a { color: #125c68; } .meta { color: #52636b; }
+    .scroll { overflow-x: auto; } table { width: 100%; min-width: 48rem; border-collapse: collapse; }
+    th, td { text-align: left; vertical-align: top; padding: .65rem .8rem; border-bottom: 1px solid #ced8db; }
+    thead { background: #eaf1f2; } th[scope=row] { width: 19%; } td.status { width: 14%; font-weight: 600; }
+    li { margin: .5rem 0; }
+  </style>
+</head>
+<body><main>
+  <h1>V2 实施进度</h1>
+  <p class="meta"><time datetime="2026-12-06">2026 年 12 月 6 日</time> · 开发已暂停 · 代码核对基准
+    <a href="https://github.com/liushuai37/TradingAgents-Ashares/commit/d46f61ce537e7fbebc033a0220e7f75c5ae36536"><code>develop@d46f61c</code></a></p>
+  <p>控制台已能从市场选股发起研究，保存报告、录入成交、跟踪持仓并回到原会话复盘。缠论引擎统一已推送；截至本次交接，运行中的 Web 后端尚未重启加载该提交。分钟研究中断告警另存于本地工作区，尚未提交和部署。</p>
+  <h2 id="phases">十个阶段的交付情况</h2>
+  <div class="scroll" role="region" aria-labelledby="phases" tabindex="0"><table>
+    <thead><tr><th scope="col">原计划阶段</th><th scope="col">当前进度</th><th scope="col">已有功能与证据</th><th scope="col">剩余工作或验收边界</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">1 · 架构与公共契约 · P0</th><td class="status">主干已接入</td><td>V2 人工研究、自动研究和续聊共用 TypeScript 运行入口。框架按股票、采样周期、起点和版本提供状态及观察。<a href="v2-implementation-baseline.md">实施基线</a></td><td>Python CLI 和 API 保留兼容入口。后续跨语言整合方案仍列在总体设计的未决项中。</td></tr>
+      <tr><th scope="row">2 · 会话与证据 · P0</th><td class="status">核心功能已交付</td><td>支持多轮续问、逐轮报告与证据、检查点恢复、归档、历史检索和报告对比。<a href="market-data-service-architecture.html#research-history">历史检索验收</a></td><td>恢复沿用保存的检查点，校验失败时回读原始记录。可复查的历史范围取决于当时实际留存的资料。</td></tr>
+      <tr><th scope="row">3 · 资金与持仓 · P0</th><td class="status">核心账本已交付</td><td>单账户按策略核算成本，支持成交补录、更正、兜底会话、强制监控和止盈止损。分红送转按登记日持股比例分摊券商实收现金和股数。<a href="market-data-service-architecture.html#broker-distributions">到账核算</a></td><td>配股认购、拆股及合股的核算口径待定。工行公告数据源曾返回 504，对应窗口的真实公告覆盖仍待核验。<a href="market-data-service-architecture.html#position-announcements">公告覆盖记录</a></td></tr>
+      <tr><th scope="row">4 · 框架与缠论统一 · P0</th><td class="status">已统一，高层递归待开发</td><td>新研究、Agent 和图表共用全市场监控结构规则。工行五组起点核对了结构端点、状态与确认日期，旧报告按冻结版本回放。<a href="market-data-service-architecture.html#chanlun-window">工行结构样例</a></td><td>走势完成边界缺少证据时，递归会停止。连续确认更高层 L2～Ln 仍需完成判据及样例验证。</td></tr>
+      <tr><th scope="row">5 · 实时消费与计算 · P0</th><td class="status">消费已接入，告警未发布</td><td>按股消费分钟行情，支持游标恢复、历史补数、修订和结构回放。工行 12 月 2 日的 240 根分钟线来自历史回补。<a href="market-data-service-architecture.html#minute-receipts">分钟回执</a></td><td>本地中断告警已验证连续失败去重、重启保留和恢复，仍待发布。真实行情源的首发延迟和全天覆盖须开市验收。</td></tr>
+      <tr><th scope="row">6 · 驾驶舱与会话视图 · P1</th><td class="status">日终与历史可用</td><td>已有指数和量能、资产与持仓、股票切换、框架详情及历史快照。已核对 12 月 1 日和 2 日的全市场日终截面。<a href="market-data-service-architecture.html#market-close">收盘核验</a></td><td>盘中市场量能、同时段比较和个股详情的覆盖受实际到达的数据限制，全市场全天展示待实盘验收。</td></tr>
+      <tr><th scope="row">7 · 自动研究与通知 · P1</th><td class="status">已接通，隔离联调通过</td><td>每个符合条件的新信号创建独立会话；重复事件去重，可带入其他框架的证据。工行回放生成两份报告，本机 SMTP 接收两封邮件。<a href="v2-implementation-baseline.md">通知联调记录</a></td><td>真实邮箱投递待验收。多个框架必须同时满足条件的组合触发属于可选范围，规则待定。</td></tr>
+      <tr><th scope="row">8 · 资料与版本 · P1</th><td class="status">已交付</td><td>支持编辑受管理的 Skill、工具说明及参考资料，按研究轮次冻结原文，可按版本反查会话。<a href="market-data-service-architecture.html#research-materials">资料版本验收</a></td><td>算法和工具执行逻辑通过代码发版，管理页用于维护文字内容。</td></tr>
+      <tr><th scope="row">9 · 交易复盘 · P1</th><td class="status">单会话闭环已交付</td><td>已演练清仓复盘及放弃交易后的验证。支持核对盈亏、费用、持仓天数和日末回撤，并以独立历史样本人工审核改进建议。<a href="market-data-service-architecture.html#cycle-review">复盘验收</a></td><td>跨会话长期评价信号、策略和 Agent 的标准待定。</td></tr>
+      <tr><th scope="row">10 · 全市场扩展 · P2</th><td class="status">部分实现</td><td>已有 128 桶行情存储、归档历史检验、海龟、龙虎榜及板块轮动。5,582 只模拟证券经过连续两个交易分钟的调度压测。<a href="market-capacity-benchmark.html#polling">容量报告</a></td><td>全市场长期分钟档案、任选股票的完整历史回放，以及真实额度下全天积压和恢复时间仍待建设或验证。龙头候选已有研究工作流，独立监控框架、事件和专属页面仍属扩展项。</td></tr>
+    </tbody>
+  </table></div>
+  <h2>工商银行复验依据</h2>
+  <ul>
+    <li><strong>结构一致性。</strong>使用上市以来 4,863 根冻结日线。A 组从上市日起算，显示 2025-12-31 至 2026-12-02 时，研究与监控均有一个笔级中枢（18.14924 至 19.37554）和一个形成中的笔级走势。<a href="../server/tests/test_chanlun_monitor_projection.py">五组起点回归用例</a></li>
+    <li><strong>分红账本。</strong>隔离账本中，登记日持有 100 股和 200 股的策略按模拟实收 49.37 元分别入账 16.46 元和 32.91 元。<a href="market-data-service-architecture.html#broker-distributions">公告日期与模拟到账明细</a></li>
+    <li><strong>分钟覆盖。</strong>2026-12-02 的 240 根工行分钟行情在 12 月 5 日取得。该批数据验证了历史回放；当天交易时段的实时接收记录仍为空。<a href="market-data-service-architecture.html#minute-receipts">来源与取得时刻</a></li>
+  </ul>
+  <p><a href="TradingAgents-Ashares-Architecture-V2.0.md">V2 总体设计</a> · <a href="v2-implementation-baseline.md">实施基线与验收明细</a> · <a href="ashares-console.md">控制台操作指南</a></p>
+</main></body></html>

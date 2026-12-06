@@ -1,5 +1,7 @@
 # V2 实施基线与验收顺序
 
+[V2 阶段进度与剩余事项（2026-12-06，HTML）](v2-progress.html)
+
 **核查日期** 2026-12-05。**比较起点** `develop@c7dc435e84046d9f3f135abfe4c14174ec5d2c9c`。下文的“基线”指这个提交。实施中的新增模块应以工作树中的代码和实际验收结果另行核对。[总体设计 V2.0](TradingAgents-Ashares-Architecture-V2.0.md)
 
 ## 一个逻辑研究运行时
